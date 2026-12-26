@@ -137,7 +137,7 @@ test("a continuation holds its evidence to a size: the newest, without the stale
 });
 
 test("a confirmation at a new head runs CI again, and the reviewer sees the earlier cycle at its own head", async () => {
-  await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
+  await run(confirm, { "ci-1": { ...green, seconds: 600 }, "candidate-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
   assert.match(briefs["coder-1"], /Run targeted tests with a filter/);
   assert.match(briefs["coder-2"], /Run targeted tests with a filter.*10 minutes/s);

@@ -4,7 +4,7 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { asRecorded, onBranch } from "../runs/ownership.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
 import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
@@ -129,7 +129,8 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       // An agent's report alone cannot establish which commit the next side should read. The run saw what its session left.
       const commits = yield* Effect.all(jobs.map(([repo], i) =>
         step(`${turns[i].name}/head`, { returns: Schema.String, retry: READ_RETRY },
-          Effect.map(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }, results[i].left.head), (at) => at.head))), { concurrency: FAN_OUT });
+          Effect.flatMap(asRecorded(run.id, treeOf(ctx, repo), results[i].left), ({ head }) =>
+            Effect.as(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }, head), head)))), { concurrency: FAN_OUT });
       for (const [i, [repo, group]] of jobs.entries()) {
         heads[repo] = commits[i];
         const { contracts } = results[i].value;

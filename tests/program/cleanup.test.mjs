@@ -122,7 +122,7 @@ for (const fault of ["snapshot", "stop", "notice"]) {
     if (fault === "snapshot") {
       renameSync(root, `${root}-offline`);
       await cancel();
-      assert.match(records.get(NOTICE), /could not run: git clone[^]*worktrees remain reserved/);
+      assert.match(records.get(NOTICE), /could not run: The folder \S+ is gone\n[^]*worktrees remain reserved/);
       renameSync(`${root}-offline`, root);
     } else {
       T3.store.entry = (key, schema) => key === NOTICE ? { set: () => Effect.fail(new Error("Cannot save notice")) } : entry(key, schema);

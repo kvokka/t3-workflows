@@ -1,11 +1,11 @@
 // How an epic ends: its result over the platform and its members, a neighbour outside the plan among them. It goes from
 // the architect's commits through the loops, their requests of each other and the checks before it passes.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { fakeStart, git, records, replay } from "../support/runtime.mjs";
+import { beforeStep, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
@@ -275,4 +275,27 @@ test("a request and its answer start a wave each, also after the run was interru
   assert.equal(headsOf(result()).web, bases.web);
   // The pair of a loop outlives the wave that only answered a request.
   assert.equal(result().repos.find((r) => r.repo === "web").comparison.description, "Paint blue");
+});
+
+test("a branch that the architect of an epic leaves is its own to switch back", async (t) => {
+  const { run, result, briefs } = stage(t, "astray", { plans: {
+    "plan-1": ({ platform }) => git(platform, "switch", "-qc", "side"),
+    "plan-2": ({ platform }) => git(platform, "switch", "-q", "epic/astray"),
+  } });
+  await run();
+  assert.equal(result().disposition, "passed");
+  assert.match(briefs.get("plan-2"), /left \S+platform on side\. Switch it back to epic\/astray/);
+});
+
+test("a member that somebody moves away while the epic plans pauses it until the folder is back", async (t) => {
+  const { api, run, result } = stage(t, "moved");
+  const { step } = T3;
+  beforeStep("access", () => {
+    T3.step = step;
+    renameSync(api, `${api}.away`);
+  });
+  await assert.rejects(run(), /The folder \S+api is gone\. Put it back there, then resume the run/);
+  renameSync(`${api}.away`, api);
+  await run();
+  assert.equal(result().disposition, "passed");
 });

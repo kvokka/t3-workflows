@@ -136,24 +136,28 @@ test("what somebody leaves in the checkout while a coder or CI waits for its slo
   }
 });
 
-test("a coder that replaces the base commit stops the run before the review, whatever its branch and checks say", async () => {
-  await assert.rejects(run("amend", {}, () => {
-    git(project, "commit", "--amend", "--allow-empty", "-qm", "rewrite base");
-  }), /does not descend/);
-  assert.ok(!calls.includes("reviewer-1"));
+test("a coder that replaces the base commit or switches the branch ends the run before any script", async () => {
+  for (const [id, change, reason] of [
+    ["amend", () => git(project, "commit", "--amend", "--allow-empty", "-qm", "rewrite base"), /^not passed: HEAD \w+ in \S+ does not descend from \w+/],
+    ["side", () => git(project, "switch", "-qc", "side"), /^not passed: Expected main, found side/],
+  ]) {
+    await assert.rejects(run(id, { ci: 'touch "$HOME/unexpected"' }, () => (change(), {})), new RegExp(reason.source.slice(1)));
+    assert.deepEqual([calls, records.get(`run-results/${id}`).disposition], [["coder-1", "summary"], "stopped"]);
+    assert.match(records.get(`run-results/${id}`).outcome, reason);
+    assert.throws(() => readFileSync(join(tmp, "unexpected")), { code: "ENOENT" });
+  }
 });
 
-test("a gate or a requested check that switches the branch stops the run before the next check", async () => {
+test("a gate or a requested check that switches the branch goes to the coder, and no other check runs there", async () => {
   for (const where of ["gate", "check"]) {
     const switchBranch = "git switch -qc moved-" + where;
-    await assert.rejects(run(where, { ci: where === "gate" ? switchBranch : "true" }, () => ({
-      checks: [
+    await run(where, { ci: `test -e ../moved-${where}-${made} || { touch ../moved-${where}-${made}; ${where === "gate" ? switchBranch : "true"}; }`, ciCycles: 2 }, () => calls.length > 1
+      ? (git(project, "switch", "-q", "main"), {}) : { checks: [
         ...(where === "check" ? [{ command: switchBranch, why: "change branch" }] : []),
         { command: 'touch "$HOME/unexpected"', why: "must not run" },
-      ],
-    })), /Expected a clean main.*found moved-/);
+      ] });
+    assert.deepEqual(calls.filter((name) => name !== "summary"), ["coder-1", "coder-2", "reviewer-2"]);
     assert.throws(() => readFileSync(join(tmp, "unexpected")), { code: "ENOENT" });
-    git(project, "switch", "-q", "main");
   }
 });
 

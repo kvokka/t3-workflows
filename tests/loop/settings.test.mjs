@@ -241,3 +241,66 @@ test("a page that a person spoils behind the coder's session waits for them, and
   assert.deepEqual(sessions.map(([name]) => name), ["coder-1", "reviewer-1", "summary"]);
   await end();
 });
+
+// Uncommitted work of a coder that is gone, and what the run needs then.
+const work = join(project, "export.js");
+const draft = (text) => writeFileSync(work, text);
+const consent = (cause) => /store set '(accepted\/[^']+)' true/.exec(cause.message)[1];
+const without = (t, ...more) => t.after(() => {
+  for (const file of [work, ...more]) rmSync(file, { force: true });
+  git(project, "restore", ".");
+  commands.on = null;
+});
+
+test("a person's word on the loss of one draft does not cover the next one", async (t) => {
+  without(t, join(tmp, "tried"));
+  const { pass, end } = started("twice", { ci: 'test -f "$HOME/tried" || { touch "$HOME/tried"; exit 1; }' });
+  const { step } = T3;
+  const take = (round) => beforeStep(`ci-${round}`, () => {
+    T3.step = step;
+    rmSync(work);
+  });
+  take(1);
+  records.set(consent(await pass(() => draft("draft")).then(assert.fail, (cause) => cause)), true);
+  take(2);
+  const again = await pass((name) => { if (name === "coder-2") draft("export const price = 42"); }).then(assert.fail, (cause) => cause);
+  assert.match(again.message, /Put the files of the run back, then run t3 workflow resume twice/);
+  assert.equal(records.has("run-results/twice"), false);
+  await end();
+});
+
+test("a coder that could not start is no reason for lost work, and neither is a CI whose result got lost", async (t) => {
+  without(t, join(tmp, "ran"));
+  const { ask } = T3;
+  t.after(() => { T3.ask = ask; });
+  T3.ask = () => Effect.sync(() => (rmSync(work), { value: { choice: "again" } }));
+  const retried = started("retried");
+  await assert.rejects(retried.pass((name) => {
+    if (name === "coder-1") draft("export const price = 42");
+    if (name === "coder-2") return { outcome: "failed", reason: "the agent could not be started: no sign-in" };
+  }), /Put the files of the run back, then run t3 workflow resume retried/);
+  await retried.end();
+  const cut = started("cut", { ci: 'touch "$HOME/ran"' });
+  commands.on = (file, args) => file === "git" && args.includes("--porcelain=v2") && existsSync(join(tmp, "ran")) ? refused("status failed") : undefined;
+  await assert.rejects(cut.pass(() => draft("export const price = 42")), /status failed/);
+  commands.on = null;
+  rmSync(work);
+  await assert.rejects(cut.pass(), /left uncommitted work in \S+ before a script\. A part of it is gone.* resume cut/);
+  assert.equal(records.has("run-results/cut"), false);
+  await cut.end();
+});
+
+test("a loop that ends at its gate hands on the file that a person had accepted", async (t) => {
+  without(t);
+  const { pass } = started("edited", { ciCycles: 1 });
+  const { step } = T3;
+  const file = join(project, "t3.json");
+  beforeStep("gate-1", () => {
+    T3.step = step;
+    writeFileSync(file, `${GATE}\n\n`);
+  });
+  records.set(consent(await pass(() => writeFileSync(file, `${GATE}\n`)).then(assert.fail, (cause) => cause)), true);
+  await assert.rejects(pass(), /CI limit reached/);
+  const now = await tree(project).run();
+  assert.deepEqual([records.get("run-results/edited").left, records.get("review-loop/runs/edited").at], [now, now]);
+});

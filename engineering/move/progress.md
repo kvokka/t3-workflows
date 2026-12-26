@@ -14,7 +14,7 @@ The [latest review](reviews/8.md) left three findings open. Each one holds, so t
 | 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
 | 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
 
-Independent reviews in five rounds found the same mistakes elsewhere:
+Independent reviews in six rounds found the same mistakes elsewhere:
 
 - A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
 - A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
@@ -26,7 +26,9 @@ Independent reviews in five rounds found the same mistakes elsewhere:
 - Other programs, the parser of JSON, and a build with a dead worker could show a credential. A build that lost its shell
   too left one on the disk.
 
-Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
+A test covers each fix. Fixes for one place after another still left gaps between the steps. For this reason, a step now compares
+the checkout with the state that the run recorded last. The tests `loop/anytime` and `program/anytime` change the checkout
+before any step of a run. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
 of comments in the store have a new form. No release had the old one, so nothing reads it.
 
 ### Next
@@ -57,8 +59,9 @@ The live runs on the last commit that changes the workflows, the [evidence](evid
     Beyond that it can run out of time too. See the [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
-12. On 2026-12-26 a program named Entire put its own hooks into `~/.config/git/hooks` of this machine. From 09:01 to 11:24
-    local time, each commit failed there, since `prek` got the wrong name of the hook. Somebody has repaired this since then. Until
-    then, this turn committed through a copy of the same hooks with the right name, so each commit had its checks.
+12. On 2026-12-26 a program named Entire put its own hooks into `~/.config/git/hooks` of this machine, at 09:01 and again at
+    19:33 local time. Each commit fails there since then, because `prek` gets the wrong name of the hook. This turn commits through a copy of
+    the same hooks with the right name, so each commit had its checks. `entire disable --uninstall` removes them. Its hook for a push would
+    also send the logs of sessions once somebody sets Entire up in a repository. Nothing of that reached this one.
 13. The owner's instance `codex-coder` reads its key from the variable `MY_CLI_LLM_PROXY_API_KEY`. The T3 server that starts it
     needs this variable. Without it, each session there fails at once, and the run waits for the owner.

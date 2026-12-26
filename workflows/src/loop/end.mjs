@@ -6,7 +6,7 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { inspectPair, pairText } from "../evidence/comparison.mjs";
 import { Tree, tree } from "../git/tree.mjs";
-import { asLeft, onBranch } from "../runs/ownership.mjs";
+import { asRecorded } from "../runs/ownership.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { SUMMARY_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
@@ -67,6 +67,8 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           workspace: workspaceOf(setup),
           ...sessionOf(settings, "summarizer"), refs: input.parent?.refs,
           title: `${headline} · summary`,
+          // What it changes is the work of that session, and what comes later waits for whoever made it.
+          ...(reviewedHead && { checkout: { ...setup, at: left } }),
           timeout: SUMMARY_TIMEOUT,
           returns: SummaryResult,
           brief: render(lastCi),
@@ -75,14 +77,13 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
         summary = summed.outcome === "done" ? summed.value.summary : `(no summary: ${summed.notice})`;
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
-      // Whatever changed under the summary counts as the work of that session.
-      const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY }, reviewedHead && !summed
-        ? asLeft(run.id, onBranch({ ...setup, base: undefined, clean: true }, reviewedHead)) : tree(setup.worktree)) : null;
+      const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY }, reviewedHead
+        ? asRecorded(run.id, setup, summed?.left ?? left) : tree(setup.worktree)) : null;
       const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
       const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));
         // Nobody of the run writes from here on, so a change waits for whoever made it.
-        if (passed) yield* asLeft(run.id, onBranch({ ...setup, base: undefined, clean: true }, reviewedHead));
+        if (passed) yield* asRecorded(run.id, setup, at);
         const pair = passed && approved.comparison;
         if (pair) yield* inspectPair(pair.folder, pair, setup.base, approved.ciRun.head);
         const verdict = {

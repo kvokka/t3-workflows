@@ -123,7 +123,7 @@ test("a single log of a script with a secret has both streams without it, or a w
   const { code } = await runScript('echo "cause $SECRET"; echo detail >&2; exit 9', cwd, { log, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.deepEqual([code, readFileSync(log, "utf8")], [9, "cause [secret]\ndetail\n"]);
   t.mock.property(process, "execPath", "/bin/false");
-  const lost = await runScript("true", cwd, { log: `${log}-lost`, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
+  const lost = await runScript("true", cwd, { log, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.match(lost.warning, /it is lost/);
 });
 

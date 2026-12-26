@@ -176,7 +176,7 @@ export default workflow(
       const { plan, head: planned } = planning;
       const working = plan.repos.map((r) => r.repo);
       if (!parent) {
-        const access = yield* step.try("access", { returns: S.String }, accessOf(working.map((name) => repos[name].path), { pushes }));
+        const access = yield* step.try("access", { returns: S.String, asks: true }, accessOf(working.map((name) => repos[name].path), { pushes }));
         if (access.outcome === "failed") return yield* end(access.reason);
       }
       Object.assign(ctx, { plan, planned, working });

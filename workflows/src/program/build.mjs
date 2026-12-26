@@ -1,7 +1,7 @@
 // The run that builds a milestone, started and waited for. It is an epic, which plans the milestone across the
 // repositories. Where there is only one repository (`loop` of the setup), it is a review loop, which gets the
 // architect's task as it is, on a branch the program makes for the milestone.
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { buildOptions, EpicResult } from "../epic/schema.mjs";
 import { git, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
@@ -31,10 +31,10 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(new Error(`Cannot take over ${name} in ${path} without a matching build reservation`));
     const from = yield* git(path, "rev-parse", `refs/heads/${base}`);
     if (from !== milestone.heads[PLATFORM])
-      return yield* Effect.fail(new Error(`Expected ${base} at the planned commit ${milestone.heads[PLATFORM]}, found ${from}.`));
+      return yield* Effect.fail(withAdvice(`Expected ${base} at the planned commit ${milestone.heads[PLATFORM]}, found ${from}`, "Move that branch back"));
     const current = yield* tree(path);
     if (current.dirty || (current.branch !== base && !(owner && current.branch === name)))
-      return yield* Effect.fail(new Error(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
+      return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
     yield* gitRegistering({ reads: true, hooks: true }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));

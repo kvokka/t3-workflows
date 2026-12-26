@@ -4,8 +4,8 @@ import { checksOf, Ci, ciOf, ciOfProject, failureKey, minutes } from "../ci/ci.m
 import { live } from "../engine/live.mjs";
 import { ciSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
-import { Tree, tree } from "../git/tree.mjs";
-import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { Tree } from "../git/tree.mjs";
+import { ancestor, asRecorded, unlessMoved } from "../runs/ownership.mjs";
 
 const S = Schema;
 
@@ -48,17 +48,22 @@ export const ciState = () => ({
 // `at`: the worktree as the coder left it, and in the result as the scripts of the phase did.
 export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
+    // What the coder left there has to be on the branch of the run and on top of its base. Nobody could review it otherwise.
+    const candidate = yield* step(`candidate-${round}`, { returns: S.Struct({ at: Tree, problem: S.optional(S.String) }), retry: READ_RETRY }, Effect.gen(function* () {
+      const now = yield* asRecorded(run.id, setup, at);
+      if (now.branch !== setup.branch) return { at: now, problem: `Expected ${setup.branch}, found ${now.branch}` };
+      if (now.head !== setup.base && !(yield* ancestor(setup.worktree, setup.base, now.head)))
+        return { at: now, problem: `HEAD ${now.head} in ${setup.worktree} does not descend from ${setup.base}` };
+      return { at: now };
+    }));
+    ({ at } = candidate);
+    if (candidate.problem) return { outcome: "stopped", at, reason: `not passed: ${candidate.problem}` };
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
     const gate = input.ci ? fixed
       : yield* step.try(`gate-${round}`, { returns: S.String, retry: READ_RETRY, asks: true },
-        unlessMoved(asLeft(run.id, onBranch({ ...setup, left: at }, at.head)), ciOfProject(setup.worktree)));
-    let ciRun = null;
-    if (ci.green) {
-      const now = yield* step(`confirm-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
-      if (now.branch !== setup.branch) return { outcome: "stopped", at, reason: `Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.` };
-      if (now.head === ci.green.head && !now.dirty && gate.outcome === "done" && gate.value === ci.green.ci)
-        ciRun = ci.green;
-    }
+        unlessMoved(asRecorded(run.id, setup, at), ciOfProject(setup.worktree)));
+    const confirms = ci.green && at.head === ci.green.head && !at.dirty && gate.outcome === "done" && gate.value === ci.green.ci;
+    let ciRun = confirms ? ci.green : null;
     ci.green = null;
     if (!ciRun) {
       if (ci.tested === ciCycles)
@@ -67,11 +72,11 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       yield* retitle();
       if (gate.outcome === "failed") {
         ci.error = ci.lastCi = ci.feedback = gate.reason;
+        at = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));
         yield* keep(`gate-${round}`, at);
         if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned: gate.reason };
-        const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch(setup)));
-        const next = JSON.stringify(["gate", now.head, now.dirty, gate.reason]);
-        if (ci.failure === next) return { outcome: "stalled", at, why: `The gate could not be read twice at ${now.head}` };
+        const next = JSON.stringify(["gate", at.head, at.dirty, gate.reason]);
+        if (ci.failure === next) return { outcome: "stalled", at, why: `The gate could not be read twice at ${at.head}` };
         ci.failure = next;
         return { outcome: "again", at, returned: gate.reason };
       }
@@ -109,11 +114,12 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.feedback += links;
     }
     // The next coder gets what the scripts left as its own work, and nothing that came later.
-    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch({ ...setup, left: at }, at.head)));
-    const changed = ready.head !== ciRun.head || ready.dirty;
+    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));
+    const astray = ready.branch !== setup.branch;
+    const changed = ready.head !== ciRun.head || ready.dirty || astray;
     at = ready;
     if (changed) {
-      const state = `\nAfter checks: ${ready.head}, ${ready.dirty} uncommitted paths.`;
+      const state = `\nAfter checks: ${ready.head}${astray ? ` on ${ready.branch}, and the work belongs on ${setup.branch}` : ""}, ${ready.dirty} uncommitted paths.`;
       ci.lastCi += state;
       ci.feedback += state;
     }

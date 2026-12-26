@@ -1,13 +1,13 @@
 // An epic before its plan (its limits, its request, its laws and its worktrees), its waves of loops, and the report it
 // ends with, over real repositories and local stand-ins for GitHub and T3.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { commands, fakeAgent, fakeStart, fakeStep, git, records, refused } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 const issue = "https://github.com/o/platform/issues/1";
 const thread = "thread";
@@ -294,6 +294,7 @@ test("the steps of two waves over the same repositories keep distinct names", as
 
 for (const [change, act, says] of [
   ["commits to", (path) => commit(path, "mine", "notes"), /^Error: Expected program\/shop at the planned api \w+, found \w+\. Move that branch back, then run t3 workflow resume child$/],
+  ["breaks the map in", (_, repo, map) => commit(map, "engineering/platform.toml", mapOf("api", "web")), /Expected program\/shop at the planned platform \w+, found \w+\. Move that branch back, then run t3 workflow resume child$/],
   ["moves", (path, repo) => git(repo, "worktree", "move", path, `${path}.away`), /Missing worktree \S+api-lent\. Put it back there, then run t3 workflow resume child$/],
   ["moves and replaces", (path, repo) => (git(repo, "worktree", "move", path, `${path}.away`), mkdirSync(path)), /api-lent is no Git repository\. Put the one of the run back, then run t3 workflow resume child$/],
   ["switches", (path) => git(path, "switch", "-qc", "personal"), /Expected a clean program\/shop in \S+api-lent .*, found personal .*Move your work away, then run t3 workflow resume child$/],
@@ -313,9 +314,28 @@ for (const [change, act, says] of [
     heads[repo] = git(lent, "rev-parse", "HEAD");
     records.set(`worktrees${lent}`, ["program"]);
   }
-  act(worktrees.api, api);
+  act(worktrees.api, api, worktrees.platform);
   const parent = { run: "program", key: "job", tag: "m1", lender: base, heads, plan: "build" };
   await assert.rejects(epic.body({ project: platform, task: "Build", parent, base, worktrees }, { id: "child" }).run(), says);
   assert.deepEqual([records.has("run-results/child"), sessions.size], [false, 0]);
   if (change === "switches") assert.equal(git(worktrees.api, "branch", "--show-current"), "personal");
+});
+
+test("uncommitted work of a seam's provider that is gone waits for a person, and no consumer starts without it", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { run, api } = stage(t);
+  const file = join(api, "export.js");
+  T3.agent = fakeAgent((name) => {
+    if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
+    if (name === "plan-1") return { outcome: "done", value: {
+      ...plan, repos: [...plan.repos, { repo: "platform", task: "use", done: "used" }],
+      seams: [{ provider: "api", consumers: ["platform"], need: "price", afterPrevious: false }],
+    } };
+    assert.equal(name, "seam-1-api/serve");
+    writeFileSync(file, "export const price = 42");
+    return { outcome: "done", value: { contracts: [{ seam: 1, summary: "price", files: ["export.js"], checks: [] }] } };
+  });
+  beforeStep("seam-1-api/serve/head", () => rmSync(file));
+  await assert.rejects(run("missing", { issue: undefined, task: "Build" }), /Put the files of the run back, then run t3 workflow resume missing/);
 });

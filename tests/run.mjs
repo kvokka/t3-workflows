@@ -2,7 +2,8 @@
 //
 //   node tests/run.mjs [--seed <number>] [files...]
 //
-// It prints the seed: `--seed` with the same files repeats that order. Without files it runs every test.
+// It prints the seed: `--seed` with the same files repeats that order, and what a test chooses by `TEST_SEED`. Without files it
+// runs every test.
 import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { globSync } from "node:fs";
@@ -20,7 +21,7 @@ console.log(`Random order with --seed ${seed}, ${seconds} seconds for one test`)
 const run = spawn(process.execPath, [
   "--test", "--test-randomize", `--test-random-seed=${seed}`, `--test-timeout=${seconds * 1000}`,
   "--test-reporter=./tests/reporter.mjs", "--test-reporter-destination=stdout", ...files,
-], { stdio: "inherit" });
+], { stdio: "inherit", env: { ...process.env, TEST_SEED: seed } });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
 run.on("exit", (code, signal) => {
   if (code || signal) console.error(`Repeat with: node tests/run.mjs --seed ${seed} ${positionals.join(" ")}`);

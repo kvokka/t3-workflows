@@ -5,11 +5,11 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { closureError } from "../github/record.mjs";
 import { planningHints } from "../hints/hints.mjs";
-import { epicChanges, unfinished } from "../planning/changes.mjs";
+import { astray, epicChanges, unfinished } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { asLeft, onBranch } from "../runs/ownership.mjs";
+import { asRecorded } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { commitsOf, privateHandoff } from "../sessions/brief.mjs";
@@ -84,8 +84,11 @@ export const planOf = (ctx) =>
         // What the architect left uncommitted is its own, and the architect gets it back. Anything later is of somebody else.
         const left = turn.left();
         const drafted = yield* step.try(`plan-head-${n}`, { returns: Schema.Struct({ head: Schema.String, refused: Schema.String }), retry: READ_RETRY, asks: true },
-          Effect.flatMap(asLeft(run.id, onBranch({ ...treeOf(ctx, PLATFORM), left }, left.head)), (now) =>
-            Effect.map(epicChanges(places[PLATFORM], now.head, draft), (refused) => ({ head: now.head, refused: [unfinished(path, left, now), refused].filter(Boolean).join(" ") }))));
+          Effect.flatMap(asRecorded(run.id, treeOf(ctx, PLATFORM), left), (now) => {
+            const back = [unfinished(path, left, now), astray(path, now, branch)].filter(Boolean).join(" ");
+            return back ? Effect.succeed({ head: now.head, refused: back })
+              : Effect.map(epicChanges(places[PLATFORM], now.head, draft), (refused) => ({ head: now.head, refused }));
+          }));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         ({ head } = drafted.value);
         const errors = planErrors(draft, names);

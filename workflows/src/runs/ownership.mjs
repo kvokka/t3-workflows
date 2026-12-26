@@ -4,7 +4,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
-import { forPerson, step, tryPromise } from "../engine/step.mjs";
+import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
 import { git, headAt, newerPath, stillAt, tree } from "../git/tree.mjs";
@@ -19,12 +19,12 @@ export const canonical = (path) => tryPromise(async () => {
 
 const commonOf = (path) => tryPromise(() => commonDir(path));
 
-// A person can move the worktree of a run away or put something else there. Such an error is `lost`, with what they can do.
-const lost = (message, advice) => Object.assign(new Error(message), { lost: advice });
+// A person can move the worktree of a run away or put something else there.
+const lost = (message, advice, more) => withAdvice(message, advice, { lost: true, ...more });
 const noRepository = (said) => /not a git repository/.test(said);
 const commonAt = (path) => Effect.mapError(Effect.flatMap(placeAt(path), commonOf), (cause) => noRepository(cause.message) ? lost(`${path} is no Git repository`, "Put the one of the run back") : cause);
 export const placeAt = (path) => Effect.mapError(canonical(path), (cause) => cause.code === "ENOENT"
-  ? Object.assign(lost(`Missing worktree ${path}`, "Put it back there"), { missing: true }) : cause);
+  ? lost(`Missing worktree ${path}`, "Put it back there", { missing: true }) : cause);
 // Check both roots even if Git lists the path. A folder may have been replaced on disk.
 export const verifyTree = (repo, path) => Effect.gen(function* () {
   const common = yield* commonAt(repo);
@@ -61,7 +61,7 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 });
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
-const DETACHED = "(detached)"; // the branch in the status of Git
+export const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
 const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
@@ -85,30 +85,35 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const { work = [] } = current;
   const known = !left || work.every((path) => left.work?.includes(path)); // nothing of somebody else is there
-  const changed = left && !(known && (mended || current.dirty === left.dirty));
+  const changed = left && !(known && ((mended && current.head !== left.head) || current.dirty === left.dirty));
   if (elsewhere || (head && current.head !== head) || changed)
-    return yield* Effect.fail(Object.assign(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
-      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`), { other: true,
-      ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, current, gone: known } }) }));
+    return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, "Move your work away", {
+      ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, left, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;
 });
 
-// `effect` finds the checkout as the run `id` left it (`onBranch`). Another state there (`other`) is of somebody who has to take it
-// away. With `command`, they can also say that it belongs to the run. A checkout that is `lost` has to come back. What the run had
-// left uncommitted (`work`) can be gone for good, by an edit or a deletion. So the person can also let the run go on with what is
-// there now, and the effect then gives that. `because`: what would happen otherwise.
+// `effect` finds the checkout as the run `id` left it (`onBranch`). Another state there is of somebody else, whom `advice` of the error
+// tells what to do. What the run had left uncommitted (`work`) can be gone for good, by an edit or a deletion. So the person can
+// also let the run go on with what is there now, and the effect then gives that. `because`: what would happen otherwise.
 const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
 export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause) => Effect.gen(function* () {
-  if (cause.lost) return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${cause.lost}, then run t3 workflow resume ${id}`)));
-  if (!cause.other) return yield* Effect.fail(cause);
-  const { worktree, current, gone } = cause.work ?? {};
-  const { yes, command } = current ? yield* acceptanceOf(id, worktree, current) : {};
+  if (!cause.advice) return yield* Effect.fail(cause);
+  const { worktree, left, current, gone } = cause.work ?? {};
+  const { yes, command } = current ? yield* acceptanceOf(id, worktree, { left, current }) : {}; // for the loss of that work alone
   if (yes) return current;
-  return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${because}${gone
-    ? `Put the files of the run back, then run t3 workflow resume ${id}. If the run can go on without them, first run ${command}` : moveAway(id, command)}`)));
+  return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${cause.lost ? "" : because}${gone ? "Put the files of the run back" : cause.advice}, then run t3 workflow resume ${id}` +
+    (command ? `. If ${gone ? "the run can go on without them" : "all of it belongs to the run"}, first run ${command}` : ""))));
 }));
+
+// The checkout is as the run `id` recorded it last, `at`. Every step that relies on it begins with this, and then goes on with what
+// this gives. The rules for a branch, a base or a clean tree are for what the run itself left, so they come after it.
+export const asRecorded = (id, { project, common, worktree, creator, branch }, at, because) =>
+  asLeft(id, onBranch({ project, common, worktree, creator, branch: at.branch ?? branch, left: at }, at.head), because);
+// Whether work that the run had left uncommitted at `at` is no longer in `found`, or is another one there.
+const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
 
 // `effect` reads files of the checkout that `look` looks at (`asLeft`). Somebody can change one of them right before that. So its
 // failure counts unless the look finds the checkout in another state than the run left. The change counts then.
@@ -122,15 +127,17 @@ export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cau
 export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
   const { worktree } = place;
   yield* asLeft(id, privateDir(worktree)); // the script can outlive its worker
-  const found = yield* asLeft(id, onBranch(place));
+  const found = yield* asLeft(id, onBranch({ ...place, branch: at.branch ?? place.branch }));
   if (isDeepStrictEqual(found, at)) return found;
-  const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, found);
+  const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, { left: at, current: found });
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
   const late = ended === undefined ? null : yield* newerPath(worktree, ended);
+  const gone = lacks(found, at);
   // Without an uncommitted path nobody has anything to lose there.
-  if (found.head === at.head && (!found.dirty || (ended !== undefined && !late))) return found;
+  if (found.head === at.head && !gone && (!found.dirty || (ended !== undefined && !late))) return found;
   const why = found.head !== at.head ? `Expected ${worktree} at ${at.head} after a script, found ${found.head}`
+    : gone ? `The run had left uncommitted work in ${worktree} before a script. A part of it is gone or changed, by the script or by somebody else`
     : late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer`
     : `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
@@ -139,14 +146,16 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
 // The same for the checkout `found` that the run `self` takes over from the run `id`, which was cut short. `at`: as that one last
 // knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
-  if (isDeepStrictEqual(found, at) || (!found.dirty && found.head === at?.head)) return;
+  const gone = lacks(found, at);
+  if (isDeepStrictEqual(found, at) || (!found.dirty && !gone && found.head === at?.head)) return;
   // The clean-up of that run can come after this word, so it has a place of its own.
-  const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, found);
+  const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, { left: at, current: found });
   if (yes) return;
   const path = end === null ? null : yield* newerPath(worktree, end);
   const { head, now } = end === null ? {} : yield* headAt(worktree, end);
-  if (end !== null && !path && head === now && now === found.head) return;
-  const why = end === null ? `nobody can tell its work in ${worktree} from that of somebody else`
+  if (end !== null && !gone && !path && head === now && now === found.head) return;
+  const why = gone && !path && head === now ? `a part of the work that it had left uncommitted in ${worktree} is gone or changed`
+    : end === null ? `nobody can tell its work in ${worktree} from that of somebody else`
     : path ? `${path} in ${worktree} is newer`
     : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then`;
   return yield* Effect.fail(forPerson(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${why}. ` +

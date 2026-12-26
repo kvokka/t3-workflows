@@ -31,7 +31,7 @@ import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
-import { asLeft, awaitHandoff, onBranch, release, unlessMoved } from "./src/runs/ownership.mjs";
+import { asRecorded, awaitHandoff, release, unlessMoved } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
 import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
@@ -181,7 +181,7 @@ export default workflow(
       const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
       at = taken;
       yield* keep("setup");
-      const reading = (effect) => unlessMoved(asLeft(run.id, onBranch({ ...setup, left: taken }, taken.head)), effect);
+      const reading = (effect) => unlessMoved(asRecorded(run.id, setup, taken), effect);
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
@@ -397,7 +397,7 @@ export default workflow(
         yield* learn(review.name, r.observations, review.lookup);
 
         // Nobody of the run writes during a review. So a change is of somebody else, whom the run waits for.
-        yield* step(`tree-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch({ ...setup, left: at }, at.head)));
+        yield* step(`tree-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));
         // The score is the owner's quick measure of where the work stands. It does not decide the pass: blocking
         // findings do.
         const short = [

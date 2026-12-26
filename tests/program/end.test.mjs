@@ -6,76 +6,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { fakeGitHub } from "../support/github.mjs";
+import { branch, cleanup, dir, placeOf, product, run, tried } from "../support/program.mjs";
 import { startedBy } from "../support/records.mjs";
-import { CRASH, sandbox } from "../support/repos.mjs";
-import { beforeStep, commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
+import { CRASH } from "../support/repos.mjs";
+import { beforeStep, commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
-Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
 const { default: program } = await import("../../workflows/program.mjs");
 const { successorKey } = await import("../../workflows/src/program/stop.mjs");
 const { runFiles } = await import("../../workflows/src/engine/files.mjs");
-const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-
-const { dir, repo, cleanup } = sandbox("program-end");
 after(cleanup);
-process.env.TMPDIR = dir;
-// The owner opens T3 at another address than it listens at.
-mkdirSync(join(dir, ".config/t3-workflows"), { recursive: true });
-writeFileSync(join(dir, ".config/t3-workflows/settings.toml"), '[owner]\nt3_url = "https://t3.example.org/"\n');
-const run = { id: "abcd1234" };
-const branch = "program/abcd1234";
-commands.runs[run.id] = { steps: [] };
-const { GIT_CONFIG_GLOBAL } = process.env;
-let scenarios = 0;
-
-// A program of one repository whose milestone is planned as `plan` says, built, merged and closed; the close leaves an
-// unreviewed commit on the local branch. `lost`: the reply to the start of the next run. `pair`: the build has a
-// comparison. `pushes` counts the workflow's own.
-const product = ({ ci = "true", plan = {}, lost, pair } = {}) => {
-  process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL;
-  records.clear();
-  const name = `shop${++scenarios}`;
-  const project = repo(name, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: ci }] }) }, origin: true });
-  const hub = fakeGitHub(`https://github.com/o/${name}`);
-  const issue = hub.issue(`${hub.url}/issues/1`, { title: "Export" }).url;
-  const p = { project, origin: `${project}.git`, hub, issue, runs: [], pushes: 0, history: replay() };
-  p.said = () => hub.issues.get(issue).comments.map((c) => c.body);
-  p.input = { project, issue, goal: "Export", planReviewers: [] };
-  p.play = (more, id = run) => p.history.run(program.body({ ...p.input, ...more }, id));
-  commands.on = (file, args) => {
-    if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) p.pushes++;
-    return file === "node" ? "Usage" : undefined;
-  };
-  hub.on = (args, go) => {
-    if (args[1] === "close") {
-      assert.equal(git(p.origin, "rev-parse", branch), p.accepted);
-      git(p.worktree, "commit", "--allow-empty", "-qm", "unreviewed");
-    }
-    return go();
-  };
-  T3.agent = p.history.agent(() => ({ outcome: "done", value: { done: false, title: "Export", task: "Export", note: "", ...plan } }));
-  T3.runs = () => Effect.succeed(p.runs);
-  T3.start = fakeStart(async ({ name }, input, { key }) => {
-    if (name === "program") {
-      assert.equal(key, "abcd1234/m2/abcd1234");
-      p.runs.push({ id: "next", workflow: name, status: "running", key, endedAt: null });
-      if (lost) throw new Error("lost reply");
-      return { runId: "next" };
-    }
-    assert.equal(name, "review-loop");
-    const { worktree } = Object.assign(p, { worktree: input.worktree });
-    git(worktree, "commit", "--allow-empty", "-qm", "reviewed");
-    p.accepted = git(worktree, "rev-parse", "HEAD");
-    const base = git(worktree, "rev-parse", "HEAD~");
-    records.set("run-results/build", { disposition: "passed", outcome: "reviewed", worktree, score: 10, head: p.accepted,
-      branch: git(worktree, "branch", "--show-current"), summary: "",
-      ...(pair && { comparison: await inspectPair(dir, { base, head: p.accepted, format: "txt", description: "Export adds headers" }, base, p.accepted).run() }) });
-    p.runs.push({ id: "build", title: "Built", workflow: name, status: "completed", key, endedAt: "now" });
-    return { runId: "build" };
-  });
-  return p;
-};
 // What every end after a merge leaves: the pull request and origin at the accepted commit, the later one unpushed.
 const delivered = (p) => {
   assert.ok(p.said().at(-1).includes(p.hub.pulls[0].url));
@@ -360,8 +299,6 @@ test("a setup that rewrites the list of scripts can be accepted, and the program
   assert.match(await again(), /limit of milestones/);
 });
 
-const placeOf = (p) => join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
-const tried = (p) => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
 for (const [what, change, undo, asks] of [
   ["commits", (place) => git(place, "commit", "--allow-empty", "-qm", "personal"), (place) => git(place, "reset", "-q", "--hard", "HEAD~"), /moved from \w+ to \w+ while the run prepared its checkouts\. Move it back/],
   ["switches the branch", (place) => git(place, "switch", "-qc", "personal"), (place) => git(place, "switch", "-q", branch), /^Unexpected branch personal in .*\. Switch back,/],
@@ -445,4 +382,39 @@ test("a person who moves an overwritten roadmap away lets the program go on, and
   assert.match(await tried(p), /limit of milestones/);
   assert.equal(readFileSync(join(dir, "saved"), "utf8"), "mine");
   assert.match(briefs.find(([name]) => name === "milestone-2")[1], /Your last session left 1 uncommitted paths in \S+, and 0 of them are there now/);
+});
+
+test("a person who switches the worktree while the server is down after a planning session is no architect", async (t) => {
+  const p = product();
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const seen = [];
+  T3.agent = p.history.agent(() => {
+    seen.push(git(placeOf(p), "branch", "--show-current"));
+    return { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "" } };
+  });
+  beforeStep("milestone-1/left", () => {
+    T3.step = step;
+    throw new Error("the server stopped");
+  });
+  assert.match(await tried(p), /the server stopped/);
+  p.history.ended.set("milestone-1", new Date(Date.now() - 60_000).toISOString());
+  git(placeOf(p), "switch", "-qc", "personal");
+  assert.match(await tried(p), /can have gone from program\/abcd1234 to personal since.*run t3 workflow resume abcd1234/);
+  git(placeOf(p), "switch", "-q", branch);
+  assert.match(await tried(p), /limit of milestones/);
+  assert.deepEqual(seen, [branch]);
+});
+
+test("an architect that leaves its worktree at an older commit gets it back", async () => {
+  const p = product();
+  git(p.project, "commit", "--allow-empty", "-qm", "test: advance");
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    git(placeOf(p), "switch", "-q", ...(name === "milestone-1" ? ["--detach", "HEAD~"] : [branch]));
+    return { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "" } };
+  });
+  assert.match(await tried(p), /limit of milestones/);
+  assert.match(briefs[1], /on \(detached\)\. Switch it back to program\/abcd1234.*does not descend from/);
 });

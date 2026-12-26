@@ -52,6 +52,18 @@ test("a loop that was cancelled before its script or its session began leaves th
   }
 });
 
+test("uncommitted work of a coder that is gone after its cancelled script waits for a person", async () => {
+  write("draft", "work");
+  const kept = await tree(worktree).run();
+  await ciOf(1, { logs: ciLogs("cut"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "cut", at: kept, ci: "true" }).run();
+  cancelled([{ ...script, name: "ci-1" }], kept);
+  rmSync(join(worktree, "draft"));
+  const said = await goOn().then(assert.fail, ({ message }) => message);
+  assert.match(said, /a part of the work that it had left uncommitted in \S+ is gone or changed/);
+  accept(said);
+  assert.equal((await goOn()).dirty, 0);
+});
+
 test("what a cancelled script left goes on with the next loop, and what a person changed after its end stops that one", async () => {
   const step = { logs: ciLogs("cut"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "cut", at };
   for (const [name, run] of [["ci-1", (ci) => ciOf(1, { ...step, ci }).run()], ["check-1-1", (command) => checksOf(1, [{ command, why: "try" }], step).run()]]) {

@@ -4,7 +4,7 @@ import { checkedGate, ciOfProject } from "../ci/ci.mjs";
 import { finalCI, onceReady, passedCI } from "../ci/final.mjs";
 import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
-import { step } from "../engine/step.mjs";
+import { step, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { git, Tree } from "../git/tree.mjs";
 import { retirement } from "../planning/changes.mjs";
@@ -48,7 +48,7 @@ export const verifyGoal = ({ setup, branch }, { heads }) =>
   Effect.gen(function* () {
     for (const [name, path] of Object.entries(setup.places)) {
       const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
-      if (head !== heads[name]) return yield* refuse(`${name}: reviewed ${heads[name]}, but ${branch} now points at ${head}.`);
+      if (head !== heads[name]) return yield* Effect.fail(withAdvice(`${name}: reviewed ${heads[name]}, but ${branch} now points at ${head}`, "Move that branch back"));
     }
   });
 

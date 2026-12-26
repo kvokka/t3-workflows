@@ -9,15 +9,16 @@ import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { changedIn, stateOf, statusIn, textOf, TREE_STATUS } from "./read.mjs";
+import { changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
 
+const failed = (cwd, message) => Effect.andThen(tryPromise(() => whereThere(cwd)), Effect.fail(new Error(message)));
 const under = (before, worktree, cwd, args) => {
   const [file, ...line] = [...before, "git", ...args];
   return Effect.flatMap(exec(file, line, cwd, undefined, worktree), (r) =>
-    r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(forPeople(`git ${args.join(" ")}: ${r.out.trim()}`))),
+    r.code === 0 ? Effect.succeed(r.stdout.trim()) : failed(cwd, forPeople(`git ${args.join(" ")}: ${r.out.trim()}`)),
   );
 };
 // Git can create or remove a different checkout than the one it runs in.
@@ -56,7 +57,7 @@ const treeOf = async (cwd, status) => {
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
 const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
-  r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new Error(`git ${TREE_STATUS.join(" ")}: ${textOf(r.out).trim()}`)));
+  r.code === 0 ? Effect.succeed(r.stdout) : failed(cwd, `git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
 // For the `check` of a script of the run `id` that had to wait: whether the checkout is still as the run saw it.
 export const stillAt = (cwd, seen, id) => async () => {
@@ -98,16 +99,16 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
   return found === undefined ? null : textOf(found);
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
-// it. `switched`: whether another branch can have been checked out since. A commit tells nothing of this, since a branch can
+// it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can
 // move to an old one and a commit can name any date. A move of HEAD writes its own file or that of the branch. The files that a
 // repository shares, of packed branches or of all, change for other reasons too. If one of these is newer, Git's log of HEAD
 // decides, whose dates have to be in order.
 export const headAt = (cwd, time) => Effect.gen(function* () {
   const [now, pointer, shared, branch] = (yield* git(cwd, "rev-parse", "HEAD", "--git-path", "HEAD", "--git-common-dir", "--symbolic-full-name", "HEAD")).split("\n");
   const at = (...path) => statsOf(resolve(cwd, ...path));
-  const [own, others, switched] = yield* tryPromise(async () => {
+  let [own, others, switched] = yield* tryPromise(async () => {
     const tables = await Promise.all([dirname(pointer), shared].map((folder) => at(folder, "reftable/tables.list")));
-    if (tables[1]) return [[], tables, true];
+    if (tables[1]) return [[], tables]; // the log tells of a switch
     const file = await at(pointer);
     const switched = newer([file], time);
     if (branch === "HEAD") return [[file], [], switched]; // as in the middle of a rebase
@@ -115,11 +116,12 @@ export const headAt = (cwd, time) => Effect.gen(function* () {
     return [[file, loose], loose ? [] : [await at(shared, "packed-refs")], switched];
   });
   const written = newer(own, time);
-  if (!written && others.every(Boolean) && !newer(others, time)) return { head: now, now, switched };
+  if (!written && others.every(Boolean) && !newer(others, time)) return { head: now, now, switched: false };
   const log = (yield* git(cwd, "reflog", "show", "--no-show-signature", "--date=unix", "--format=%H %gd", "HEAD", "--")).split("\n")
     .map((row) => /^(\w+) .*@\{(\d+)\}$/.exec(row)).filter(Boolean).map(([, commit, seconds]) => ({ commit, at: seconds * 1000 + 999 })); // whole seconds
   const then = log.findIndex(({ at }) => at <= time);
   const inOrder = log.slice(0, then + 2).every(({ at }, i, all) => !i || at <= all[i - 1].at);
+  if (switched === undefined && then === 0) switched = false;
   // A file of its own was written, so the log has to say by what.
   return then >= 0 && inOrder && log[0].commit === now && (then > 0 || !written) ? { head: log[then].commit, now, switched } : { now, switched };
 });

@@ -26,7 +26,7 @@ let worktree, options, made = 0; // the repository of the test, on the branch `m
 beforeEach(() => {
   records.clear();
   worktree = repo(`paint-${++made}`, { files: { fixture: "baseline" } });
-  options = { logs: join(root, "logs"), setup: { worktree }, budgets: { ci: 30 }, run: "paint" };
+  options = { logs: join(root, "logs"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "paint" };
 });
 const git = (...args) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim();
 const head = () => git("rev-parse", "HEAD");
@@ -191,7 +191,7 @@ test("where the end of a script went down with its shells, a person decides abou
     }
 });
 
-test("a script takes over from one whose trace lost a file, and needs no word where that one left nothing", async () => {
+test("a script takes over from one whose trace lost a file, and needs the word of a person where work of the run is gone", async () => {
   const at = await tree(worktree).run();
   const run = (n, ci, from = at) => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at: from, ci }).run();
   const { log } = await run(40, "echo generated > output");
@@ -200,8 +200,7 @@ test("a script takes over from one whose trace lost a file, and needs no word wh
   // The script before had left that file, and this one took it away before it went down.
   const left = await tree(worktree).run();
   const command = `rm -f output; test -e ../gone || { touch ../gone; ${CRASH}; }`;
-  await run(41, command, left);
-  assert.equal((await run(41, command, left)).left.dirty, 0);
+  for (let i = 0; i < 2; i++) await assert.rejects(run(41, command, left), /left uncommitted work in \S+ before a script\. A part of it is gone or changed, by the script or by somebody else/);
 });
 
 test("a run that comes late to look at what its script left takes no change for the script's that came later", async (t) => {

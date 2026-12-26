@@ -4,7 +4,7 @@ import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { headAt, newerPath, Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, DETACHED, onBranch, unlessMoved } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -36,15 +36,14 @@ const amend = (worktree, reason) =>
 // state `left`, also in the middle of a rebase. `ended`: the name and the thread of that session, where nobody could tell at
 // the time that it had ended. `commits`: the attempt never started, and a person can have committed what mends the cause.
 // `beside` of a state: other worktrees of the run, each as `tree` gives it, by their paths. The session may only read those.
+const WHY = "The next session would take what somebody else left there for its own. ";
 const lastSeen = ({ at, since }) => since?.ran ? since.left : at;
 const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
-  const theirs = (effect) => asLeft(runId, effect, "The next session would take what somebody else left there for its own. ");
   const from = lastSeen({ at, since });
-  if (!from) return yield* theirs(onBranch({ ...place, rebase: true }));
-  for (const [worktree, left] of Object.entries(from.beside ?? {})) yield* theirs(onBranch({ worktree, branch: left.branch, creator: place.creator, left }, left.head));
-  // The last CI of a program can leave another branch there.
-  const state = { ...place, ...(from.branch && !since?.ran && { branch: from.branch }), left: from, rebase: since?.ran };
-  return yield* theirs(since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head));
+  if (!from) return yield* asLeft(runId, onBranch({ ...place, rebase: true }), WHY);
+  for (const [worktree, left] of Object.entries(from.beside ?? {})) yield* asRecorded(runId, { worktree, creator: place.creator }, left, WHY);
+  if (since?.commits) return yield* asLeft(runId, onBranch({ ...place, left: from, rebase: since.ran, base: from.head, mended: true }), WHY);
+  return yield* since?.ran ? asLeft(runId, onBranch({ ...place, left: from, rebase: true }, from.head), WHY) : asRecorded(runId, place, from, WHY);
 });
 const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
@@ -59,7 +58,7 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
 const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Tree)) });
-const leftBy = (runId, name, { project, worktree, creator, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
+const leftBy = (runId, name, { project, worktree, branch, creator, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
   const left = yield* asLeft(runId, onBranch({ project, worktree, creator }));
   if (beside.length) {
     const others = yield* Effect.all(beside.map((path) => asLeft(runId, onBranch({ worktree: path, creator }))));
@@ -73,7 +72,7 @@ const leftBy = (runId, name, { project, worktree, creator, at, since, beside = O
   // After the look, so that a change during it is late as well.
   let found;
   const before = lastSeen({ at, since });
-  for (const [place, now, known] of [[worktree, left, before], ...beside.map((other) => [other, left.beside[other], before?.beside?.[other]])]) {
+  for (const [place, now, known] of [[worktree, left, { branch, ...before }], ...beside.map((other) => [other, left.beside[other], before?.beside?.[other]])]) {
     const path = yield* newerPath(place, end + SOON);
     const { head, now: later, switched } = yield* headAt(place, end + SOON);
     // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
@@ -81,12 +80,12 @@ const leftBy = (runId, name, { project, worktree, creator, at, since, beside = O
     found = path ? `${path} in ${place} is newer`
       : stood !== later || later !== now.head
         ? head ? `HEAD in ${place} stood at ${head} then, and at ${later} since` : `Git does not show where HEAD in ${place} stood then. It is at ${later} now`
-      : switched && known?.branch && known.branch !== now.branch ? `${place} can have gone from ${known.branch} to ${now.branch} since` : null;
+      : known && known.branch !== now.branch && (switched ?? now.branch !== DETACHED) ? `${place} can have gone from ${known.branch} to ${now.branch} since` : null;
     if (found) break;
   }
   if (!found) return left;
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}. ` +
-    `The next session would take what somebody else left there for its own. Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
+    `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
 }));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.

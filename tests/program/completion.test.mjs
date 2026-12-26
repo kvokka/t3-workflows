@@ -426,7 +426,7 @@ test("a member that the architect itself commits to or switches goes back to the
   for (const path of [p.service, p.platform]) {
     const leave = () => (git(path, "switch", "-qc", "side"), plan);
     assert.equal((await p.plans(text, leave, () => (git(path, "switch", "-q", branch), plan))).task, plan.task);
-    assert.ok(p.briefs[1].includes(`on side. Switch ${path} back to program/p`));
+    assert.ok(p.briefs[1].includes(`left ${path} on side. Switch it back to program/p`));
   }
 });
 

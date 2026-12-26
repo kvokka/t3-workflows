@@ -125,7 +125,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     if (place !== undefined && !listed) return null;
     const occupied = listed ?? registered.find((entry) => entry.branch === branch);
     if (occupied) yield* asLeft(owner.id, Effect.mapError(verifyTree(repo, occupied.path), (cause) => cause.missing && !lent
-      ? Object.assign(cause, { lost: `${cause.lost}. If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(occupied.path)}` }) : cause));
+      ? Object.assign(cause, { advice: `${cause.advice}. If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(occupied.path)}` }) : cause));
     if (place === undefined && occupied && !listed) return yield* Effect.fail(forPerson(new Error(`${occupied.path} has ${branch}, and the run works on it in ${path}. ` +
       `Move that worktree there or switch it to another branch, then run t3 workflow resume ${owner.id}`)));
     yield* claim(path, owner);

@@ -8,7 +8,7 @@ import { Board, board, unanswered, unseen } from "../loop/board.mjs";
 import { Kept, keptKey } from "../loop/continue.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { asLeft, onBranch } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
@@ -45,9 +45,11 @@ export const loopsOf = (ctx) => {
         const expected = last[PLATFORM] ? last[PLATFORM].result?.head : heads[PLATFORM] ?? planned;
         // The child verifies ownership and ancestry before a coder can touch unfinished work.
         const recovery = more && Object.hasOwn(tasks, PLATFORM);
-        const there = onBranch({ ...treeOf(ctx, PLATFORM), clean: !recovery }, expected);
+        const recorded = last[PLATFORM]?.result?.left;
+        const there = Effect.andThen(recorded ? asRecorded(run.id, treeOf(ctx, PLATFORM), recorded) : Effect.void,
+          onBranch({ ...treeOf(ctx, PLATFORM), clean: !recovery }, expected));
         const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY, asks: true },
-          Effect.flatMap(last[PLATFORM]?.result?.left?.dirty ? there : asLeft(run.id, there), ({ head }) =>
+          Effect.flatMap(recorded?.dirty ? there : asLeft(run.id, there), ({ head }) =>
             tryPromise(() => lawsChanged(platform, planned, head))));
         if (changed.outcome === "failed") return yield* end(changed.reason);
         if (changed.value) return yield* end(CHANGED_LAWS);

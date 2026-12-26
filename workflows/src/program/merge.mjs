@@ -3,7 +3,7 @@
 // of it.
 import { exec, quoted } from "../engine/exec.mjs";
 import { publicStep } from "../engine/links.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
 import { git, tree } from "../git/tree.mjs";
@@ -77,13 +77,13 @@ const candidates = (places, branch, epic, merging) =>
       const current = yield* tree(path);
       const switched = merging && current.branch === branch;
       if (current.dirty || (!switched && current.branch !== epic.branch))
-        return yield* Effect.fail(new Error(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
+        return yield* Effect.fail(withAdvice(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
       // Even an unchanged member may have a pending post-checkout hook.
       const accepted = switched && current.head === head;
       pending.push({ project, path, head, switched, accepted });
       if (accepted) continue;
       const tip = switched ? yield* git(path, "rev-parse", `refs/heads/${epic.branch}`) : current.head;
-      if (tip !== head) return yield* Effect.fail(new Error(`${repo}: expected ${epic.branch} at ${head}, found ${tip}`));
+      if (tip !== head) return yield* Effect.fail(withAdvice(`${repo}: expected ${epic.branch} at ${head}, found ${tip}`, "Move that branch back"));
       yield* git(path, "merge-base", "--is-ancestor", `refs/heads/${branch}`, head);
     }
     return pending;

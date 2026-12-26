@@ -66,9 +66,12 @@ const stored = (returns) => {
 // Only reads opt in. T3 retries the effect (including defects) before settling an attempt.
 export const READ_RETRY = { times: 1 };
 
+// A failure here pauses the run. The advice of an error says what a person can do before they resume it.
+export const withAdvice = (message, advice, more) => Object.assign(new Error(message), { advice, ...more });
+const advised = (cause) => cause?.advice ? Object.assign(new Error(`${cause.message}. ${cause.advice}, then resume the run`), { cause }) : cause;
 export const step = (name, { returns, retry }, body) => {
   const { write, read } = stored(returns);
-  return Effect.flatMap(T3.step(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write)), read);
+  return Effect.flatMap(T3.step(name, { returns: Schema.Json, retry }, Effect.flatMap(Effect.mapError(body, advised), write)), read);
 };
 // An error that waits for a person: it says what they have to do before the body runs again. That takes a paused run.
 export const forPerson = (cause) => Object.assign(cause, { forPerson: true });

@@ -1,6 +1,6 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
@@ -11,6 +11,10 @@ const run = (file, args, options) => execute(file, args, options).catch(({ code,
   const said = stderr.trim() || stdout.trim().slice(-2000);
   const told = (text) => forPeople(options.encoding === "latin1" ? textOf(text) : text);
   throw Object.assign(new Error(told(stderr.trim() ? message : `${message.trim()}\n${said}`.trim())), { code, signal, stderr: told(said) });
+});
+// Whoever moved the folder of a repository can put it back, so a run waits for them with this advice (engine/step.mjs).
+export const whereThere = (cwd) => stat(cwd).catch((cause) => {
+  throw cause.code === "ENOENT" ? Object.assign(new Error(`The folder ${cwd} is gone`), { forPerson: true, advice: "Put it back there" }) : cause;
 });
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];
@@ -24,7 +28,8 @@ export const git = async (cwd, args, absent, under = []) => {
     return (await run(file, line, { cwd, timeout, maxBuffer: 64 << 20 })).stdout;
   } catch (cause) {
     if (absent && cause.code === absent) return null;
-    if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH, or the folder ${cwd} is gone`, { cause });
+    await whereThere(cwd);
+    if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH`, { cause });
     const said = cause.stderr?.trim();
     if (NETWORK.includes(args[0]))
       throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}${said ? `: ${said}` : ""}`, { cause });

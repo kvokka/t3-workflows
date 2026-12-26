@@ -66,11 +66,11 @@ test("a request that arrives after the first read of the board is answered on th
   assert.match(await reply({}, 1, handoffDone), /reply limit reached.*swatches/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "summary"]);
   for (const results of [
-    { "confirm-2": { ...clean, dirty: 1 } }, { "confirm-2": moved }, { "gate-2": { outcome: "done", value: "new" } },
+    { "candidate-2": { ...clean, dirty: 1 } }, { "candidate-2": moved }, { "gate-2": { outcome: "done", value: "new" } },
   ]) assert.match(await reply(results), /CI limit reached/);
   assert.match(await reply({ "gate-2": { outcome: "failed", reason: "invalid gate" } }), /invalid gate/);
-  assert.match(await reply({ "confirm-2": { ...clean, branch: "other" } }), /Expected main, found other/);
-  const revised = await reply({ "confirm-2": moved, "ci-2": { ...green, ...moved }, "ready-2": moved, "tree-2": moved, "end-tree": moved }, 2);
+  assert.match(await reply({ "candidate-2": { ...clean, branch: "other" } }), /Expected main, found other/);
+  const revised = await reply({ "candidate-2": moved, "ci-2": { ...green, ...moved }, "ready-2": moved, "tree-2": moved, "end-tree": moved }, 2);
   assert.deepEqual([revised.head, revised.ciCycles], [moved.head, 2]);
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
 });

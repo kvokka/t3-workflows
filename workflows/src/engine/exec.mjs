@@ -23,8 +23,11 @@ const exitCode = (error) => error ? (typeof error.code === "number" ? error.code
 const failure = (error) => !error ? "" : error.code === "ENOENT" && error.path ? `${error.path} is not on the PATH of the T3 server, or its folder is gone`
   : `Command failed (${error.signal ?? error.code})`;
 // What a command with the environment `env` gave. A caller parses `stdout`. The other texts are for people.
-const resultOf = ({ error, stdout, stderr }, env) =>
-  ({ code: exitCode(error), out: forPeople(stdout + stderr, env) || failure(error), stdout, stderr: forPeople(stderr, env) });
+// `encoding`: that of the two streams. A person reads text, and a caller can need each byte of the first one.
+const resultOf = ({ error, stdout, stderr }, env, encoding = "utf8") => {
+  const [out, err] = [stdout, stderr].map((text) => encoding === "latin1" ? Buffer.from(text, "latin1").toString() : text);
+  return { code: exitCode(error), out: forPeople(out + err, env) || failure(error), stdout, stderr: forPeople(err, env) };
+};
 
 // T3 can give a cancelled run's slot to a new CI while its command is still running.
 // Hold one of the same number of locks through the command, even across a server restart.
@@ -87,7 +90,7 @@ export const exec = (file, args, cwd, env, lock, encoding) => Effect.promise(asy
   const seconds = execSeconds(file, args);
   const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, ...(encoding && { encoding }), timeout: seconds * 1000 });
-  return resultOf(await command, env);
+  return resultOf(await command, env, encoding);
 });
 
 // The same for a command that only reads, once nothing works in the checkout `path` any more. An orphan can take an hour.
@@ -163,7 +166,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     // The output with a secret stands in files that have lost their name before the script begins. So nothing of it is left once
     // all these processes are gone. A service that the script leaves can go on writing there.
     const raw = given.length ? files.map((file, i) => [7 + i, file]) : [];
-    const before = raw.map(([fd, file]) => `(umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
+    const before = raw.map(([fd, file]) => `rm -f ${quoted(file)}; (umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
     const behind = raw.length ? `${[process.execPath, WITHHOLD, given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED, before, behind });
     if (refusal) throw Object.assign(refusal, { unstarted: true });

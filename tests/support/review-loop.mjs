@@ -74,6 +74,10 @@ T3.step = fakeStep((name, options, body) => {
   }
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
+  if (name.startsWith("candidate-")) {
+    const at = steps[name] ?? clean; // the tree that the coder left
+    return Effect.succeed({ at, ...(at.branch !== clean.branch && { problem: `Expected ${clean.branch}, found ${at.branch}` }) });
+  }
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
@@ -81,7 +85,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name.endsWith("/copy-gone")) return Effect.succeed(null);
   if (name.endsWith("/left")) return Effect.succeed(clean);
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
-  if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
+  if (/^(ready|tree|gate-tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);

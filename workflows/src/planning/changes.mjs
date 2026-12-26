@@ -2,7 +2,7 @@
 import { git } from "../git/tree.mjs";
 import { PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, asLeft, onBranch } from "../runs/ownership.mjs";
+import { ancestor, asRecorded } from "../runs/ownership.mjs";
 
 // A document of planning: what the repositories share, by the layout of Engineering Principles.
 const DOCUMENT = /^(?:engineering\/.+|GLOSSARY|COMPONENTS)\.md$/;
@@ -43,7 +43,7 @@ export const retirement = (path, start, head) => git(path, "log", "-1", "--first
 export const unfinished = (path, left, now, advice = "Commit what belongs to the plan and take the rest out") =>
   left.dirty ? `Your last session left ${left.dirty} uncommitted paths in ${path}, and ${now.dirty} of them are there now. ${advice}.` : "";
 
-const astray = (repo, path, now, branch) => now.branch === branch ? "" : `Your last session left ${repo} on ${now.branch}. Switch ${path} back to ${branch}.`;
+export const astray = (path, now, branch) => now.branch === branch ? "" : `Your last session left ${path} on ${now.branch}. Switch it back to ${branch}.`;
 
 // `left`: the worktree of the platform as the architect left it, with the commits of the others beside it. What came after that is
 // of somebody else, whom the run `id` waits for.
@@ -53,9 +53,14 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
   for (const [repo, path] of Object.entries(places)) {
     const base = planning[repo];
     if (repo === PLATFORM) {
-      const now = yield* asLeft(id, onBranch({ worktree: path, branch: left.branch ?? branch, base, left }, left.head));
+      const now = yield* asRecorded(id, { worktree: path, branch }, left);
       const { head } = now;
-      refused.push(unfinished(path, left, now), astray(repo, path, now, branch));
+      refused.push(unfinished(path, left, now), astray(path, now, branch));
+      if (head !== base && !(yield* ancestor(path, base, head))) {
+        refused.push(`HEAD ${head} in ${path} does not descend from ${base}. Go back to a commit that does.`);
+        heads[PLATFORM] = head;
+        continue;
+      }
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
         if (!prd) return false;
@@ -72,8 +77,8 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
     } else {
       const seen = left.beside?.[path];
       if (seen) {
-        const now = yield* asLeft(id, onBranch({ worktree: path, branch: seen.branch, creator: branch, left: seen }, seen.head));
-        refused.push(unfinished(path, seen, now, "Take them out"), astray(repo, path, now, branch));
+        const now = yield* asRecorded(id, { worktree: path, creator: branch }, seen);
+        refused.push(unfinished(path, seen, now, "Take them out"), astray(path, now, branch));
       }
       const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
       if (head !== base) refused.push(`Planning changed ${repo} from ${base} to ${head}. Restore its program branch and use its review-loop.`);

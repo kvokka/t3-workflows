@@ -10,7 +10,7 @@ import { commitOf, optional, STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, afterThis, asLeft, onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterScript, afterThis, asLeft, asRecorded, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -102,7 +102,7 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? afterScript(run, setup, at, begun) : asLeft(run, onBranch({ ...setup, left: at }, at.head))), starting };
+  return { start: yield* (begun ? afterScript(run, setup, at, begun) : asRecorded(run, setup, at)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
@@ -137,8 +137,9 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
     const { worktree } = setup;
     const checked = [];
     for (const [i, one] of asked.entries()) {
-      if (i >= CHECKS) {
-        checked.push({ ...one, skipped: `the limit is ${CHECKS} runs per session` });
+      const skipped = i >= CHECKS ? `the limit is ${CHECKS} runs per session` : at.branch !== setup.branch ? `the worktree is on ${at.branch}` : null;
+      if (skipped) {
+        checked.push({ ...one, skipped });
         continue;
       }
       const name = `check-${round}-${i + 1}`;

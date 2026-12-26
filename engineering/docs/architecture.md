@@ -201,11 +201,17 @@ that word it never does, since CI and a review would otherwise pass the commit w
 
 Nobody of a loop writes during a review, nor after its summary. A change at that time waits for the person who made it, too.
 
+A run keeps the state of a checkout after each session and script. Every step that relies on the checkout first compares it
+with that state, by `asRecorded` in `runs/ownership.mjs`, and goes on with what this gives. The rules for a branch, a base,
+or a clean tree judge the work of the run itself and come after that. A coder that switches the branch ends its loop, an
+architect gets its branch back, and neither turns into a question to a person. `loop/anytime` and `program/anytime` in the
+tests change the checkout before each step of a run.
+
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't
-see such a failure, so `step.try` makes the second attempt of a read itself. `asLeft` in `runs/ownership.mjs` marks another
-state than the one the run left (`other`), and a worktree that somebody moved, deleted, or replaced (`lost`). An error of Git
-remains an ordinary failure.
+see such a failure, so `step.try` makes the second attempt of a read itself. An error of `withAdvice` says what the person can do.
+`asLeft` turns it into a question with the id of the run, and `step` adds the advice to the failure that pauses the run. An
+error of Git remains an ordinary failure, except for one in a folder that has gone.
 
 Steps also read files of a checkout, such as the CI command, the budgets, and the pages of the plugin. Somebody can change one
 of them right before that. For this reason, `unlessMoved` looks at the checkout after a failure. If it finds another state than

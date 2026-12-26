@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { realpath } from "node:fs/promises";
-import { git } from "./read.mjs";
+import { git, whereThere } from "./read.mjs";
 
 // The folder that all worktrees of a repository share. It carries the lock, which ends with the last process under it.
 export const commonOf = async (cwd) =>
@@ -24,7 +24,10 @@ export const whileLocked = async (common, act) => {
   const ended = once(holder, "exit");
   holder.stdin.on("error", () => {}); // it has ended, which `ended` tells
   try {
-    await Promise.race([once(holder.stdout, "data"), ended.then(([code, signal]) => { throw new Error(`${flock} of ${common} ended with ${code ?? signal}`); })]);
+    await Promise.race([once(holder.stdout, "data"), ended.then(async ([code, signal]) => {
+      await whereThere(common);
+      throw new Error(`${flock} of ${common} ended with ${code ?? signal}`);
+    })]);
     return await act();
   } finally {
     holder.stdin.end();
