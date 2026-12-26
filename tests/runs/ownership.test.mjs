@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { wordKey } from "../support/records.mjs";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -101,9 +102,6 @@ test("of two runs that read a free checkout together one gets it, also when the 
   const setup = claims.find((c) => c.value).value;
   assert.equal(setup.worktree, worktree);
   assert.deepEqual(await place(first), setup, "a replay of the claim finds it made");
-  git(worktree, "switch", "-qc", "personal");
-  await assert.rejects(place(first), /found personal at \w+ .*Move your work away and switch back to topic/);
-  git(worktree, "switch", "-q", "topic");
   await assert.rejects(place("third"), /paused/);
   await assert.rejects(place("forged", { parent: { run: first, key: "forged", branch: "topic" } }), /did not hand/);
   assert.deepEqual(owners(), [first]);
@@ -226,7 +224,7 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   lend("feature", "more");
   // The next loop finds the worktree as the one before left it, or as somebody has changed it since.
   const goOn = (at) => {
-    records.set(`checkouts${worktree}`, { run: "loop", ...(at && { at }) });
+    records.set(wordKey(worktree, "epic/feature"), { run: "loop", ...(at && { at }) });
     return place("more", { parent: { ...parent, epic } }, checkpoint);
   };
   const left = await tree(worktree).run();

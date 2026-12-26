@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { startedBy } from "../support/records.mjs";
+import { startedBy, wordKey } from "../support/records.mjs";
 import { provenTo, sandbox, submoduleGone } from "../support/repos.mjs";
-import { git, records } from "../support/runtime.mjs";
+import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
 const { beforeTaking, leftOf } = await import("../../workflows/src/program/left.mjs");
@@ -183,7 +183,8 @@ test("going home refuses a branch it does not know, and shelves an untracked fil
   await assert.rejects(home(s.path, program, ["epic/unrelated"], "next").run(), /Unexpected branch/);
   assert.equal(readFileSync(join(s.path, "new"), "utf8"), "unfinished");
   const at = await home(s.path, program, [built], "next").run();
-  assert.deepEqual(records.get(`checkouts${s.path}`), { run: "next", at });
+  const { time, ...word } = records.get(wordKey(s.path, program));
+  assert.deepEqual([word, typeof time], [{ run: "next", at }, "number"]);
   assert.equal(s.git("stash", "show", "--include-untracked", "--name-only"), "new");
   assert.equal(readFileSync(join(s.path, "ignored"), "utf8"), "local state");
   assert.equal(s.git("status", "--porcelain", "-uall"), "");
@@ -222,8 +223,8 @@ test("a file that somebody took out of the work of a cancelled loop waits for th
   s.branch(built, "three");
   s.git("switch", "-q", built);
   for (const file of ["draft", "second"]) s.write(file, "work");
-  records.set(`checkouts${s.path}`, { run: "loop3", at: await tree(s.path).run() });
-  const taking = () => home(s.path, program, [built], "next", (current) => beforeTaking("next", s.path, current)).run();
+  records.set(wordKey(s.path, built), { run: "loop3", at: await tree(s.path).run() });
+  const taking = () => home(s.path, program, [built], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
   s.write("second", "mine");
   rmSync(join(s.path, "draft"));
   const said = await taking().then(assert.fail, ({ message }) => message);
@@ -233,7 +234,7 @@ test("a file that somebody took out of the work of a cancelled loop waits for th
   s.write("draft", "work");
   s.git("add", "draft");
   s.git("commit", "-qm", "docs: keep the draft");
-  assert.equal(await beforeTaking("next", s.path, await tree(s.path).run()).run(), undefined);
+  assert.equal(await beforeTaking("next", s.path, built, await tree(s.path).run()).run(), undefined);
   s.git("reset", "-q", "--hard", "HEAD~");
   s.write("second", "mine");
   records.set(/set '(accepted\/after-loop3\/\w+)' true$/.exec(await taking().then(assert.fail, ({ message }) => message))[1], true);
@@ -242,6 +243,32 @@ test("a file that somebody took out of the work of a cancelled loop waits for th
   // The stash has it all now, also where the run has to begin again.
   s.git("switch", "-q", built);
   await taking();
+});
+
+test("a recovery that stopped right after its stash, or after the way home, asks nobody about what that stash has", async (t) => {
+  for (const where of ["switch", "word"]) {
+    const s = store();
+    s.branch(built, "three");
+    s.git("switch", "-q", built);
+    s.write("draft", "work");
+    records.set(wordKey(s.path, built), { run: "loop3", at: await tree(s.path).run(), time: Date.now() });
+    const taking = () => home(s.path, program, [built], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+    const { entry } = T3.store;
+    let broken = true;
+    const mock = t.mock.method(T3.store, "entry", (key, schema) => {
+      const stored = entry(key, schema);
+      return { ...stored, set: (value) => broken && key === wordKey(s.path, program) ? Effect.fail(new Error("stopped")) : stored.set(value) };
+    });
+    if (where === "switch") commands.on = (file, args) => file === "sh" && args.some((arg) => arg.includes("git switch")) ? refused("stopped") : undefined;
+    await assert.rejects(taking(), /stopped/);
+    assert.equal(s.git("branch", "--show-current"), where === "switch" ? built : program);
+    commands.on = null;
+    broken = false;
+    assert.equal((await taking()).branch, program);
+    assert.equal(s.git("show", "stash^3:draft"), "work");
+    assert.deepEqual([records.has(wordKey(s.path, built)), records.get(wordKey(s.path, program)).run], [false, "next"]);
+    mock.mock.restore();
+  }
 });
 
 test("a checkout stays on the branch of a build while the folder of a submodule that the program's branch has as a file has something in it", async () => {

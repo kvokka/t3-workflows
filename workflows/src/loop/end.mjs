@@ -48,9 +48,8 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
     Effect.gen(function* () {
       const { at: known, task, program, headline, lastCi, feedback, score, summarized } = state();
       // A session can have ended without a result while nobody could tell what it left. By now it has stopped.
-      const { branch: _, ...anywhere } = setup ?? {};
-      const behind = Effect.flatMap(lastWord(setup?.worktree), (word) => takenOver(run.id, anywhere, word));
-      const left = known ?? (setup && (yield* step("left-behind", { returns: Tree, retry: READ_RETRY }, behind)));
+      const behind = () => Effect.flatMap(lastWord(setup.worktree, setup.branch), (word) => takenOver(run.id, setup, word, { anyBranch: true }));
+      const left = known ?? (setup && (yield* step("left-behind", { returns: Tree, retry: READ_RETRY }, behind())));
       const reviewedHead = approved?.ciRun.head;
       const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
@@ -83,7 +82,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
       const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY },
-        recorded ? asRecorded(run.id, setup, recorded) : behind) : null;
+        recorded ? asRecorded(run.id, setup, recorded) : behind()) : null;
       const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
       const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));

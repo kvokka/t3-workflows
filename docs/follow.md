@@ -87,7 +87,7 @@ Never cancel a paused run to make it go on. Resume it.
 | `No stash can keep <path> in <checkout> and bring it back` | A run takes over a checkout with uncommitted work. Git would delete this part of it or couldn't restore it. The error gives the reason | Do what the error says, then resume the run. To keep a folder that took the place of a file with the work of the run, stage it with `git add --all <path>` |
 | `Git would write over <path> in <checkout>, and has no copy of it` | The run goes to another commit, which has a file where you keep one that Git ignores | Move yours out of the checkout, then resume the run |
 | `The last session in <checkout> left it on <branch> instead of <branch>` | A session switched the branch, and no other one can go on there | Switch back. If the commits on the other branch belong to the work, merge it. Then resume the run |
-| `The run <run> left 1 uncommitted paths in <checkout> on <branch>, and that is on <branch> now` | Somebody switched the checkout of an ended epic. The new epic would miss that work | Switch back with the work, then resume the run. Without that work, run the command from the error first |
+| `The run <run> left 1 uncommitted paths of <branch> in <checkout>, and that is on <branch>` | A session or a person switched the checkout of an ended epic. The new epic would miss that work | Switch to the first branch with the work, then resume the run. Without that work, run the command from the error first |
 | `Git was told to show no change of <path> in <checkout>, and it has one` | `git update-index` hides an edit of this file, and the next command of Git would delete the edit | Run the command from the error. Commit the edit or take it out, then resume the run |
 | `<path> in <checkout> is gone, which the run <run> had left there without a commit` | Somebody took out a file after the end of that run, whose report still has it | Put the file back, then resume the run. Without the file, run the command from the error first |
 | `Somebody wrote into <address> right before each of 6 edits of the run` | A person or a program edits this issue or pull request again and again. Its present text can lack their last words | Stop what writes there, then resume the run. It takes the last words from the history on GitHub |
@@ -187,11 +187,11 @@ The paths in this section start in T3's data directory: the value of `T3CODE_HOM
 
 When a run takes over an interrupted checkout, uncommitted work goes to a stash named `left on <branch>`. Apply it
 with `git stash apply --index <stash>`. For a file that somebody took out of the index, Git can end with `already exists, no checkout`. The checkout has
-everything then too. Files that Git ignores stay in the checkout.
+everything then too. Files that Git ignores stay in the checkout, except one that the last commit still has.
 
 Leave a checkout alone while its run still works, waits, or pauses. Other runs have to wait for its end too.
 A passed epic with ready pull requests removes the worktrees it created, also with files that Git ignores there. You
-can't restore these. A worktree stays if another repository in it has work that none of its remotes had, or has no checkout that could show this. It also
+can't restore these. A worktree stays if another repository in it has a commit that no branch of a remote contains, or other work of its own. It also
 stays with files in the folder of a submodule that nobody has fetched. All other worktrees remain.
 
 ### Files
@@ -224,7 +224,7 @@ List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave
 | `inputs/<workflow>/<id>/<run> <issue>` | Input for `/t3 resume` |
 | `stands/<run>/<STAND_ID>` | A stand that still needs its stop |
 | `worktrees<path>` | Runs that reserve a checkout |
-| `checkouts<path>` | How the last session or script of a run left a checkout |
+| `checkouts/<branch><path>` | How the last session or script of a run left a checkout |
 
 The remaining prefixes hold data the workflows need to recover: `children/`, `started-by/`, `cancellation/`, `ci-proof/`,
 `run-settings/`, `scripts/`, `left/`, `setup/`, `background/`, `accepted/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,

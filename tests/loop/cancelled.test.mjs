@@ -5,6 +5,7 @@ import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records, replay } from "../support/runtime.mjs";
 
@@ -45,7 +46,7 @@ const play = async (probe) => {
   });
   // What the loop `next` finds when somebody cancels this one now.
   s.next = async () => {
-    const [claims, word, threads] = [records.get(`worktrees${project}`), records.get(`checkouts${project}`), commands.threads];
+    const [claims, word, threads] = [records.get(`worktrees${project}`), records.get(wordKey(project)), commands.threads];
     commands.runs = { [id]: { run: { runId: id, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [
       ...[...new Set([...history.journal.keys(), ...history.sessions])].map((name) => ({ name, endedAt: history.ended.get(name) ?? null,
         status: history.journal.has(name) ? "completed" : "cancelled", result: shown(history.journal.get(name)), ...(history.sessions.has(name) ? { kind: "agent", threadId: name } : { kind: "step" }) })),
@@ -56,7 +57,7 @@ const play = async (probe) => {
       return (await placeOf({ project, parent: { branch: "main", epic: {} } }, await inherit(id).run(), "next").run()).at;
     } finally {
       records.set(`worktrees${project}`, claims);
-      records.set(`checkouts${project}`, word);
+      records.set(wordKey(project), word);
       Object.assign(commands, { threads, runs: {} });
     }
   };

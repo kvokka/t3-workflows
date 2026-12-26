@@ -2,8 +2,7 @@
 // a switch and a merge bring others. All of them delete what is in their way without a word, where Git ignores it or has no copy of it. Git
 // 2.56.1 keeps to `--no-overwrite-ignore` in a fast-forward and a switch alone, and there not for a submodule. Each check here throws an
 // error for a person, who has to act first. `gitAfter` runs it once the command has its turn.
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { quoted } from "../engine/exec.mjs";
 import { forPeople } from "../engine/secrets.mjs";
@@ -11,6 +10,7 @@ import { forPerson, withAdvice } from "../engine/step.mjs";
 import { bytesOf, changedIn, textOf, TREE_STATUS } from "./read.mjs";
 import { contentOf, placeOf, statsOf } from "./tree.mjs";
 
+const READS = 32; // files that a check reads at once
 const SUBMODULE = "160000";
 const ABSENT = "000000";
 const listed = (paths) => paths.map((path) => `${path}\0`).join("");
@@ -50,13 +50,18 @@ const unknownIn = async (cwd, known, { at, file }) => {
   }
 };
 // The first of these files that Git would not give back as it is, such as by a filter or by the ends of its lines. Each goes the way of a stash
-// for that: into an index, and out of it to another folder.
-const changedByGit = async (cwd, folder, paths) => {
+// for that: into the index of `env`, and out of it to another folder.
+const changedByGit = async (cwd, folder, env, paths) => {
   if (!paths.length) return;
-  const env = { ...process.env, GIT_INDEX_FILE: join(folder, "copies") };
-  await bytesOf(cwd, ["update-index", "--add", "-z", "--stdin"], { input: listed(paths), env });
-  await bytesOf(cwd, ["checkout-index", "--all", `--prefix=${folder}/files/`], { env });
-  for (const path of paths) if (await contentOf(placeOf(cwd, path)) !== await contentOf(placeOf(`${folder}/files`, path))) return path;
+  await bytesOf(cwd, ["update-index", "--add", "--replace", "-z", "--stdin"], { input: listed(paths), env })
+    .catch((cause) => refuse(`Git can't take an uncommitted file in ${cwd}: ${cause.message}`, "Change that file or move it away"));
+  await bytesOf(cwd, ["checkout-index", "-z", "--stdin", `--prefix=${folder}/files/`], { input: listed(paths), env });
+  const differs = async (path) => await contentOf(placeOf(cwd, path)) !== await contentOf(placeOf(`${folder}/files`, path));
+  for (let i = 0; i < paths.length; i += READS) {
+    const some = paths.slice(i, i + READS);
+    const found = (await Promise.all(some.map(differs))).indexOf(true);
+    if (found >= 0) return some[found];
+  }
 };
 
 // Somebody can tell Git to show no change of a file, by one of these. `kinds`: those that a command doesn't keep to. `paths`: what it writes to,
@@ -92,17 +97,18 @@ const intendedIn = async (cwd) => {
 // index and the files back.
 export const beforeStash = async (cwd) => {
   await nothingHidden(cwd, "h");
-  const folder = await mkdtemp(join(tmpdir(), "t3-stash-"));
+  // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
+  const [own, index] = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "index"])).split("\n");
+  const folder = join(own, "t3-stash");
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder);
   try {
+    const env = { ...process.env, GIT_INDEX_FILE: join(folder, "index") };
+    await copyFile(index, env.GIT_INDEX_FILE);
     // A stash fails with such a file. Out of the index it stays in the folder, and the stash takes it as an untracked one.
     const intended = await intendedIn(cwd);
     const forget = (env) => bytesOf(cwd, ["update-index", "--force-remove", "-z", "--stdin"], { input: listed(intended), env });
-    let env;
-    if (intended.length) {
-      env = { ...process.env, GIT_INDEX_FILE: join(folder, "index") };
-      await copyFile(textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"])).replace(/\n$/, ""), env.GIT_INDEX_FILE);
-      await forget(env);
-    }
+    if (intended.length) await forget(env);
     await stashable(cwd, folder, env);
     if (intended.length) await forget();
   } finally {
@@ -119,7 +125,9 @@ const stashable = async (cwd, folder, env) => {
   // What lies in the way comes first, since no other advice helps before that has gone.
   const folders = new Set();
   for (const { path } of rows) for (let end = path.indexOf("/"); end > 0; end = path.indexOf("/", end + 1)) folders.add(path.slice(0, end));
-  for (const at of folders) if (await statsOf(placeOf(cwd, `${at}/.git`))) fails(at, "it is a repository of its own", AWAY);
+  // One without a checkout has its parts in the folder itself, and a stash leaves out the empty ones.
+  const has = async (at, ...names) => (await Promise.all(names.map((name) => statsOf(placeOf(cwd, `${at}/${name}`))))).every(Boolean);
+  for (const at of folders) if (await has(at, ".git") || await has(at, "HEAD", "objects")) fails(at, "it is a repository of its own", AWAY);
   for (const { path, state, inFolder } of rows) {
     if (inFolder === SUBMODULE || (state === "?" && path.endsWith("/"))) continue;
     const there = await standingAt(cwd, path);
@@ -149,11 +157,11 @@ const stashable = async (cwd, folder, env) => {
   const attributes = rows.length > 1 && rows.find(({ path }) => /(?:^|\/)\.gitattributes$/.test(path));
   if (attributes) fails(attributes.path, "it decides how Git stores the other files", "Commit it");
   const files = [];
-  for (const { path } of rows) {
+  for (const path of new Set(rows.map(({ path }) => path))) {
     const file = await statsOf(placeOf(cwd, path));
     if (file && !file.isDirectory()) files.push(path);
   }
-  const changed = await changedByGit(cwd, folder, files);
+  const changed = await changedByGit(cwd, folder, env, files);
   if (changed !== undefined) fails(changed, "the attributes of the repository change its content", AWAY);
 };
 
@@ -161,21 +169,21 @@ const stashable = async (cwd, folder, env) => {
 const repositoriesAt = async (cwd, at) => {
   const entries = await readdir(placeOf(cwd, at), { encoding: "latin1", withFileTypes: true });
   const names = new Set(entries.map(({ name }) => name));
-  if (["HEAD", "objects", "refs"].every((name) => names.has(name))) return [at];
+  if (["HEAD", "objects"].every((name) => names.has(name))) return [at];
   const found = names.has(".git") ? [at] : [];
   for (const entry of entries) if (entry.isDirectory() && entry.name !== ".git") found.push(...await repositoriesAt(cwd, `${at}/${entry.name}`));
   return found;
 };
-// Whether another repository may have the only copy of something: a change, a stash, or a commit that none of its remotes had. The build of a
-// project can fetch a part of itself as a repository, and that has nothing of its own. Where Git can't tell, it may.
+// Whether another repository may have the only copy of something: a change, a stash, a commit that no branch of its remotes had, or another
+// repository. The build of a project can fetch a part of itself, and that copy has nothing of its own. Where Git can't tell, it may. A tag or a
+// log says nothing of where a commit comes from.
 const hasOwnWork = async (path) => {
   try {
-    const said = (...args) => bytesOf(path, args);
+    const said = async (...args) => textOf(await bytesOf(path, args)).trim();
+    await nothingHidden(path, "hS");
     if (await said("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") || await said("stash", "list")) return true;
-    // A copy of one tag has its commit on no branch of a remote. Such a tag counts for where nobody has committed since.
-    const moves = (await said("reflog", "show", "--format=%gs", "HEAD")).split("\n").filter(Boolean);
-    const copied = moves.length && moves.every((move) => /^(?:clone|checkout): /.test(move));
-    return !!await said("rev-list", "-1", "HEAD", "--branches", "--tags", ...(await said("remote") ? ["--not", "--remotes", ...(copied ? ["--tags"] : [])] : []));
+    if ((await said("worktree", "list", "--porcelain")).split("\n\n").length > 1 || await statsOf(await said("rev-parse", "--path-format=absolute", "--git-path", "modules"))) return true;
+    return !!await said("rev-list", "-1", "--all", "--reflog", "HEAD", "--not", "--remotes");
   } catch {
     return true;
   }
@@ -186,7 +194,7 @@ export const beforeRemoval = async (cwd) => {
   for (const at of fields(await bytesOf(cwd, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]))) {
     if (!at.endsWith("/")) continue;
     for (const path of await repositoriesAt(cwd, at.slice(0, -1)))
-      if (await hasOwnWork(placeOf(cwd, path).toString())) refuse(`${nameOf(path)} in ${cwd} is a repository with work of its own`, AWAY);
+      if (await hasOwnWork(placeOf(cwd, path).toString())) refuse(`${nameOf(path)} in ${cwd} is a repository that can have work of its own`, AWAY);
   }
   // Git removes no worktree with a submodule. The folder of one that nobody has fetched is empty, and Git says of no file in it.
   for (const row of fields(await bytesOf(cwd, ["ls-files", "-z", "--stage"]))) {
@@ -197,13 +205,13 @@ export const beforeRemoval = async (cwd) => {
   }
 };
 
-// Before a clean checkout goes to the tree or commit `to`.
-export const beforeMove = async (cwd, to) => {
-  const changes = fields(await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "HEAD", to, "--"]));
+// Before a clean checkout goes to the tree or commit `to`. `along`: Git moves each submodule along, and writes over what that ignores. By default
+// the setting of a person says so. It holds for the submodules of a submodule too.
+export const beforeMove = async (cwd, to, along) => {
+  const changes = fields(await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD", to, "--"]));
   await nothingHidden(cwd, "hS", new Set(changes.filter((_, i) => i % 2)));
   const known = new Set(await indexOf(cwd));
-  // Git then also moves each submodule along, and writes over what that ignores.
-  const recurses = (await bytesOf(cwd, ["config", "--type=bool", "--get", "submodule.recurse"], { most: 1 })).trim() === "true";
+  const recurses = along ?? (await bytesOf(cwd, ["config", "--type=bool", "--get", "submodule.recurse"], { most: 1 })).trim() === "true";
   const fails = (path, advice) => refuse(`Git would write over ${nameOf(path)} in ${cwd}, and has no copy of it`, advice);
   for (let i = 0; i < changes.length; i += 2) {
     const [before, after, , commit] = changes[i].slice(1).split(" ");
@@ -217,7 +225,7 @@ export const beforeMove = async (cwd, to) => {
         const at = placeOf(cwd, path).toString();
         const target = after === ABSENT ? (await bytesOf(at, ["hash-object", "-t", "tree", "--stdin"], { input: "" })).trim() : commit; // a tree without a file
         // Without that commit Git itself refuses.
-        if (after === ABSENT || await bytesOf(at, ["cat-file", "-e", commit]).then(() => true, () => false)) await beforeMove(at, target);
+        if (after === ABSENT || await bytesOf(at, ["cat-file", "-e", commit]).then(() => true, () => false)) await beforeMove(at, target, true);
       }
       continue;
     }

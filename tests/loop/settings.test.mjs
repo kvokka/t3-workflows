@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
-import { loseKey } from "../support/records.mjs";
+import { loseKey, wordKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { beforeStep, commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -198,7 +198,7 @@ test("a loop that is cancelled after its CI keeps the worktree as the CI left it
   t.after(() => git(project, "clean", "-qf"));
   const run = started("cancelled", { ci: "echo 1 > output; exit 1" });
   await assert.rejects(run.pass((name) => { if (name === "coder-2") throw new Error("cancelled"); }), /cancelled/);
-  const { at } = records.get(`checkouts${project}`);
+  const { at } = records.get(wordKey(project));
   assert.equal(at.dirty, 1);
   assert.deepEqual(at, await tree(project).run());
   await run.end();
@@ -304,7 +304,7 @@ test("a loop that ends at its gate hands on the file that a person had accepted"
   records.set(consent(await pass(() => writeFileSync(file, `${GATE}\n`)).then(assert.fail, (cause) => cause)), true);
   await assert.rejects(pass(), /CI limit reached/);
   const now = await tree(project).run();
-  assert.deepEqual([records.get("run-results/edited").left, records.get(`checkouts${project}`).at], [now, now]);
+  assert.deepEqual([records.get("run-results/edited").left, records.get(wordKey(project)).at], [now, now]);
 });
 
 test("what the summary itself leaves ends the loop as not passed, and the next one finds it", async (t) => {

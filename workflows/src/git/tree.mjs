@@ -37,7 +37,12 @@ export const hasBranch = (cwd, branch) =>
 // path with the content of its file. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
 const DIGEST = 16;
-const partOf = (one) => ({ staged: !/[.?]/.test(one[DIGEST + 1]), path: one.slice(DIGEST + 4) });
+// `staged`: the index has a change. `apart`: the folder has another one, or none.
+const partOf = (one) => {
+  const [inIndex, inFolder] = one.slice(DIGEST + 1);
+  const staged = !/[.?]/.test(inIndex);
+  return { staged, apart: staged && inIndex !== "D" && inFolder !== ".", path: one.slice(DIGEST + 4) };
+};
 export const uncommitted = ({ work = [] }) => work.map((one) => textOf(partOf(one).path));
 // A path in the status has a byte in each character (`statusIn`), and so has the place of its file here.
 export const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
@@ -130,11 +135,13 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
     return false;
   });
 });
-// The uncommitted paths of `at` that the later state `found` has no more, whatever their state, and that no commit has since. `time`: only what
-// somebody took away after that.
+// The uncommitted paths of `at` that the later state `found` has no more, whatever their state, and that no commit has since. Also those with
+// another content in the index than in the folder, where the index has lost that. `time`: only what somebody took away after that.
 export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
-  const there = new Set((found.work ?? []).map((one) => partOf(one).path));
-  const missing = (at.work ?? []).map(partOf).filter(({ path }) => !there.has(path));
+  const now = (found.work ?? []).map(partOf);
+  const there = new Set(now.map(({ path }) => path)), inIndex = new Set(now.filter(({ staged }) => staged).map(({ path }) => path));
+  const missing = (at.work ?? []).map(partOf).filter(({ path, apart }) => !there.has(path) || (apart && !inIndex.has(path)));
+  if (missing.length) there.clear();
   if (missing.length && found.head !== at.head)
     for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, found.head, "--"])).split("\0")) there.add(path);
   const gone = [];

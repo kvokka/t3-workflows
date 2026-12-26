@@ -9,7 +9,7 @@ import { git, hasBranch } from "../git/tree.mjs";
 import { Kept, keptKey } from "../loop/continue.mjs";
 import { handoff } from "../loop/history.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { takenAway } from "../runs/checkouts.mjs";
+import { stashName, takenAway } from "../runs/checkouts.mjs";
 import { afterRun, ancestor } from "../runs/ownership.mjs";
 import { acceptanceOf, LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
 import { branchOf, tagOf } from "./keys.mjs";
@@ -37,12 +37,10 @@ const standLoops = (builds) => Effect.gen(function* () {
 
 // The loops of one of these builds.
 const loopsIn = (build) => !build.id ? Effect.succeed([]) : build.workflow === LOOP ? Effect.succeed([build]) : startedRuns(LOOP, `${build.id}/`);
-// Before all uncommitted work in the worktree `path` goes to a stash. A part of it that somebody took out there would be missing
+// Before the work of `branch` in the worktree `path` goes to a stash. A part of it that somebody took out there would be missing
 // without a word, while the report of its session still has it. `current`: the state of the worktree.
-export const beforeTaking = (self, path, current) => Effect.gen(function* () {
-  // An attempt before this one can have made the stash already.
-  if ((yield* git(path, "stash", "list", "--format=%gs")).split("\n").some((line) => line.endsWith(`: left on ${current.branch}`))) return;
-  const gone = yield* takenAway(path, current);
+export const beforeTaking = (self, path, branch, current) => Effect.gen(function* () {
+  const gone = yield* takenAway(path, branch, current);
   if (!gone) return;
   const { yes, command } = yield* acceptanceOf(afterRun(gone.run), path, { left: gone.at, current });
   if (yes) return;
@@ -81,7 +79,7 @@ export const leftOf = (places, branch, epics, run, step) =>
             lines.push(`  - the branch \`${ref}\`: ${commits} commits that \`${branch}\` lacks, through \`${head}\``);
           }
         }
-        for (const stash of stashes.filter((s) => s.endsWith(`: left on ${name}`)))
+        for (const stash of stashes.filter((s) => s.endsWith(`: ${stashName(name)}`)))
           lines.push(`  - the stash \`${stash.split(" ")[0]}\`: what was not committed on \`${name}\` ` +
             "(`^1` base, `^2` index, `^3` untracked files, stash tree for tracked working files)");
       }

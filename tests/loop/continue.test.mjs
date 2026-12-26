@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
@@ -37,7 +38,7 @@ const cancelled = (steps, kept = at, writer = steps.at(-1)?.name) => {
   records.set("cancellation/cut", "draining");
 };
 const goOn = async () => {
-  records.set(`checkouts${worktree}`, word);
+  records.set(wordKey(worktree), word);
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
   return (await placeOf({ project: worktree, continue: "cut", parent: { branch: "main", epic: {} } }, await inherit("cut").run(), `next-${++tries}`).run()).at;
 };
@@ -171,7 +172,7 @@ test("a loop of an epic that has to ask about what the cancelled one left pauses
   cancelled([], null);
   write("notes","mine");
   records.set("worktrees" + worktree, ["epic"]);
-  records.set("checkouts" + worktree, word);
+  records.set(wordKey(worktree), word);
   records.set("children/review-loop/job", {parent:"epic", id:"child", workflow:"review-loop", key:"job"});
   commands.runs.epic = {run:{endedAt:null,status:"waiting"},steps:[]};
   const parent = {run:"epic", key:"job", tag:"m1", branch:"main", epic:{id:"e",repo:"platform",working:["platform"],platform:worktree,gaps:[]}};

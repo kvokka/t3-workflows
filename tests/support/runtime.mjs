@@ -405,7 +405,7 @@ const transaction = (body) => effect(() => {
       return await body.exit();
     } catch (error) {
       records.clear();
-      for (const [key, value] of before) records.set(key, value);
+      for (const [key, value] of before) Map.prototype.set.call(records, key, value); // a test can lose the reply to `set`
       throw error;
     }
   });

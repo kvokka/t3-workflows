@@ -7,7 +7,7 @@ import { buildOptions, EpicResult } from "../epic/schema.mjs";
 import { beforeMerge, beforeMove } from "../git/obstacles.mjs";
 import { git, gitAfter, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { asLeftOn, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
@@ -101,8 +101,11 @@ export const buildOf = (c) => (suffix, more, before) =>
       },
     );
     const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult), retry: READ_RETRY }, Effect.gen(function* () {
-      const result = yield* builtOf({ id: built.runId, status: built.outcome, workflow, key }, run.id, input.project);
-      if (!result) return null;
+      const found = yield* builtOf({ id: built.runId, status: built.outcome, workflow, key }, run.id, input.project);
+      if (!found) return null;
+      const { left: at, ...result } = found;
+      // The loop can have ended on another branch.
+      if (at) result.repos[0].head = (yield* asLeftOn(run.id, { project: input.project, worktree: setup.worktree, branch: result.branch }, at)).head;
       for (const { repo, path, worktree, head } of result.repos) {
         const project = repo === PLATFORM ? input.project : setup.repos[repo];
         if (!project || project !== path || setup.places[repo] !== worktree)

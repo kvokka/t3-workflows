@@ -72,7 +72,9 @@ export const checkTurn = (name, result) => {
   const id = result.thread?.threadId;
   if (result.outcome !== "failed") return Effect.void;
   if (!id && !stopUnconfirmed(result.reason)) return Effect.void;
-  return step(`${name}/stopped`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(id));
+  // Somebody can have deleted a thread that the run had seen stop (`left`).
+  return step(`${name}/stopped`, { returns: Schema.Void, retry: READ_RETRY },
+    Effect.catch(confirmStop(id), (cause) => result.left && cause.unread ? Effect.void : Effect.fail(cause)));
 };
 
 // A session with no recovery question still has to leave the checkout idle. `left`: the state of the checkout after it, undefined

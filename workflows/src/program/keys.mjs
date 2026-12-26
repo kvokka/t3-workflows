@@ -163,5 +163,6 @@ export const builtOf = (run, reader, project) =>
       repos: left.head === null ? [] : [{ repo: PLATFORM, path: project, worktree: left.worktree, head: left.head, issue: null, pull: null,
         ...(left.comparison && { comparison: left.comparison }) }],
       summary: left.summary,
+      left: left.left, // the checkout as that loop left it
     };
   });

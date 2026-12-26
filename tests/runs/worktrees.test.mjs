@@ -244,7 +244,8 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   const path = kept(branch);
   await setUp(epic, path);
   // From its creation on the store has how the run knows it.
-  assert.deepEqual(await lastWord(path).run(), { run: "test", at: { head, branch, dirty: 0 } });
+  const { time: _, ...word } = await lastWord(path, branch).run();
+  assert.deepEqual(word, { run: "test", at: { head, branch, dirty: 0 } });
   const remove = (at = head) => removeWorktree({ path: project, worktree: path, head: at }, branch, "test").run();
   git(path, "switch", "--detach");
   await assert.rejects(remove(), /Cannot confirm ownership/);
@@ -261,7 +262,7 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   assert.ok(existsSync(join(path, "notes")));
   await remove(git(path, "rev-parse", "HEAD"));
   assert.equal(existsSync(path), false);
-  assert.equal(await lastWord(path).run(), null);
+  assert.equal(await lastWord(path, branch).run(), null);
   assert.equal((await worktreesIn(project)).length, 1);
   // The mark goes with the checkout: one the owner makes at the same path is theirs.
   git(project, "worktree", "add", path, branch);
@@ -281,32 +282,31 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
   const head = git(path, "rev-parse", "HEAD");
   const remove = () => removeWorktree({ path: project, worktree: path, head }, branch, "test").run();
   const nested = join(path, "built/deps/lib");
-  git(path, "clone", "-q", project, nested);
-  // Each kind of work, and the way to give it up.
-  for (const [work, undo] of [
-    [() => writeFileSync(join(nested, "notes"), "mine"), () => rmSync(join(nested, "notes"))],
-    [() => git(nested, "commit", "-q", "--allow-empty", "-m", "docs: mine"), () => git(nested, "reset", "-q", "--hard", "HEAD~")],
-    [() => { writeFileSync(join(nested, "notes"), "mine"); git(nested, "stash", "-qu"); }, () => git(nested, "stash", "drop", "-q")],
-    [() => { git(nested, "switch", "-qc", "aside"); git(nested, "commit", "-q", "--allow-empty", "-m", "docs: aside"); git(nested, "switch", "-q", "-"); }, () => git(nested, "branch", "-qD", "aside")],
-    [() => { git(nested, "config", "status.showUntrackedFiles", "no"); writeFileSync(join(nested, "notes"), "mine"); }, () => rmSync(join(nested, "notes"))],
-    [() => { git(nested, "commit", "-q", "--allow-empty", "-m", "docs: mine"); git(nested, "tag", "mine"); }, () => { git(nested, "tag", "-d", "mine"); git(nested, "reset", "-q", "--hard", "HEAD~"); }],
-    [() => git(nested, "remote", "remove", "origin"), () => { git(nested, "remote", "add", "origin", project); git(nested, "fetch", "-q"); }],
+  const put = (name, text = "mine") => writeFileSync(join(nested, name), text);
+  const commit = (...more) => git(nested, ...more, "commit", "-q", "--allow-empty", "-m", "docs: mine");
+  const outside = join(path, "..", "outside");
+  // Each kind of work that the clone can have, or that Git can't rule out.
+  for (const work of [
+    () => put("notes"),
+    () => { git(nested, "config", "status.showUntrackedFiles", "no"); put("notes"); },
+    () => { git(nested, "update-index", "--assume-unchanged", "t3.json"); put("t3.json"); },
+    () => commit(),
+    () => { git(nested, "switch", "-q", "--detach"); commit(); git(nested, "switch", "-q", "-"); },
+    () => { commit(); git(nested, "tag", "mine"); git(nested, "reset", "-q", "--hard", "HEAD~"); },
+    () => { put("notes"); git(nested, "stash", "-qu"); },
+    () => { git(nested, "switch", "-qc", "aside"); commit(); git(nested, "switch", "-q", "-"); },
+    () => git(nested, "worktree", "add", "-q", "--detach", outside),
+    () => mkdirSync(join(nested, ".git/modules/part"), { recursive: true }),
+    () => git(nested, "remote", "remove", "origin"),
+    () => { rmSync(nested, { recursive: true }); git(path, "clone", "-q", "--bare", project, nested); },
   ]) {
+    git(path, "clone", "-q", project, nested);
     work();
-    await assert.rejects(remove(), /^Error: built\/deps\/lib in \S+ is a repository with work of its own$/);
-    assert.ok(existsSync(join(nested, ".git")));
-    undo();
+    await assert.rejects(remove(), /^Error: built\/deps\/lib in \S+ is a repository that can have work of its own$/, String(work));
+    rmSync(nested, { recursive: true });
+    rmSync(outside, { recursive: true, force: true });
   }
-  // A repository without a checkout shows no state, and a copy of one tag has no branch of its remote.
-  const bare = join(path, "built/deps/cache");
-  git(path, "clone", "-q", "--bare", project, bare);
-  await assert.rejects(remove(), /^Error: built\/deps\/cache in \S+ is a repository with work of its own$/);
-  rmSync(bare, { recursive: true });
-  git(nested, "switch", "-q", "--detach");
-  git(nested, "commit", "-q", "--allow-empty", "-m", "chore: release");
-  git(nested, "tag", "v1");
-  git(path, "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", "v1", `file://${nested}`, join(path, "built/deps/tagged"));
-  rmSync(nested, { recursive: true });
+  git(path, "clone", "-q", project, nested);
   await remove();
   assert.equal(existsSync(path), false);
 });

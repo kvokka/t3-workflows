@@ -13,7 +13,8 @@ import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls } from "../github/pulls.mjs";
 import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { asLeftOn, onBranch } from "../runs/ownership.mjs";
+import { lastWord, takenOver } from "../runs/checkouts.mjs";
+import { onBranch } from "../runs/ownership.mjs";
 import { loopPassed } from "../runs/results.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { removeWorktree } from "../runs/worktrees.mjs";
@@ -33,14 +34,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     const { input, run, settings, refs, id, branch, task, headline, issue, lacking, prompts, log, places, last, tickets, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
-    // The worktree of a repository as the run left it, undefined where nobody can tell: while planning, or after a session of a seam that failed.
-    const leftIn = (repo) => {
-      if (last[repo]) return last[repo].left;
-      if (!plan) return undefined;
-      if (ctx.left.has(repo)) return ctx.left.get(repo);
-      return { branch, head: ctx.heads?.[repo] ?? (repo === PLATFORM ? ctx.planned : places[repo].base), dirty: 0 };
-    };
-    const known = {}; // the worktrees by the look at the end
+    const known = {}; // how the run left the worktrees of what did not pass, by the look at the end
     const checkout = (repo, head) => onBranch({ ...treeOf(ctx, repo), base: places[repo].base, clean: disposition === "passed" }, head);
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
@@ -50,9 +44,8 @@ export const finishOf = (ctx, disposition, outcome) =>
       else if (reviewed) head = result.head;
       else if (disposition !== "passed")
         ({ head } = known[repo] = yield* step(`end-tree-${repo}`, { returns: Tree }, Effect.gen(function* () {
-          const left = leftIn(repo);
-          const at = left && (yield* asLeftOn(run.id, treeOf(ctx, repo), left));
-          return yield* checkout(repo, at?.head);
+          const at = yield* takenOver(run.id, treeOf(ctx, repo), yield* lastWord(place.path, branch));
+          return yield* checkout(repo, at.head);
         })));
       if (!head) return yield* Effect.fail(new Error(`No accepted commit for ${repo}`));
       repos.push({
@@ -89,11 +82,10 @@ export const finishOf = (ctx, disposition, outcome) =>
     const rest = plan?.rest?.trim() || null;
     // A summary needs a history to tell: seams or loops in the log after the plan. Without one the outcome says it all.
     if (plan && log.length > 1) {
-      // What the run knows of the platform by now, undefined where a loop could not say how it left that.
       const platform = repos.find((r) => r.repo === PLATFORM);
-      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : leftIn(PLATFORM) && (known[PLATFORM] ?? leftIn(PLATFORM)));
+      const at = checked?.left ?? known[PLATFORM] ?? { branch, head: platform.head, dirty: 0 };
       const summed = yield* oneShot(run.id, "summary", {
-        ...(at && { checkout: { ...treeOf(ctx, PLATFORM), at } }),
+        checkout: { ...treeOf(ctx, PLATFORM), at },
         project: input.project,
         workspace: existingWorktree(places[PLATFORM].path, branch),
         ...sessionOf(settings, "summarizer"), refs: refs[PLATFORM],
@@ -134,7 +126,6 @@ export const finishOf = (ctx, disposition, outcome) =>
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
           yield* checkout(name, repo.head);
-          if (tasked.has(name) && !leftIn(name)) return yield* Effect.fail(new Error(`Nobody can tell which commits in ${repo.worktree} are of the last session. Check them and push ${branch} yourself`));
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === PLATFORM && publish.some((r) => r.head !== places[r.repo].base)))
             yield* pushCommit(repo.worktree, branch, repo.head, name === PLATFORM ? null : publish[0]);

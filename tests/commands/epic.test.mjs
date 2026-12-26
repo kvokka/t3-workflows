@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { wordKey } from "../support/records.mjs";
 import {
   apiRepo, at, cleanup, did, home, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL,
 } from "../support/commands.mjs";
@@ -122,7 +123,7 @@ for (const ignored of [false, true]) test(`a resume of an ended epic waits while
 test("a resume of an ended epic waits for a file that somebody took out of its worktree since", async () => {
   const api = await left();
   const at = { head: git(api, "rev-parse", "HEAD"), branch: "epic/e1", dirty: 1, work: ["0123456789abcdef ?? open"] };
-  const seed = { [`checkouts${api}`]: { run: "looped", at } };
+  const seed = { [wordKey(api, "epic/e1")]: { run: "looped", at } };
   rmSync(join(api, "open"));
   await assert.rejects(on("/t3 resume", { seed }), /^Error: open in \S+ is gone, which the run looped had left there without a commit\. Put it back, then run t3 workflow resume/);
   assert.equal(startedWith(), undefined);
@@ -133,11 +134,11 @@ test("a resume of an ended epic waits for a file that somebody took out of its w
 
 test("a resume of an ended epic waits while its uncommitted work is on another branch, until that is back or the person does without it", async () => {
   const api = await left();
-  const key = `checkouts${api}`;
+  const key = wordKey(api, "epic/e1");
   // The session of an interface left it, before any loop.
   const word = { run: "e1", at: { head: git(api, "rev-parse", "HEAD"), branch: "epic/e1", dirty: 1, work: ["0123456789abcdef ?? open"] } };
   git(api, "switch", "-qc", "inspect");
-  const waits = /The run e1 left 1 uncommitted paths in \S+epic-e1 on epic\/e1, and that is on inspect now\. Switch it back with that work, then run t3 workflow resume run\. If the new epic can go on without it, first run t3 workflow store set '(accepted\/after-e1\/\w+)' true$/;
+  const waits = /The run e1 left 1 uncommitted paths of epic\/e1 in \S+epic-e1, and that is on inspect\. Switch it to epic\/e1 with that work, then run t3 workflow resume run\. If the new epic can go on without it, first run t3 workflow store set '(accepted\/after-e1\/\w+)' true$/;
   const said = await on("/t3 resume", { seed: { [key]: word } }).then(assert.fail, ({ message }) => message);
   assert.match(said, waits);
   assert.equal(startedWith(), undefined);
@@ -146,8 +147,11 @@ test("a resume of an ended epic waits while its uncommitted work is on another b
   assert.match(startedWith().begun.repos.api, /`epic\/e1`: 1 commits/);
   await on("/t3 resume", { seed: { [key]: word, [waits.exec(said)[1]]: true } });
   assert.ok(startedWith());
+  // The session itself can have switched, before it left that.
+  const own = { ...word, at: { ...word.at, branch: "inspect" } };
+  await assert.rejects(on("/t3 resume", { seed: { [key]: own } }), waits);
   git(api, "switch", "-q", "epic/e1");
-  await on("/t3 resume", { seed: { [key]: word } });
+  await on("/t3 resume", { seed: { [key]: own } });
   assertBegun(startedWith().begun);
   git(api, "switch", "-q", "main", "--detach");
 });
@@ -156,7 +160,7 @@ test("a resume of an ended epic waits for a file that somebody took out of the c
   await left();
   const lent = join(home, "o", "lent work");
   git(root, "worktree", "add", "-q", lent, "epic/e0");
-  const seed = { [`checkouts${lent}`]: { run: "e0", at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] } } };
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] } } };
   await assert.rejects(on("/t3 resume", { seed }), /^Error: draft in .*lent work is gone, which the run e0 had left there without a commit\. Put it back/);
   assert.equal(startedWith(), undefined);
 });

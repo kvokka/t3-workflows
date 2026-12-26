@@ -90,15 +90,15 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes, and `ended` how the script left the worktree.
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void, ended: () => Effect.void };
+  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void, ended: (_, left) => noted(run, setup, left) };
   // T3 can have stopped after the script and before the result of this step. Nothing of the run has changed the worktree since then.
   const { begun, at: known = at, over, starting, ended } = yield* scriptOf(run, name);
   const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
   return {
     start,
-    starting: (log) => Effect.andThen(starting(log, start), noted(run, setup.worktree, start, name)),
-    // Somebody can cancel the run in between, and the clean-up deletes the second word. The next run needs the first one.
-    ended: (log, left) => Effect.andThen(noted(run, setup.worktree, left), ended(log, left)),
+    // The next attempt of this step needs the one, and the next run the other.
+    starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start), noted(run, setup, start, name))),
+    ended: (log, left) => T3.store.transaction(Effect.andThen(ended(log, left), noted(run, setup, left))),
   };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI

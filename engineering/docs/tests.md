@@ -77,6 +77,7 @@ Use invented data such as `o/shop`. Never skip a test for a missing option or pr
 | `repos.mjs` | Makes a temporary home with Git repositories, their CI script, and a map of repositories. `waitsFor` shows that an action waits for the lock of a repository's worktrees |
 | `records.mjs` | Records and signs what runs wrote on the played GitHub, their settings, and which run started another one. It can also lose the store or the key |
 | `github.mjs` | Plays GitHub behind `gh`: issues, comments, pull requests, trusted users, and the account of the server |
+| `issues.mjs` | Makes issues of programs and epics, of a run or of somebody else |
 | `texts.mjs` | Prepares issues and pull requests whose texts a run writes while people edit them |
 | `comments.mjs` | Says that epics started on an issue, where replies and requests get lost and others copy, edit, and delete comments |
 | `review-loop.mjs` | Runs a whole loop with scripted coders, reviewers, and CI results |

@@ -166,7 +166,7 @@ export const worktreeOf = (repo, branch, base, place, owner) =>
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };
     const created = place === undefined;
     const creator = created ? creatorOf(branch, owner) : owner.lender;
-    yield* noted(owner.id, path, yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base));
+    yield* noted(owner.id, { worktree: path, branch }, yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base));
     return { path, base, created, ...(creator && { creator }) };
   });
 
@@ -180,5 +180,7 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
       return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
-    return yield* Effect.tap(gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree), () => forgetWord(worktree));
+    // Nothing in a clean worktree needs that word any more.
+    yield* forgetWord(worktree, branch);
+    return yield* gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree);
   });

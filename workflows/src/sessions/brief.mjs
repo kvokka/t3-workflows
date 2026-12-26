@@ -51,7 +51,7 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
 export const readingFor = (runId, checkout, read) => lookingAt(found(runId, checkout), read);
 const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(runId, checkout.worktree, now, name)) : found(runId, checkout), id);
+  const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(runId, checkout, now, name)) : found(runId, checkout), id);
   const seen = yield* step(`${name}/checkout`, { returns: Schema.String, retry: READ_RETRY }, look);
   if (seen === id || begun.has(name)) return;
   // The run can have paused after the look and before T3 started the session.
@@ -90,8 +90,8 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
   if (!change) return left;
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
-  // Somebody can cancel the run in between, and the clean-up deletes the second word. The next run needs the first one.
-}), (left) => Effect.andThen(noted(runId, worktree, left), leftAfter(runId, name, Left).set(left))));
+  // The second look of this step needs the one, and the next run the other.
+}), (left) => T3.store.transaction(Effect.andThen(leftAfter(runId, name, Left).set(left), noted(runId, { worktree, branch }, left)))));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.

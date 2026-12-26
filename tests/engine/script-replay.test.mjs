@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -133,7 +134,7 @@ test("the loop after a cancelled one takes what its orphaned CI left, by the end
   records.set("review-loop/runs/old", { task: "Paint", base: git(cwd, "rev-parse", "HEAD"), branch: "main", worktree: cwd, common: join(cwd, ".git"), history: [], gaps: [],
     evidence: [], feedback: "", answers: [], round: 1 });
   const word = { run: "old", at: await tree(cwd).run(), writer: "ci-1" };
-  records.set(`checkouts${cwd}`, word);
+  records.set(wordKey(cwd), word);
   commands.runs.old = { run: { runId: "old", workflow: "review-loop", status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status: "completed" }] };
   let next, inherited;
   await testCrash(cwd, async () => {
@@ -146,7 +147,7 @@ test("the loop after a cancelled one takes what its orphaned CI left, by the end
   await delay(20);
   writeFileSync(join(cwd, "late"), "mine");
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
-  records.set(`checkouts${cwd}`, word);
+  records.set(wordKey(cwd), word);
   await assert.rejects(placeOf({ project: cwd, parent: { branch: "main", epic: {} } }, inherited, "after").run(), /late in \S+ is newer/);
 });
 

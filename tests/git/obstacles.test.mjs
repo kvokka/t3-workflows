@@ -2,7 +2,7 @@
 // does, and a refusal has to give an advice that works.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -48,6 +48,7 @@ const KEPT = {
   "a deletion of a staged edit": ({ at, run }) => { put(at("file")); run("add", "file"); rmSync(at("file")); },
   "a submodule that is gone from the index and the folder": (s) => { addPart(s); s.run("rm", "-q", "part"); },
   "a submodule that is gone from the folder, beside a new file": (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); put(s.at("new")); },
+  "an edit of a file whose mode Git was told not to look at": ({ at, run }) => { chmodSync(at("file"), 0o755); run("commit", "-qam", "chore: mode"); run("config", "core.fileMode", "false"); put(at("file")); },
   "a file that a filter changes both ways": (s) => { attribute(s, "*.up filter=case"); s.run("config", "filter.case.clean", "tr a-z A-Z"); s.run("config", "filter.case.smudge", "tr A-Z a-z"); put(s.at("new.up")); },
 };
 // None of these does. Each has the path that the error names and what a person does by its advice.
@@ -70,6 +71,7 @@ const LOST = {
     rmSync(at("file")); mkdirSync(at("file/deep"), { recursive: true }); ignore("file/deep/");
     git(at("file/deep"), "init", "-q"); put(at("file/deep/work")); git(at("file/deep"), "add", "."); git(at("file/deep"), "commit", "-qm", "work");
   }, move("file")],
+  "a file that a setting of Git refuses": ["", (s) => { attribute(s, "new text eol=lf"); s.run("config", "core.safecrlf", "true"); put(s.at("new"), "mine\r\n"); }, move("new")],
   "a repository of its own": ["part", ({ at }) => { mkdirSync(at("part")); git(at("part"), "init", "-q"); put(at("part/work")); }, move("part")],
   "a new file that is staged and gone from the folder": ["new", ({ at, run }) => { put(at("new")); run("add", "new"); rmSync(at("new")); }, (_, cause) => advised(cause)],
   "a renamed file that is gone from the folder": ["it's new", ({ at, run }) => { run("mv", "file", "it's new"); rmSync(at("it's new")); }, (_, cause) => advised(cause)],
@@ -127,7 +129,8 @@ for (const [what, [where, change, mend]] of Object.entries(LOST)) test(`a stash 
   const before = await stateOf(kept.path);
   const shelved = async () => shelve(kept.path, await tree(kept.path).run()).run();
   const cause = await shelved().then(assert.fail, (cause) => cause);
-  assert.ok(cause.message.startsWith(`No stash can keep ${where} in ${kept.path} and bring it back, since `), cause.message);
+  if (where) assert.ok(cause.message.startsWith(`No stash can keep ${where} in ${kept.path} and bring it back, since `), cause.message);
+  else assert.match(cause.message, /^Git can't take an uncommitted file in \S+: .*CRLF would be replaced by LF in new/s);
   assert.equal(cause.forPerson, true);
   assert.deepEqual([await stateOf(kept.path), kept.run("stash", "list")], [before, ""]);
   mend(kept, cause);
@@ -144,6 +147,25 @@ test("a stash takes a file that the index only means to have, as an untracked on
   assert.equal((await tree(s.path).run()).dirty, 0);
   s.run("stash", "apply", "-q", "--index");
   assert.deepEqual([s.run("status", "--porcelain"), readFileSync(s.at("it's [new]"), "utf8")], ['?? "it\'s [new]"', "mine"]);
+});
+
+test("a stash waits for a person because of a repository without a checkout, which comes back broken", async () => {
+  const [lost, kept] = [checkout(), checkout()];
+  for (const { run } of [lost, kept]) run("clone", "-q", "--bare", part, "dep");
+  lost.run("stash", "push", "-q", "--include-untracked");
+  lost.run("stash", "apply", "-q", "--index");
+  assert.throws(() => lost.run("--git-dir=dep", "log"), /not a git repository/);
+  await assert.rejects(beforeStash(kept.path), (cause) => cause.message.startsWith(`No stash can keep dep in ${kept.path}`) && cause.advice === "Move it away");
+  assert.match(kept.run("--git-dir=dep", "log", "--format=%s"), /./);
+});
+
+test("a check leaves no copy, also none of one that was cut short", async () => {
+  const s = checkout();
+  put(s.at("new"));
+  mkdirSync(s.at(".git/t3-stash/files"), { recursive: true });
+  put(s.at(".git/t3-stash/files/old"));
+  await beforeStash(s.path);
+  assert.equal(existsSync(s.at(".git/t3-stash")), false);
 });
 
 test("a credential in the name of a file stays out of the error and its advice", async (t) => {
@@ -299,4 +321,35 @@ for (const [what, next] of [["a commit with a file at its place", (s) => { put(s
       swtch(s);
       assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "mine");
     }
+  });
+
+// The settings of the repository or of the submodule itself say nothing of this.
+for (const [what, deep] of [["that the repository tells Git to ignore", false], ["of a submodule", true]])
+  test(`a switch waits for a file that a submodule ${what} ignores where Git moves submodules along`, async () => {
+    const s = checkout();
+    const add = (path, from) => git(path, "-c", "protocol.file.allow=always", "submodule", "add", "-q", from, "part");
+    const middle = repo(`middle-${made}`, { files: { work: "x" } });
+    add(middle, part);
+    git(middle, "commit", "-qm", "feat: add a part");
+    add(s.path, deep ? middle : part);
+    if (!deep) s.run("config", "-f", ".gitmodules", "submodule.part.ignore", "all");
+    s.run("add", ".gitmodules");
+    s.run("commit", "-qm", "feat: add a part");
+    const update = () => s.run("-c", "protocol.file.allow=always", "submodule", "-q", "update", "--init", "--recursive");
+    update();
+    s.run("switch", "-qc", "next");
+    const inner = s.at(deep ? "part/part" : "part");
+    put(join(inner, "ignored"), "theirs");
+    git(inner, "add", "-f", "ignored");
+    git(inner, "commit", "-qm", "feat: take it");
+    if (deep) git(s.at("part"), "commit", "-qam", "feat: move the part");
+    s.run("add", "-f", "part");
+    s.run("commit", "-qm", "feat: next");
+    s.run("switch", "-q", "main");
+    update();
+    put(join(inner, "ignored"));
+    s.run("config", "submodule.recurse", "true");
+    await assert.rejects(beforeMove(s.path, "next"), (cause) => cause.message === `Git would write over ignored in ${inner}, and has no copy of it`);
+    swtch(s);
+    assert.equal(readFileSync(join(inner, "ignored"), "utf8"), "theirs");
   });

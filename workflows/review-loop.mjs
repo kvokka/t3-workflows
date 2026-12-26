@@ -31,6 +31,7 @@ import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
+import { noted } from "./src/runs/checkouts.mjs";
 import { asRecorded, awaitHandoff, release, whileThere } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
@@ -175,7 +176,7 @@ export default workflow(
         // An attempt before this one can have stored the place.
         const found = yield* placeOf(input, Option.getOrNull(yield* kept.get) ?? inherited, run.id);
         place = locationIn(found);
-        yield* store();
+        yield* T3.store.transaction(Effect.andThen(store(), noted(run.id, found, found.at)));
         return found;
       }));
       if (placed.outcome === "failed") return yield* end(placed.reason);

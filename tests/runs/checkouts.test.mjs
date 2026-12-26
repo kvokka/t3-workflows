@@ -4,6 +4,7 @@ import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
@@ -22,57 +23,73 @@ beforeEach(async () => {
   worktree = repo(`shop-${++runs}`, { files: { f: "baseline\n" } });
   start = await tree(worktree).run();
 });
+const place = (more) => ({ worktree, branch: "main", ...more });
 const put = (file, text = "work") => writeFileSync(join(worktree, file), text);
 const now = () => tree(worktree).run();
 const accept = (said) => records.set(/first run t3 workflow store set '([^']+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
-const take = async (more) => takenOver("next", { worktree, branch: "main", ...more }, await lastWord(worktree).run()).run();
+const word = async (branch = "main") => { const { time, ...rest } = await lastWord(worktree, branch).run() ?? {}; return time ? rest : null; };
+const take = async (more) => takenOver("next", place(more), await lastWord(worktree, "main").run()).run();
 const said = (run) => run.then(assert.fail, ({ message }) => message);
-// The next write into the store under `prefix` never happens, since somebody cancels the run right before it.
-const cutBefore = (t, prefix) => {
-  const { entry } = T3.store;
-  t.mock.method(T3.store, "entry", (key, schema) => {
-    const stored = entry(key, schema);
-    return key.startsWith(prefix) ? { ...stored, set: () => Effect.fail(new Error("cancelled")) } : stored;
-  });
+const gone = async () => (await takenAway(worktree, "main", await now()).run())?.paths ?? null;
+// The session `coder-2` of the cancelled run `one` has had the checkout since the state `at`, and did something last at `updatedAt`.
+const writing = async (at, updatedAt = new Date().toISOString()) => {
+  commands.runs.one = { run: { runId: "one", workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }] };
+  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt };
+  await noted("one", place(), at, "coder-2").run();
 };
 
-test("the last word tells each file apart, and goes with the worktree", async () => {
-  await noted("one", worktree, { ...start, beside: { other: start } }, "coder-1").run();
-  assert.deepEqual(await lastWord(worktree).run(), { run: "one", at: start, writer: "coder-1" });
+test("each work in a checkout has a last word of its own, by the branch it needs there", async () => {
+  await noted("one", place(), { ...start, beside: { other: start } }, "coder-1").run();
+  assert.deepEqual(await word(), { run: "one", at: start, writer: "coder-1" });
   put("draft");
-  await noted("one", worktree, await now()).run();
-  assert.deepEqual(await lastWord(worktree).run(), { run: "one", at: await now() });
-  await forgetWord(worktree).run();
-  assert.equal(await lastWord(worktree).run(), null);
+  await noted("one", place(), await now()).run();
+  await noted("two", place({ branch: "epic/e1" }), start).run();
+  assert.deepEqual([await word(), await word("epic/e1")], [{ run: "one", at: await now() }, { run: "two", at: start }]);
+  await forgetWord(worktree, "main").run();
+  assert.deepEqual([await word(), await word("epic/e1")], [null, { run: "two", at: start }]);
 });
 
-test("a draft of a script is known to the next run, also where somebody cancels right after the first word on it", async (t) => {
-  let writes = 0;
+// The step needs one record for its second look, and the next run the other. A stop between the two would let a file go without a word.
+for (const [what, prefix, step] of [
+  ["session", "left/", () => {
+    T3.agent = { try: () => Effect.sync(() => (put("draft"), { outcome: "done", thread: { threadId: "coder" }, value: "done" })) };
+    return attempt("one", "coder-1", { client: "claude", preset: "coder", project: worktree, checkout: place({ at: start }), brief: "Work" });
+  }],
+  ["script", "scripts/", () => ciOf(1, { logs: ciLogs("one"), setup: place(), budgets: { ci: 30 }, run: "one", at: start, ci: "echo work > draft" })],
+]) test(`the store has both records of what a ${what} left, or none`, async (t) => {
   const { entry } = T3.store;
+  let broken = null;
   t.mock.method(T3.store, "entry", (key, schema) => {
     const stored = entry(key, schema);
-    return key.startsWith("scripts/") ? { ...stored, set: (value) => ++writes > 1 ? Effect.fail(new Error("cancelled")) : stored.set(value) } : stored;
+    return { ...stored, set: (value) => broken?.(key, value) ? Effect.fail(new Error("stopped")) : stored.set(value) };
   });
-  await assert.rejects(ciOf(1, { logs: ciLogs("one"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "one", at: start, ci: "echo work > draft" }).run(), /cancelled/);
-  assert.deepEqual(await lastWord(worktree).run(), { run: "one", at: await now() });
-  assert.equal((await now()).dirty, 1);
+  const found = () => [...records].filter(([key, value]) => (key.startsWith(prefix) || key.startsWith("checkouts/")) && (value.at ?? value).dirty).length;
+  for (const at of [prefix, "checkouts/"]) {
+    broken = (key, value) => key.startsWith(at) && (value.at ?? value).dirty;
+    await assert.rejects(step().run(), /stopped/);
+    assert.equal(found(), 0, at);
+    rmSync(join(worktree, "draft"));
+    records.clear();
+  }
+  broken = null;
+  await step().run();
+  assert.equal(found(), 2);
 });
 
-test("a draft of a session is known to the next run, also where somebody cancels right after the first word on it", async (t) => {
-  cutBefore(t, "left/");
-  T3.agent = { try: () => Effect.sync(() => (put("draft"), { outcome: "done", thread: { threadId: "coder" }, value: "done" })) };
-  await assert.rejects(attempt("one", "coder-1", { client: "claude", preset: "coder", project: worktree, checkout: { worktree, branch: "main", at: start }, brief: "Work" }).run(), /cancelled/);
-  assert.deepEqual(await lastWord(worktree).run(), { run: "one", at: await now() });
-  assert.equal((await now()).dirty, 1);
+test("the last CI of an epic says what it left as well", async () => {
+  await ciOf("final", { logs: ciLogs("one"), setup: place(), budgets: { ci: 30 }, run: "one", head: start.head, ci: "echo work > report" }).run();
+  assert.deepEqual(await word(), { run: "one", at: await now() });
+  rmSync(join(worktree, "report"));
+  assert.deepEqual(await gone(), ["report"]);
 });
 
 test("what a run saw of the checkout after the one it started counts for the next one", async () => {
   // The child stopped before it could look at its own draft.
   commands.runs.child = { run: { runId: "child", workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-1", kind: "agent", status: "cancelled", threadId: "writer" }] };
   commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date().toISOString() };
-  await noted("child", worktree, start, "coder-1").run();
+  await noted("child", place(), start, "coder-1").run();
   put("draft");
-  assert.equal((await leftByChild("epic", "child", { worktree, branch: "main" }, start).run()).dirty, 1);
+  assert.equal((await leftByChild("epic", "child", place(), start).run()).dirty, 1);
   renameSync(join(worktree, "draft"), join(dir, "draft"));
   assert.match(await said(take()), /Put the files of the run back, then run t3 workflow resume next/);
   renameSync(join(dir, "draft"), join(worktree, "draft"));
@@ -81,19 +98,19 @@ test("what a run saw of the checkout after the one it started counts for the nex
 
 test("the word of an unrelated run is none for a child that never began, and the checkout counts as its parent lent it", async () => {
   put("other");
-  await noted("stranger", worktree, await now()).run();
+  await noted("stranger", place(), await now()).run();
   rmSync(join(worktree, "other"));
-  assert.deepEqual(await leftByChild("epic", "child", { worktree, branch: "main" }, start).run(), start);
-  await noted("stranger", worktree, { ...start, dirty: 1, work: ["w"] }).run();
+  assert.deepEqual(await leftByChild("epic", "child", place(), start).run(), start);
+  await noted("stranger", place(), { ...start, dirty: 1, work: ["w"] }).run();
   git(worktree, "commit", "-q", "--allow-empty", "-m", "docs: mine");
-  assert.match(await said(leftByChild("epic", "child", { worktree, branch: "main" }, start).run()), /Expected a clean main in \S+ at \w+, found main/);
+  assert.match(await said(leftByChild("epic", "child", place(), start).run()), /Expected a clean main in \S+ at \w+, found main/);
 });
 
 test("a run that needs another branch than the last session left asks for the switch, and goes on from the head that the person chose", async () => {
   git(worktree, "switch", "-qc", "side");
   git(worktree, "commit", "-q", "--allow-empty", "-m", "feat: aside");
   put("draft");
-  await noted("one", worktree, await now()).run();
+  await noted("one", place(), await now()).run();
   assert.match(await said(take({ base: start.head })), /^The last session in \S+ left it on side instead of main\. Switch back to main, and merge side there if its commits belong to the work, then run t3 workflow resume next$/);
   git(worktree, "switch", "-q", "main");
   renameSync(join(worktree, "draft"), join(dir, "draft"));
@@ -101,13 +118,13 @@ test("a run that needs another branch than the last session left asks for the sw
   renameSync(join(dir, "draft"), join(worktree, "draft"));
   assert.deepEqual([(await take({ base: start.head })).head, (await now()).dirty], [start.head, 1]);
   // Any other branch is of somebody else.
-  await noted("one", worktree, { ...(await now()), branch: "side" }).run();
+  await noted("one", place(), { ...(await now()), branch: "side" }).run();
   git(worktree, "switch", "-qc", "personal");
   assert.match(await said(take()), /found personal at \w+ .*Move your work away and switch back to main/);
 });
 
 test("a session that stopped in a rebase leaves it to a person to end that", async () => {
-  await noted("one", worktree, { ...start, branch: "(detached)" }).run();
+  await noted("one", place(), { ...start, branch: "(detached)" }).run();
   git(worktree, "switch", "-q", "--detach");
   assert.match(await said(take()), /left it on \(detached\) instead of main\. Switch back to main, then run/);
 });
@@ -115,8 +132,7 @@ test("a session that stopped in a rebase leaves it to a person to end that", asy
 test("a recovery misses each file that somebody took out after the last word, and none that is committed or that the session took out itself", async () => {
   put("draft");
   put("f", "edited\n");
-  await noted("one", worktree, await now()).run();
-  const gone = async () => (await takenAway(worktree, await now()).run())?.paths ?? null;
+  await noted("one", place(), await now()).run();
   assert.equal(await gone(), null);
   git(worktree, "restore", "f");
   assert.deepEqual(await gone(), ["f"]);
@@ -126,10 +142,7 @@ test("a recovery misses each file that somebody took out after the last word, an
   rmSync(join(worktree, "draft"));
   assert.deepEqual(await gone(), ["draft"]);
   // A session had the checkout since then. What it took out until its end is its own work.
-  commands.runs.one = { run: { runId: "one", workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }] };
-  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date().toISOString() };
-  const { at } = await lastWord(worktree).run();
-  await noted("one", worktree, at, "coder-2").run();
+  await writing((await word()).at);
   assert.equal(await gone(), null);
   commands.threads.writer.updatedAt = new Date(Date.now() - 60_000).toISOString();
   assert.deepEqual(await gone(), ["draft"]);
@@ -138,20 +151,55 @@ test("a recovery misses each file that somebody took out after the last word, an
 });
 
 test("a recovery misses staged work that somebody only took out of the index", async () => {
+  // The index alone has the staged text of these two, and a stash of what is there now would have the other one.
   put("f", "staged\n");
-  git(worktree, "add", "f");
+  put("new", "staged\n");
+  git(worktree, "add", ".");
   put("f", "baseline\n");
+  put("new", "working\n");
+  put("both", "staged\n");
+  git(worktree, "add", "both");
   const at = await now();
-  assert.match(at.work[0], / MM f$/);
-  commands.runs.one = { run: { runId: "one", workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }] };
+  assert.deepEqual(at.work.map((one) => one.slice(17)).sort(), ["A. both", "AM new", "MM f"]);
   await setTimeout(20); // the clock of a file system ticks every few milliseconds
-  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date(Date.now() - 5000).toISOString() };
+  await writing(at, new Date(Date.now() - 5000).toISOString());
   await setTimeout(20);
-  await noted("one", worktree, at, "coder-2").run();
-  git(worktree, "reset", "-q", "f");
-  assert.equal((await now()).dirty, 0);
-  const found = await takenAway(worktree, await now()).run();
-  assert.deepEqual(found.paths, ["f"]);
+  git(worktree, "reset", "-q");
+  assert.equal((await now()).dirty, 2);
+  assert.deepEqual((await gone()).sort(), ["f", "new"]);
   accept(await said(take()));
-  assert.equal((await take()).dirty, 0);
+  assert.equal((await take()).dirty, 2);
+});
+
+test("a stash with the name of the work says that nothing of it is missing, as long as it came after the last word", async () => {
+  const stash = () => git(worktree, "stash", "push", "-q", "--include-untracked", "--message", "left on main");
+  put("earlier");
+  stash();
+  await setTimeout(1100); // a stash has whole seconds
+  put("draft");
+  await noted("one", place(), await now()).run();
+  rmSync(join(worktree, "draft"));
+  assert.deepEqual(await gone(), ["draft"]);
+  put("draft");
+  stash();
+  assert.equal(await gone(), null);
+});
+
+test("a recovery knows what a loop of an earlier version left, by the last one that began there", async () => {
+  put("draft");
+  const at = await now();
+  rmSync(join(worktree, "draft"));
+  const kept = (run, startedAt, more) => {
+    commands.runs[run] = { run: { runId: run, startedAt, status: "cancelled", endedAt: "then" }, steps: [] };
+    records.set(`review-loop/runs/${run}`, { worktree, branch: "main", task: "Work", ...more });
+  };
+  kept("second", "2026-12-02", { at });
+  kept("first", "2026-12-01", { at: start });
+  kept("elsewhere", "2026-12-03", { at: start, worktree: "/other" });
+  kept("unplaced", "2026-12-04", {});
+  assert.deepEqual(await takenAway(worktree, "main", await now()).run(), { run: "second", at, paths: ["draft"] });
+  // A word of this version counts more.
+  await noted("one", place(), start).run();
+  assert.equal(await gone(), null);
+  assert.ok(records.has(wordKey(worktree)));
 });

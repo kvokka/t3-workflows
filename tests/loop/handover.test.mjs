@@ -5,6 +5,7 @@ import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -36,6 +37,7 @@ const scene = ({ acts = {}, ci = "true", checks, input = {} } = {}) => {
   s.play = () => history.run(loop.body({ project, task: "Work", ci, ...input }, { id }));
   return s;
 };
+const wordOn = async ({ project }) => { const { time: _, ...word } = await lastWord(project, "main").run(); return word; };
 const put = (name) => ({ at }) => { writeFileSync(at(name), "work"); };
 const commit = ({ project }) => { git(project, "add", "."); git(project, "commit", "-qm", "feat: work"); };
 
@@ -132,15 +134,25 @@ test("a summary after a coder that nobody could look at starts only once a perso
   assert.equal(records.get(`run-results/${s.id}`).left.dirty, 1);
 });
 
+test("a coder whose thread somebody deletes after the run has seen it stop keeps no question from its answer", async () => {
+  const s = scene({ acts: { "coder-1": (s) => { put("draft")(s); return { outcome: "failed", reason: "the agent timed out", thread: { threadId: "coder-1" } }; } } });
+  T3.ask = () => Effect.sync(() => {
+    commands.threads["coder-1"] = () => refused("no such thread");
+    return { value: { choice: "stop" } };
+  });
+  await assert.rejects(s.play(), /stopped: the owner ended the run/);
+  assert.ok(s.history.journal.has("coder-1/attempt-1/stopped"));
+});
+
 test("what a summary left is the last word on the worktree", async () => {
   const s = scene({ acts: { summary: put("late") } });
   await assert.rejects(s.play(), /the tree changed after the gate/);
-  assert.deepEqual(await lastWord(s.project).run(), { run: s.id, at: await tree(s.project).run() });
+  assert.deepEqual(await wordOn(s), { run: s.id, at: await tree(s.project).run() });
 });
 
 test("a loop knows the worktree from its setup on, and says who has it while a script or a session works there", async () => {
   const seen = [];
-  const look = (s, name) => seen.push([name, records.get(`checkouts${s.project}`)]);
+  const look = (s, name) => seen.push([name, records.get(wordKey(s.project))]);
   const s = scene({ ci: "echo made > output; exit 3", acts: { "coder-1": (s) => look(s, "coder-1"), summary: (s) => look(s, "summary") }, input: { ciCycles: 1 } });
   const clean = await tree(s.project).run();
   commands.on = (file, args) => { if (file === "sh" && args.includes("echo made > output; exit 3")) look(s, "ci-1"); };
@@ -156,7 +168,7 @@ test("the loop after two cancelled ones needs what the second one had found", as
   const cut = async (run, more) => {
     records.set(`review-loop/runs/${run}`, { task: "Work", base: git(s.project, "rev-parse", "HEAD"), branch: "main", worktree: s.project, common: join(s.project, ".git"),
       history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 1 });
-    records.set(`checkouts${s.project}`, { run, ...more });
+    records.set(wordKey(s.project), { run, ...more });
     commands.runs[run] = { run: { runId: run, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-1", kind: "agent", status: "completed", threadId: "coder-1", endedAt: "then" },
       { name: "coder-1/idle", kind: "step", status: "completed" }, { name: "onEnd", kind: "step", status: "completed" }] };
   };
@@ -173,5 +185,5 @@ test("the loop after two cancelled ones needs what the second one had found", as
   T3.step = Object.assign((name, ...rest) => name === "setup" ? Effect.andThen(journalled(name, ...rest), Effect.fail(new Error("cancelled"))) : journalled(name, ...rest), { try: journalled.try });
   await assert.rejects(s.history.run(loop.body({ project: s.project, parent, continue: "first" }, { id: s.id })), /cancelled/);
   commands.runs[s.id] = { run: { runId: s.id, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
-  assert.deepEqual(await lastWord(s.project).run(), { run: s.id, at: await tree(s.project).run() });
+  assert.deepEqual(await wordOn(s), { run: s.id, at: await tree(s.project).run() });
 });

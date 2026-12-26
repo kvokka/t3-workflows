@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { edit, HISTORY, numbered, textsOf } from "../support/github.mjs";
-import { vouch, vouchIssue } from "../support/records.mjs";
+import { claim, milestone, part, task } from "../support/issues.mjs";
+import { vouch, wordKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -24,15 +25,6 @@ const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const settings = settingsFrom("", "settings.toml");
 const issue = "https://github.com/o/shop/issues/1";
 const png = (data) => Buffer.from(`iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4n${data}ErkJggg==`, "base64");
-const part = (n, body, repo = "shop") => ({
-  url: `https://github.com/o/${repo}/issues/${n}`, state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true, body,
-});
-// A part that a run made, by the marker in its body.
-const own = (made) => (vouchIssue(made.url, made.body), made);
-const milestone = (n, mark) => own(part(n, `<!-- t3 program ${mark} -->`));
-// The issue an epic made for `api`, and one that only says so.
-const claim = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
-const task = (n, epic) => own(claim(n, epic));
 const said = (id, body) => ({ id, url: issue, body, createdAt: "now", viewerDidAuthor: false, lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [] });
 // A comment as a round of the architect has read it.
 const message = (c) => ({ ...c, digest: digestOf(c.body) });
@@ -452,7 +444,7 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
   const last = Object.fromEntries(tasks.map((repo) => [repo, { outcome: "stopped", left: { branch, head: heads[repo], dirty: 0 } }]));
   const ctx = {
     input: { project: at.paths.platform }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: heads.platform, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, left: new Map(), plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
+    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
   };
   return { ...at, branch, heads, end: (disposition, more) => at.run(finishOf({ ...ctx, ...more }, disposition, "reviewed")) };
 };
@@ -474,11 +466,18 @@ test("a pull request of a failed epic that cannot be made is a publication failu
   assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-pull-api/s);
 });
 
-test("an epic pushes no commit that nobody can tell from one of a person, after a session of an interface that failed", async (t) => {
-  const { end, hub, heads, pushed } = ending(t, { tasks: ["api", "platform"] });
-  await end("stopped", { last: {}, left: new Map([["api", undefined]]), heads });
-  assert.deepEqual([pushed("shop").length, pushed("api")], [1, []]);
-  assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-push-api/s);
+test("an epic pushes no commit that came after a session of an interface that failed, and waits for whoever made it", async (t) => {
+  const { branch, end, heads, paths, pushed } = ending(t, { tasks: ["api", "platform"] });
+  // Nobody could look at the checkout after that session. Its thread did something last a minute ago.
+  records.set(wordKey(paths.api, branch), { run: "e1", at: { head: heads.api, branch, dirty: 0 }, writer: "side" });
+  Object.assign(commands, { runs: { e1: { run: { runId: "e1", status: "running", endedAt: null }, steps: [{ name: "side", kind: "agent", status: "failed", threadId: "side" }] } },
+    threads: { side: { threadId: "side", status: "failed", activeRunId: null, updatedAt: new Date(Date.now() - 60_000).toISOString() } } });
+  commit(paths.api, "personal");
+  await assert.rejects(end("stopped", { last: {} }), /The run e1 was cut short at \S+, and .*Move your work away, then run t3 workflow resume e1/);
+  assert.deepEqual([pushed("shop"), pushed("api")], [[], []]);
+  commands.threads.side.updatedAt = new Date().toISOString(); // the commit is its own then
+  await end("stopped", { last: {} });
+  assert.equal(pushed("api").length, 1);
 });
 
 test("a failed epic pushes no draft from another branch, and none of a member when the platform's commit was not published", async (t) => {

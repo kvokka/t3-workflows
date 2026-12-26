@@ -1,7 +1,7 @@
 // What `/t3 resume` finds on an issue: the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
-import { exec } from "../engine/exec.mjs";
+import { exec, quoted } from "../engine/exec.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
 import { git, tree } from "../git/tree.mjs";
@@ -9,7 +9,7 @@ import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { lastWord, noted } from "../runs/checkouts.mjs";
+import { forgetWord, stashName, uncommittedBy } from "../runs/checkouts.mjs";
 import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
@@ -73,15 +73,15 @@ export const endEpics = (ids) =>
       yield* drainChildren(id);
     }
   });
-// One of the epics `branches` left uncommitted work in the checkout `cwd`, and somebody has gone to the branch `branch` there since. The new
-// epic would miss that work.
-const movedOff = (self, cwd, branch, branches) => Effect.gen(function* () {
-  const { run, at } = (yield* lastWord(cwd)) ?? {};
-  if (!at?.dirty || !branches.includes(at.branch)) return;
+// The epic of `branch` left uncommitted work in the checkout `cwd`, which is on the branch `now`: a session or somebody else has switched it. The
+// new epic would miss that work.
+const movedOff = (self, cwd, branch, now) => Effect.gen(function* () {
+  const { run, at } = (yield* uncommittedBy(cwd, branch)) ?? {};
+  if (!run) return;
   const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at, current: yield* tree(cwd) });
   if (yes) return;
-  return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths in ${cwd} on ${at.branch}, and that is on ${branch ?? "no branch"} now. ` +
-    `Switch it back with that work, then run t3 workflow resume ${self}. If the new epic can go on without it, first run ${command}`)));
+  return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, and that is on ${now ?? "no branch"}. ` +
+    `Switch it to ${branch} with that work, then run t3 workflow resume ${self}. If the new epic can go on without it, first run ${command}`)));
 });
 // The work those epics of one issue, newest first, left in the repositories of `project`, by repository; null
 // when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
@@ -94,23 +94,21 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
     const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
       for (const { path: cwd, branch } of yield* worktrees(path)) {
+        for (const other of branches) if (other !== branch) yield* movedOff(self, cwd, other, branch);
         const i = branches.indexOf(branch);
-        if (i < 0) {
-          yield* movedOff(self, cwd, branch, branches);
-          continue;
-        }
+        if (i < 0) continue;
         yield* verifyTree(path, cwd);
         yield* claim(cwd, { id: self });
         const owned = yield* madeFor(cwd, `epic/${ids[i]}`);
         const current = yield* tree(cwd);
         if (current.branch !== branch)
           return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
-        yield* beforeTaking(self, cwd, current);
+        yield* beforeTaking(self, cwd, branch, current);
         if (owned) {
           yield* shelve(cwd, current);
-          yield* noted(self, cwd, yield* tree(cwd));
+          yield* forgetWord(cwd, branch);
         } else if (current.dirty) return yield* Effect.fail(new Error(
-          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n` +
+          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward, or run git -C ${quoted(cwd)} stash push --include-untracked --message ${quoted(stashName(branch))}, then resume.\n` +
           (yield* git(cwd, ...STATUS, "--porcelain")),
         ));
       }

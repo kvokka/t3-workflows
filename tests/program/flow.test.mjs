@@ -10,6 +10,7 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { plainKey } = await import("../../workflows/src/engine/keys.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
@@ -72,7 +73,7 @@ const scenario = (status, bare = false) => {
       } };
     }),
     runs: ({ workflow, tag }) => Effect.succeed(s.runs.filter((r) => (!workflow || r.workflow === workflow) && !tag)),
-    start: fakeStart(({ name }, input, { key }) => {
+    start: fakeStart(async ({ name }, input, { key }) => {
       if (name === "program") {
         assert.equal(key, "parent/m2/parent");
         const { report, ...chain } = input.chain;
@@ -102,7 +103,7 @@ const scenario = (status, bare = false) => {
       git(worktree, "commit", "-qm", "export");
       s.checked = git(worktree, "rev-parse", "HEAD");
       const disposition = status === "stopped" ? status : "passed";
-      records.set("run-results/build", { disposition, outcome: disposition === "passed" ? "passed: CI 1/15 · review 1/3 · 10/10" : disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "" });
+      records.set("run-results/build", { disposition, outcome: disposition === "passed" ? "passed: CI 1/15 · review 1/3 · 10/10" : disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "", left: await tree(worktree).run() });
       s.runs.push({ id: "build", title: "Build", workflow: name, key, status, endedAt: "then" });
       return { runId: "build" };
     }),
@@ -145,10 +146,21 @@ test("a build cancelled without an accepted result is not merged, and is told on
 
 test("a build that ended on another branch than its milestone's is not merged, and the branch it left stays", async () => {
   const s = scenario("stopped");
-  await assert.rejects(s.play(), /Expected milestone.*personal-work/);
+  await assert.rejects(s.play(), /The last session in \S+ left it on personal-work instead of milestone\/parent-m1\. Switch back to milestone\/parent-m1, and merge personal-work there if its commits belong to the work, then run t3 workflow resume parent/);
   assert.equal(git(s.project, "rev-parse", "personal-work"), s.checked);
   assert.equal(git(s.project, "rev-parse", branch), git(s.project, "rev-parse", "feature"));
   assert.ok(!s.history.journal.has("diff-1"));
+  // A person decides about its commit, and the program goes on from where the milestone's branch stands.
+  const worktree = records.get("run-results/build").worktree;
+  git(worktree, "switch", "-q", "milestone/parent-m1");
+  let asked;
+  T3.ask = (_, { choices }) => Effect.sync(() => {
+    asked = choices.map(({ value }) => value);
+    return { value: { choice: "stop" } };
+  });
+  await s.play().catch(() => {});
+  assert.deepEqual(asked, ["drop", "stop"]);
+  assert.equal(git(s.project, "rev-parse", "milestone/parent-m1"), git(s.project, "rev-parse", "feature"));
 });
 
 test("a milestone whose stand comes up only after the owner helped is merged once its tests pass there, and the stand is down", async () => {

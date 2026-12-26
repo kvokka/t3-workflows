@@ -216,7 +216,7 @@ test("files that the final CI leaves in the worktree go to the architect with it
 test("a green CI of the same commit and command is not run again, and one of another command is", async () => {
   const p = product();
   const setup = { worktree: p.platform, branch };
-  const ci = await ciOf(1, { project: true, setup, logs: join(p.dir, "ci"), budgets: { ci: 30 } }).run();
+  const ci = await ciOf(1, { run: "r1", project: true, setup, logs: join(p.dir, "ci"), budgets: { ci: 30 } }).run();
   assert.equal(ci.code, 0);
   assert.ok((await p.plans(text, done)).done);
   assert.equal(p.checks("product"), 1);

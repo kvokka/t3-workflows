@@ -55,3 +55,5 @@ export const loseKey = (t, dir) => {
 export const loseRecords = () => { for (const key of [...records.keys()]) if (key.startsWith("records/")) records.delete(key); };
 // For a test that plays more than one run under the same id: what the one before saw after its sessions.
 export const forgetLooks = () => { for (const key of [...records.keys()]) if (key.startsWith("left/")) records.delete(key); };
+// The key under which the store has the last word on the work of `branch` in a checkout.
+export const wordKey = (worktree, branch = "main") => `checkouts/${encodeURIComponent(branch)}${worktree}`;

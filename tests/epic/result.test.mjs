@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { wordKey } from "../support/records.mjs";
 import { disturbEach, personal, stopEach } from "../support/person.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStart, git, records, replay } from "../support/runtime.mjs";
@@ -71,7 +72,7 @@ const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commi
     runs.push({ id: runId, workflow: name, key, title: "build", status, endedAt: "now" });
     commands.runs[runId] = { run: { runId: runId, workflow: name, status, endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
     const left = await tree(input.worktree).run();
-    records.set(`checkouts${input.worktree}`, { run: runId, at: left });
+    records.set(wordKey(input.worktree, `epic/${id.slice(0, 8)}`), { run: runId, at: left });
     if (status !== "cancelled") records.set(`run-results/${runId}`, {
       disposition: "passed", outcome: "checked", head: head(input.worktree), branch: `epic/${id}`, worktree: input.worktree,
       score: 9, summary: `latest ${repo}`, left, ...fields,
