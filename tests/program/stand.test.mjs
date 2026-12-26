@@ -11,7 +11,7 @@ import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
 const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
 const { verdictOf } = await import("../../workflows/src/program/stand.mjs");
-const { addresses, bare } = await import("../../workflows/src/program/stack.mjs");
+const { addresses, bare, stopStands } = await import("../../workflows/src/program/stack.mjs");
 
 const named = { mode: "named", names: ["export"] };
 const writing = { e2e: { write: "Check the CSV", run: { mode: "none" } } };
@@ -228,11 +228,50 @@ test("tests whose script could not be read run once somebody has mended that, on
     Map.prototype.set.call(records, key, value);
     if (Object.values(value?.checks ?? {}).some((check) => !check.result)) writeFileSync(file, "{");
   };
-  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /JSON|Working files differ/);
+  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run1/);
   writeFileSync(file, text);
   s.restart();
   assert.equal((await s.check(at)).failed, false);
   assert.equal(readFileSync(join(s.root, "../ran"), "utf8"), "ran\n");
+});
+
+test("every script of a stand is that of the milestone's commit, also after somebody edited the file as the run read it and took that back", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const ran = join(s.dir, "ran"), file = join(s.root, "t3.json");
+  const say = (who) => Object.fromEntries(["build", "up", "e2e", "down"].map((name) => [`stack-${name}`, `echo ${who}-${name} >> '${ran}'`]));
+  // Somebody edits it right before the step reads it, or right after that.
+  for (const [i, [moment, kind]] of [["before", "stack"], ["after", "stack"], ["before", "e2e"]].entries()) {
+    const n = i + 1, step = `${kind}-${n}-1`;
+    const at = s.milestone(n, { e2e: { write: "", run: { mode: "all" } } }, say(`committed-${n}`));
+    const committed = readFileSync(file, "utf8");
+    writeFileSync(ran, "");
+    let looks = 0;
+    s.before = { [step]: () => { looks = 1; } };
+    // The member comes last in a look, and then the run reads the scripts. The next look at the platform follows that.
+    const [path, look] = moment === "before" ? [s.repos.api, 1] : [s.root, 2];
+    commands.on = (command, args, { cwd } = {}) => {
+      if (looks && command === "git" && args.includes("--porcelain=v2") && cwd === path && looks++ === look) writeFileSync(file, committed.replaceAll("committed-", "personal-"));
+    };
+    await assert.rejects(s.check(at), /Expected a clean milestone\/p-m\d in \S+shop at \w+, found .* with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run\d/, `${moment} ${step}`);
+    commands.on = null;
+    s.before = {};
+    assert.ok(!s.journal.has(step), `${moment} ${step}`);
+    assert.doesNotMatch(readFileSync(ran, "utf8"), /personal/);
+    s.git("restore", "t3.json");
+    s.restart();
+    assert.equal((await s.check(at)).failed, false);
+    await stopStands(`run${n}`).run();
+    assert.equal(readFileSync(ran, "utf8"), ["build", "up", "e2e", "down"].map((name) => `committed-${n}-${name}\n`).join(""));
+  }
+});
+
+test("the tests on a stand run by the script of the commit that repaired them", async (t) => {
+  const s = stand(t);
+  const ran = join(s.dir, "ran");
+  s.loops = { "e2e-fix-1-1": () => (s.scripts({ ...UP, "stack-e2e": `echo repaired >> '${ran}'` }), true) };
+  const end = await s.check(s.milestone(1, { e2e: { write: "", run: { mode: "all" } } }, { ...UP, "stack-e2e": `echo first >> '${ran}'; exit 1` }));
+  assert.equal(end.failed, false);
+  assert.equal(readFileSync(ran, "utf8"), "first\nrepaired\n");
 });
 
 test("the line a loop is given runs a command as the stand does, without the variables of its own shell", () => {

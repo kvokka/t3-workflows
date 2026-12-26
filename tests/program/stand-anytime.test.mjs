@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { disturbEach, personal } from "../support/person.mjs";
 import { git } from "../support/runtime.mjs";
-import { scenarios, stand, UP } from "../support/stand.mjs";
+import { scenarios, stand } from "../support/stand.mjs";
 
-// A member has no settings of its own here.
-const { "edits its settings": _, ...kinds } = personal;
-for (const where of ["platform", "api"]) for (const [what, [make, undo]] of Object.entries(kinds))
+const { "edits its settings": settings, ...common } = personal;
+const kinds = { platform: { ...common, "edits its settings": settings }, api: common }; // the member has no settings here
+for (const where of ["platform", "api"]) for (const [what, [make, undo]] of Object.entries(kinds[where]))
   test(`a program waits for a person who ${what} in ${where === "platform" ? "the platform" : "a member"}, before each step of the stand, and merges once they take that back`, async (t) => {
     const s = stand(t, { members: ["api"] });
-    const built = s.milestone(1, { qa: scenarios }, UP);
+    const built = s.milestone(1, { qa: scenarios }, { "stack-up": "true # committed", "stack-down": "true # committed" });
     const path = where === "platform" ? s.root : s.repos.api;
     let on;
     const { try: start } = T3.agent;
@@ -29,5 +29,6 @@ for (const where of ["platform", "api"]) for (const [what, [make, undo]] of Obje
       // The played GitHub sees each member published in the same step as the platform.
     }], ["stack-1-1", where === "platform" ? "publish-1" : "merge-1"], /^merge$/);
     for (const name of ["stand-up-1-1", "qa-start-1-1", "qa-1-1/checkout", "merge-1"]) assert.ok(met.has(name), name);
+    assert.equal(String(s.journal.get("stack-1-1")).match(/# committed/g).length, 2);
     assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /personal/);
   });

@@ -32,8 +32,8 @@ Define the scripts in `t3.json` of the platform repository. In a product with on
 | `stack-build` | Request images or packages from a build service | The stand starts without a request |
 | `stack-e2e` | Run end-to-end tests on the running stand | A milestone with tests to run counts as not checked |
 
-Leave `runOnWorktreeCreate` out of these scripts. The program reads them in its worktree after the build, so
-the first milestone can write them.
+Leave `runOnWorktreeCreate` out of these scripts. The program takes them from the commit that the build left, so
+the first milestone can write them. It stops the stand with the `stack-down` of the commit that started it.
 
 ```mermaid
 sequenceDiagram

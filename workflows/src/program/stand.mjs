@@ -27,7 +27,7 @@ import { begunFor } from "../sessions/brief.mjs";
 import { tagOf, testsToRun } from "./keys.mjs";
 import { refsOf } from "./places.mjs";
 import { capture, checkLine } from "./qa.mjs";
-import { bare, prepareStand, prerequisite, printed, runE2E, standDown, standHeads, standTrees, upOf } from "./stack.mjs";
+import { bare, prepareStand, prerequisite, printed, runE2E, standDown, standHeads, standThere, upOf } from "./stack.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -103,7 +103,7 @@ const NONE = { stand: null, up: null };
 // when what stood in the way was no fault of the work.
 const over = (r, shown, blocked = null) => ({ ...r, shown, blocked, over: true });
 // Only a product repair admits new commits. A replay still checks inside each script step.
-const verify = (c, r) => standTrees(c.setup.places, r.stored, c.branch);
+const verify = (c, r) => standThere(c, r.stored);
 // On the milestone's issue and in what the owner and the next architect read.
 const told = (c, { k, tag, found }, what, verdict, text, { suffix = "", post = step.try } = {}) =>
   Effect.gen(function* () {

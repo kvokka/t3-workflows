@@ -229,7 +229,9 @@ error of Git remains an ordinary failure, except for one in a folder that has go
 Steps also read files of a checkout, such as the CI command, the budgets, and the pages of the plugin. Somebody can change one
 of them right before that, and the step would then keep or refuse their words for the rest of the run. For this reason,
 `whileThere` looks at the checkout after each read. If it finds another state than the run left, the run pauses for the person.
-`unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself.
+`unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. The commands of a stand come from
+the platform's commit, and the working file has to match it. The program keeps them until it has stopped the stand, so an edit of a
+person would otherwise run long after they took it back.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where

@@ -48,7 +48,7 @@ export const disturbEach = async (history, pass, [make, undo], [first, last], en
       return met;
     }
     // What fails to stop a stand says the same without the last words.
-    assert.match(said, /, then (?:run t3 workflow resume \w+(?:-\d+)?|resume the run)|did not stop: `true` could not run: The folder \S+ is gone/, `before ${there}`);
+    assert.match(said, /, then (?:run t3 workflow resume \w+(?:-\d+)?|resume the run)|did not stop: `true[^`]*` could not run: The folder \S+ is gone/, `before ${there}`);
     undo();
     there = undefined;
   }

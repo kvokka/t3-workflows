@@ -13,7 +13,7 @@ import { withSnapshot } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { PLATFORM, repoVariable } from "../project/platform.mjs";
-import { onBranch, stillHere } from "../runs/ownership.mjs";
+import { asLeft, onBranch, stillHere, unlessMoved, whileThere } from "../runs/ownership.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
 import { Ran } from "./keys.mjs";
 
@@ -32,13 +32,13 @@ const BUILD_ENV = ["GITHUB_TOKEN", "GH_TOKEN"];
 const kept = (names) => Object.fromEntries(names.filter((name) => name in process.env).map((name) => [name, process.env[name]]));
 
 // The stand of a milestone, named after the branch it was built on (`epic/<id>`, `milestone/<id>-m<n>`), from the
-// worktrees it was built in; null when the project has no `stack-up`. Read in the platform's worktree, which is on that
-// branch until the milestone is merged or dropped: that branch may hold stack scripts the checkout does not. The stack gets a bare environment, not the server's: what it starts would
-// carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
-// script's own to load.
+// worktrees it was built in; null when the project has no `stack-up`. The commands are those of the platform's commit
+// `head`, which may hold stack scripts the checkout of the owner does not. The step keeps them for each later one and for the stop.
+// The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a session that looks
+// at a process finds them. A secret the system needs is the script's own to load.
 const standOfBuild = ({ setup, run }, built, tag, head) =>
   Effect.gen(function* () {
-    const scripts = yield* scriptsOf(setup.places[PLATFORM]);
+    const scripts = yield* scriptsOf(setup.places[PLATFORM], head);
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
     if (command("stack-up") === null) return null;
     const id = built.replace(/^[^/]+\//, "");
@@ -83,16 +83,18 @@ export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "s
 // The start of a shell line that runs a command as the stand does: in its environment and no other. So a start that
 // fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
-// The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
-// that writes the end-to-end tests may write the script that runs them. `seen`: as `ran` takes it.
+// The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs, at the
+// commit that the platform has by then: the loop that writes the end-to-end tests may write the script that runs them.
+// `seen`: as `ran` takes it.
 export const scriptOn = (stand, name, args = [], prints, output = name, seen) =>
-  Effect.flatMap(Effect.mapError(scriptsOf(stand.cwd), (cause) => Object.assign(cause, { unstarted: true })), (scripts) => {
+  Effect.flatMap(Effect.mapError(scriptsOf(stand.cwd, seen ? headsOf(seen.trees)[PLATFORM] : stand.head), (cause) => Object.assign(cause, { unstarted: true })), (scripts) => {
     const command = scripts.find((s) => s.name === name)?.command;
     return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, seen) : Effect.succeed(null);
   });
 
 // A test can change the stand before T3 journals the step. Claim the attempt before spawning
 // its shell and keep its verified outcome with the stand until teardown. Tests that never began give the claim back.
+// `verify`: the look at the worktrees (`standThere`).
 export const runE2E = (runId, stand, name, names, output, verify) =>
   live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
     const trees = yield* verify;
@@ -118,8 +120,8 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
       const current = Option.getOrNull(held);
       return current ? { ...current, checks: Object.fromEntries(Object.entries(current.checks ?? {}).filter(([check]) => check !== name)) } : undefined;
     });
-    const result = yield* Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, { run: runId, trees }), (cause) =>
-      cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause));
+    const result = yield* unlessMoved(verify, Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, { run: runId, trees }), (cause) =>
+      cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause)));
     yield* verify;
     yield* record(result);
     return result;
@@ -127,7 +129,7 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
 
 // A stand uses the worktrees, so they must still hold the commits its build returned. Gives each repository with its
 // worktree and its `tree`.
-export const standTrees = (places, stored, creator, base) =>
+const standTrees = (places, stored, creator, base) =>
   Effect.gen(function* () {
     const trees = [];
     for (const { repo, path, head } of stored.repos) {
@@ -138,6 +140,8 @@ export const standTrees = (places, stored, creator, base) =>
   });
 const headsOf = (trees) => Object.fromEntries(trees.map(({ repo, tree }) => [repo, tree.head]));
 export const standHeads = (...args) => Effect.map(standTrees(...args), headsOf);
+// The same for a step of the run `c`, which waits for whoever changed one of them.
+export const standThere = (c, stored) => asLeft(c.run.id, standTrees(c.setup.places, stored, c.branch));
 
 // A prerequisite outside the repositories. A timeout gives no such diagnosis.
 export const prerequisite = (script, result, output = script) =>
@@ -148,9 +152,9 @@ const Stack = S.Struct({ ...Stand.fields, build: S.NullOr(S.String) });
 // QA and owner previews order images for the current commits. Only exit 75 blocks startup.
 export const prepareStand = (c, stored, tag, order = true) =>
   Effect.gen(function* () {
-    const verify = standTrees(c.setup.places, stored, c.branch);
+    const verify = standThere(c, stored);
     const stack = yield* step(`stack-${tag}`, { returns: S.NullOr(Stack), retry: READ_RETRY },
-      Effect.flatMap(verify, (trees) => standOfBuild(c, stored.branch, tag, headsOf(trees)[PLATFORM])));
+      Effect.flatMap(verify, (trees) => whileThere(verify, standOfBuild(c, stored.branch, tag, headsOf(trees)[PLATFORM]))));
     if (!stack) return { stand: null };
     const { build: command, ...stand } = stack;
     if (!order || !command) return { stand };
@@ -181,7 +185,7 @@ export const standUp = (c, stored, tag) =>
       c.heads.push(`Preview build exited ${build.code}`);
       c.shows.push(`${c.heads.at(-1)}. ${build.tail}\n\n${printed(stand, "stack-build")}`);
     }
-    const up = stand && (yield* upOf(c, stand, tag, standTrees(c.setup.places, stored, c.branch)));
+    const up = stand && (yield* upOf(c, stand, tag, standThere(c, stored)));
     return { stand, up, blocker: prerequisite("stack-up", up) };
   });
 
