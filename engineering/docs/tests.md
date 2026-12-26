@@ -143,7 +143,7 @@ database of that server for the others. A first start without them takes a third
 limit of a scenario. After a failure here, the trial ends.
 
 Measured on 2026-12-26 with T3 Code 0.1.17 on nine ARM64 cores. Each row stands for `mise run check` in a fresh clone. Another
-program on the machine kept about five cores busy all the time, except for the last row. The busy processes came on top of it:
+program on the machine kept about five cores busy all the time, except for the row of `9ca4676`. The busy processes came on top of it:
 
 | Commit | Busy processes | Runs | Longest preparation | Longest scenario | Whole trial | Whole check |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -153,10 +153,11 @@ program on the machine kept about five cores busy all the time, except for the l
 | `ad5317f` | 4 | 3 | 4.9 seconds | 16.1 seconds | 137 to 148 seconds | 272 to 280 seconds |
 | `ad5317f` | 9 | 1 | 6.6 seconds | 16.5 seconds | Ran out of time in the last scenario | 300 seconds, failed |
 | `9ca4676` | None | 2 | 1.4 seconds | 3.9 seconds | 25 and 27 seconds | 64 and 78 seconds |
+| `d4467d1` | None | 2 | 1.8 seconds | 4.5 seconds | 29 and 30 seconds | 101 and 103 seconds |
 
 Between the first two commits, the tests and the workflows came to start fewer processes. In the trial, the runs no longer start the
 command line of T3 to ask for each other. On a runner of GitHub, the whole check went from 180 to 130 seconds. Between `2e69eb1` and `9ca4676`,
-with 941 to 1,037 tests, it took 170 to 237 seconds.
+with 941 to 1,037 tests, it took 170 to 237 seconds. From there to `d4467d1`, with up to 1,121 tests, it took 204 to 288.
 
 A process costs more than its own time. T3 starts it from its main thread, which waits until the new one runs. In a
 profile of `merged_milestone`, this took two fifths of the time that the thread worked. To take one, set

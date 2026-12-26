@@ -27,16 +27,17 @@ Independent reviews in ten rounds found the same mistakes elsewhere:
   too left one on the disk.
 
 A test covers each fix. Fixes for one place after another still left gaps between the steps. For this reason, a step now compares
-the checkout with the state that the run recorded last. The tests `loop/anytime`, `program/anytime`, and
-`program/stand-anytime` change the checkout before each step of a run.
+the checkout with the state that the run recorded last. The tests `loop/anytime`, `epic/result`,
+`program/anytime`, and `program/stand-anytime` change the checkout before each step of a run.
 
-At first, this also asked a person about changes that the run itself had made. The tests `loop/stopped` and `program/stopped`
-stop the server after each step, and the run has to go on without a person. The [decisions](../docs/decisions.md) have the limits
+At first, this also asked a person about changes that the run itself had made. The tests `loop/stopped`, `epic/result`, and
+`program/stopped` stop the server after each step, and the run has to go on without a person. One function now gives the evidence
+for who made a change, after a session, a script, and a cancelled loop. The [decisions](../docs/decisions.md) have the limits
 that no run can lift. The records of comments in the store have a new form. No release had the old one, so nothing reads it.
 
 ### Next
 
-The live runs on the last commit that changes the workflows, the [evidence](evidence.md) of them, and the hand-over.
+The reviewer turn. Nothing of the implementer turn remains open, and the [evidence](evidence.md) belongs to this cycle.
 
 ### To tell the owner
 
@@ -57,14 +58,19 @@ The live runs on the last commit that changes the workflows, the [evidence](evid
    itself at the start of a session there. After an update, start one session on that instance first.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` now takes 170 to 237 of its 300 seconds. On this machine it depends on what else
-    runs there. When other programs kept all nine processors busy, the last cycle's code ran out of time. The new code passed.
-    Beyond that it can run out of time too. See the [measurements](../docs/tests.md#limits-of-a-scenario).
+10. On a runner of GitHub, `mise run check` took 170 to 288 of its 300 seconds in this cycle, and 204 with the last change of the
+    tests. The runners differ in speed, so a slow one can still exceed the limit. On this machine it depends on what else runs
+    there. When other programs kept all nine processors busy, the last cycle's code ran out of time. The new code passed. Beyond
+    that it can run out of time too. See the [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
 12. On 2026-12-26 a program named Entire put its own hooks into `~/.config/git/hooks` of this machine, at 09:01 and again at
     19:33 local time. Each commit fails there since then, because `prek` gets the wrong name of the hook. This turn commits through a copy of
     the same hooks with the right name, so each commit had its checks. `entire disable --uninstall` removes them. Its hook for a push would
     also send the logs of sessions once somebody sets Entire up in a repository. Nothing of that reached this one.
-13. The owner's instance `codex-coder` reads its key from the variable `MY_CLI_LLM_PROXY_API_KEY`. The T3 server that starts it
+13. An RSA key can serve as `commands.identity` with at most 8,192 bits, since `age` refuses a longer one. A short one, such as
+    the usual Ed25519 key, also leaves more room for the text of a comment.
+14. The fresh start of cycle 8 had left its T3 server at work on this machine. This turn stopped it. A test once
+    committed into the local `main` here as well. Nobody pushed that, and the helper of the tests now refuses such a call.
+15. The owner's instance `codex-coder` reads its key from the variable `MY_CLI_LLM_PROXY_API_KEY`. The T3 server that starts it
     needs this variable. Without it, each session there fails at once, and the run waits for the owner.
