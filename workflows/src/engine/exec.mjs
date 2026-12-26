@@ -171,11 +171,12 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
     if ((log || check) && unstarted) throw Object.assign(new Error(`Could not run the script in ${cwd}: ${unstarted}`), { unstarted: true });
-    if (log) return { code, timedOut };
+    const lost = (what) => `The ${what} of the script could not be written without its credentials, so it is lost.`;
+    if (log) return { code, timedOut, ...(given.length && !await timeOf(log) && { warning: lost("output") }) };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const streams = await Promise.all(files.map(async (file, i) => {
       const gone = given.length && !await timeOf(file);
-      const result = gone ? { text: "", error: `The ${i ? "error output" : "output"} of the script could not be written without its credentials, so it is lost.` }
+      const result = gone ? { text: "", error: lost(i ? "error output" : "output") }
         : await ending(file, !i && keep?.private).catch((cause) => ({ text: "", error: cause.message }));
       if (keep && !gone) {
         const to = join(keep.folder, `${keep.name}.${i ? "log" : "out"}`);

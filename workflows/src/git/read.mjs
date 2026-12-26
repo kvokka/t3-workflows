@@ -7,9 +7,10 @@ import { forPeople } from "../engine/secrets.mjs";
 
 // The error of Node has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
 const execute = promisify(execFile);
-const run = (...command) => execute(...command).catch(({ code, signal, message, stdout = "", stderr = "" }) => {
+const run = (file, args, options) => execute(file, args, options).catch(({ code, signal, message, stdout = "", stderr = "" }) => {
   const said = stderr.trim() || stdout.trim().slice(-2000);
-  throw Object.assign(new Error(forPeople(stderr.trim() ? message : `${message.trim()}\n${said}`.trim())), { code, signal, stderr: forPeople(said) });
+  const told = (text) => forPeople(options.encoding === "latin1" ? textOf(text) : text);
+  throw Object.assign(new Error(told(stderr.trim() ? message : `${message.trim()}\n${said}`.trim())), { code, signal, stderr: told(said) });
 });
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];

@@ -118,10 +118,13 @@ test("a secret in the form of JSON or of an address is gone from a kept file as 
   assert.equal(readFileSync(join(keep.folder, "stack-build.out"), "utf8"), '"[secret]"\nhttps://host/?p=[secret]\n');
 });
 
-test("a single log of a script with a secret has both streams without it", async () => {
+test("a single log of a script with a secret has both streams without it, or a warning", async (t) => {
   const log = join(tmp, "combined.log");
   const { code } = await runScript('echo "cause $SECRET"; echo detail >&2; exit 9', cwd, { log, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.deepEqual([code, readFileSync(log, "utf8")], [9, "cause [secret]\ndetail\n"]);
+  t.mock.property(process, "execPath", "/bin/false");
+  const lost = await runScript("true", cwd, { log: `${log}-lost`, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
+  assert.match(lost.warning, /it is lost/);
 });
 
 test("an output that cannot be written without its secret is told as lost, and no part of it counts as the whole", async (t) => {

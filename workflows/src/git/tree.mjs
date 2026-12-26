@@ -56,7 +56,7 @@ const treeOf = async (cwd, status) => {
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
 const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
-  r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new Error(`git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`)));
+  r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new Error(`git ${TREE_STATUS.join(" ")}: ${textOf(r.out).trim()}`)));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
 // For the `check` of a script of the run `id` that had to wait: whether the checkout is still as the run saw it.
 export const stillAt = (cwd, seen, id) => async () => {
