@@ -6,10 +6,10 @@ import { live } from "../engine/live.mjs";
 import { onBranch } from "../runs/ownership.mjs";
 import { budgetsOf, Ci, ciOf, ciOfProject } from "./ci.mjs";
 
-export const finalCI = ({ repo, worktree, creator }, branch, ci, run, prints) =>
+export const finalCI = ({ repo, worktree, head, creator }, branch, ci, run, prints) =>
   Effect.gen(function* () {
     return yield* ciOf("final", {
-      ci, prints, setup: { worktree, branch, creator }, budgets: yield* budgetsOf(worktree), logs: join(ciLogs(run.id), repo),
+      ci, prints, head, setup: { worktree, branch, creator }, budgets: yield* budgetsOf(worktree), logs: join(ciLogs(run.id), repo),
     });
   });
 

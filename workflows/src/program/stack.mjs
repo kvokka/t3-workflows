@@ -9,7 +9,7 @@ import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
-import { withSnapshot } from "../git/tree.mjs";
+import { stillAt, withSnapshot } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { PLATFORM, repoVariable } from "../project/platform.mjs";
@@ -60,11 +60,17 @@ export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A retry of a failed stop appends to its files. Only its new output goes into this step.
 // The stdout of stack-up holds logins and stays out of both the result and the live output.
-const ran = (stand, name, command, prints) =>
+// `heads`: the commit of each repository as the run has just seen it, which has to be there still, and clean, once the script
+// has its turn. A stop needs none.
+const ran = (stand, name, command, prints, heads) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
-      env: stand.env, lock: stand.lock, secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
+      env: stand.env, lock: stand.lock,
+      check: heads && (async () => {
+        for (const [repo, head] of Object.entries(heads)) await stillAt(stand.env[repoVariable(repo)], { head, dirty: 0 })();
+      }),
+      secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
     });
@@ -82,15 +88,15 @@ export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 // fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
 // The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
-// that writes the end-to-end tests may write the script that runs them.
-export const scriptOn = (stand, name, args = [], prints, output = name) =>
+// that writes the end-to-end tests may write the script that runs them. `heads`: as `ran` takes them.
+export const scriptOn = (stand, name, args = [], prints, output = name, heads) =>
   Effect.flatMap(scriptsOf(stand.cwd), (scripts) => {
     const command = scripts.find((s) => s.name === name)?.command;
-    return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints) : Effect.succeed(null);
+    return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, heads) : Effect.succeed(null);
   });
 
 // A test can change the stand before T3 journals the step. Claim the attempt before spawning
-// its shell and keep its verified outcome with the stand until teardown.
+// its shell and keep its verified outcome with the stand until teardown. Tests that never began give the claim back.
 export const runE2E = (runId, stand, name, names, output, verify) =>
   live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
     const heads = yield* verify;
@@ -112,7 +118,12 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
     }));
     const saved = yield* record();
     if (saved) return saved.result;
-    const result = yield* scriptOn(stand, "stack-e2e", names, prints, output);
+    const forget = entry.update((held) => {
+      const current = Option.getOrNull(held);
+      return current ? { ...current, checks: Object.fromEntries(Object.entries(current.checks ?? {}).filter(([check]) => check !== name)) } : undefined;
+    });
+    const result = yield* Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, heads), (cause) =>
+      cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause));
     yield* verify;
     yield* record(result);
     return result;
@@ -147,9 +158,9 @@ export const prepareStand = (c, stored, tag, order = true) =>
     const { build: command, ...stand } = stack;
     if (!order || !command) return { stand };
     const build = yield* step(`stand-build-${tag}`, { returns: Ran }, Effect.gen(function* () {
-      yield* verify;
+      const heads = yield* verify;
       yield* prepareState(stand);
-      return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command);
+      return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command, undefined, heads);
     }));
     return { stand, build, blocker: prerequisite("stack-build", build) };
   });
@@ -158,11 +169,11 @@ export const prepareStand = (c, stored, tag, order = true) =>
 export const upOf = (c, stand, tag, verify) =>
   live(`stand-up-${tag}`, { returns: Ran }, (prints) =>
     Effect.gen(function* () {
-      yield* verify;
+      const heads = yield* verify;
       yield* prepareState(stand);
       yield* Effect.promise(() => mkdir(stand.env.STAND_EVIDENCE, { recursive: true, mode: 0o700 }));
       yield* standOf(`${c.run.id}/${stand.env.STAND_ID}`).set(stand);
-      return yield* ran(stand, "stack-up", stand.up, prints);
+      return yield* ran(stand, "stack-up", stand.up, prints, heads);
     }));
 // `{ stand, up }` of a stand brought up, both null when the project has no `stack-up`.
 export const standUp = (c, stored, tag) =>

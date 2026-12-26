@@ -8,11 +8,12 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
-import { NO_CONSENT, records, replay } from "../support/runtime.mjs";
+import { commands, NO_CONSENT, records, replay } from "../support/runtime.mjs";
 
 const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
+const { recheck } = await import("../../workflows/src/ci/final.mjs");
 const { finalGate } = await import("../../workflows/src/program/completion.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-ci");
 const path = process.env.PATH;
@@ -320,6 +321,40 @@ test("a requested check keeps its exit code, log and head, the fourth of a sessi
 });
 
 const program = "program/a";
+test("the last CI of an epic and of a program begins only in the clean checkout at the commit it is for, whenever a person writes there", async (t) => {
+  t.after(() => { commands.on = null; });
+  git("switch", "-qc", program);
+  commitGate([{ name: "ci", command: "printf generated > fixture" }]);
+  provenTo(worktree, program);
+  const at = head();
+  const gates = {
+    epic: () => recheck({ id: "final" }, program, { repo: "platform", worktree, head: at, creator: program }).run(),
+    program: () => finalGate({
+      branch: program, input: { project: worktree }, run: { id: "final" }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: { platform: at } },
+    }, { heads: { platform: at } }, "goal-ci").run(),
+  };
+  for (const [name, gate] of Object.entries(gates))
+    for (let moment = 1; ; moment++) {
+      let moments = 0, written = false, ran = false;
+      commands.on = (file, args) => {
+        const script = args.includes("printf generated > fixture");
+        if (!(file === "git" && args.includes("--porcelain=v2")) && !script) return;
+        // Whoever writes after the script has a file of their own there, and the run says so.
+        if (++moments === moment && !ran) write("fixture", "mine"), written = true;
+        ran ||= script;
+      };
+      const said = await gate().then((result) => typeof result === "string" ? result : result.reason, ({ message }) => message);
+      assert.ok(said);
+      if (!written) {
+        assert.ok(moment > 3 && ran, name);
+        git("restore", "fixture");
+        break;
+      }
+      assert.equal(readFileSync(join(worktree, "fixture"), "utf8"), "mine", `${name}, moment ${moment}: ${said}`);
+      git("restore", "fixture");
+    }
+});
+
 test("a green build leaves no proof, and a result recorded for the same commit on another branch is not used", async () => {
   const milestone = "milestone/a-m1";
   git("switch", "-qc", program);

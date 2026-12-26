@@ -132,7 +132,8 @@ With another name and a session that T3 hasn't started yet, `attempt` looks agai
 
 CI and the checks of a coder look in the step that runs them, and each check has a step. A script can wait for the lock of the
 checkout or for a place in CI. After that wait, the run compares the checkout with what the step saw (`stillAt` in
-`git/tree.mjs`) and then lets the shell go on. A shell that waits without its server ends at its turn.
+`git/tree.mjs`) and then lets the shell go on. A script of a stand waits in the same way, and the run compares each
+repository. A shell that waits without its server ends at its turn.
 
 The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the

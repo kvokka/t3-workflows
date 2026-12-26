@@ -84,20 +84,21 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
 const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
-// `starting` tells the store before the script where its log goes.
-const startOf = (run, name, setup, at) => Effect.gen(function* () {
-  if (!at) return { start: yield* onBranch(setup), starting: () => Effect.void };
+// Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
+// its log goes.
+const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
+  if (!at) return { start: yield* onBranch({ ...setup, clean: !!head }, head), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
   return { start: yield* (begun ? afterScript(run, setup, at, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
-// loop. The result has the one that CI left (`left`).
-export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, prints }) =>
+// loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
+export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budgets, prints }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const { start, starting } = yield* startOf(id, `ci-${round}`, setup, at);
+    const { start, starting } = yield* startOf(id, `ci-${round}`, setup, at, head);
     if (project) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;

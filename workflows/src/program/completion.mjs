@@ -107,7 +107,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
       const checked = Option.getOrNull(yield* proof.get);
       if (checked?.head === head && checked.ci === ci) return { log: checked.log };
       yield* proof.delete;
-      const result = yield* finalCI({ repo, worktree, creator: branch }, branch, ci, run);
+      const result = yield* finalCI({ repo, worktree, head, creator: branch }, branch, ci, run);
       if (!passedCI(result, head)) return { red: { reason: `${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`, left: result.left }, log: result.log };
       yield* proof.set({ ci, head, log: result.log });
       return { log: result.log };

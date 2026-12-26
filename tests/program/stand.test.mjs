@@ -2,10 +2,10 @@
 // its start do to it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { records, validate } from "../support/runtime.mjs";
+import { commands, records, validate } from "../support/runtime.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
@@ -193,6 +193,27 @@ test("no script of a stand runs in another worktree at the place of the program'
   provenTo(s.root, "somebody");
   await assert.rejects(s.check(at), /was not created by program\/p, so nothing in it changes/);
   assert.ok(!s.journal.has("stand-up-1-1"));
+});
+
+test("a script of a stand that has to wait for its turn begins only where each repository is still clean at the commit of its build", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const say = (name) => `echo ${name} >> ../ran`;
+  const { "stack-build": build, "stack-up": up, "stack-e2e": tests } = Object.fromEntries(["stack-build", "stack-up", "stack-e2e"].map((name) => [name, say(name)]));
+  for (const [n, [script, changed]] of [[build, s.root], [up, s.root], [up, s.repos.api], [tests, s.root]].entries()) {
+    const at = s.milestone(n + 1, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } }, { "stack-build": build, "stack-up": up, "stack-e2e": tests, "stack-down": "true" });
+    writeFileSync(join(s.root, "../ran"), "");
+    // The run has seen the repositories by then, and the shell of the script waits for the lock.
+    commands.on = (file, args) => { if (file === "sh" && args.includes(script)) writeFileSync(join(changed, "personal"), "mine"); };
+    await assert.rejects(s.check(at), new RegExp(`${changed} changed while a script waited for its turn\\. Move your work away`), script);
+    commands.on = null;
+    assert.ok(!readFileSync(join(s.root, "../ran"), "utf8").includes(script.split(" ")[1]), script);
+    rmSync(join(changed, "personal"));
+    // Once the work has gone, the step runs again and the script begins.
+    s.restart();
+    s.qa = states("pass");
+    await s.check(at);
+    assert.ok(readFileSync(join(s.root, "../ran"), "utf8").includes(script.split(" ")[1]), script);
+  }
 });
 
 test("the line a loop is given runs a command as the stand does, without the variables of its own shell", () => {

@@ -143,8 +143,8 @@ export const forgetTrace = async (trace) => {
 };
 // A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
 // be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep. `check()`: throws where the script
-// may not begin. A wait for a lock or a place can take an hour, so it runs after that. A script whose worker is gone by then
-// never begins.
+// may not begin, and that error then has `unstarted`. A wait for a lock or a place can take an hour, so it runs after that. A
+// script whose worker is gone by then never begins.
 export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, check, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
   const { folder, issue } = log ? {} : await captureIn(keep);
   let retained = false;
@@ -164,7 +164,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
       await check().then(() => answer.end("go\n"), (cause) => { refusal = cause; answer.end(); });
     });
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED });
-    if (refusal) throw refusal;
+    if (refusal) throw Object.assign(refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     if (secrets.length) for (const file of files) await withhold(file, secrets);
