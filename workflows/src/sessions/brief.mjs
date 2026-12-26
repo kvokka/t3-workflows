@@ -4,7 +4,7 @@ import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, asRecorded, changedAfter, onBranch, whileThere } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, changedAfter, noted, onBranch, whileThere } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -46,9 +46,9 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
   if (since?.commits) return yield* asLeft(runId, onBranch({ ...place, left: from, rebase: since.ran, base: from.head, mended: true }), WHY);
   return yield* since?.ran ? asLeft(runId, onBranch({ ...place, left: from, rebase: true }, from.head), WHY) : asRecorded(runId, place, from, WHY);
 });
-const standsIn = (runId, name, checkout) => Effect.gen(function* () {
+const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.as(found(runId, checkout), id);
+  const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(checkout, now, name)) : found(runId, checkout), id);
   const seen = yield* step(`${name}/checkout`, { returns: Schema.String, retry: READ_RETRY }, look);
   if (seen === id || begun.has(name)) return;
   // The run can have paused after the look and before T3 started the session.
@@ -59,7 +59,7 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
 const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Tree)) });
-const leftBy = (runId, name, { project, worktree, branch, creator, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
+const leftBy = (runId, name, { project, worktree, branch, creator, record, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.tap(Effect.gen(function* () {
   const left = yield* asLeft(runId, onBranch({ project, worktree, creator }));
   if (beside.length) {
     const others = yield* Effect.all(beside.map((path) => asLeft(runId, onBranch({ worktree: path, creator }))));
@@ -80,7 +80,7 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
   if (!change) return left;
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
-}));
+}), (left) => noted({ record }, left)));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
@@ -123,7 +123,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     earlier = yield* leftBy(runId, before, { ...checkout, at: from, since: undefined }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
-  if (writes) yield* standsIn(runId, name, checkout);
+  if (writes) yield* standsIn(runId, name, checkout, true);
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
   executionOf(runId).begun.add(name);
   // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
@@ -145,7 +145,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     if (refusal) {
       const { timeout, quiet, returns } = options;
       const mending = { ...checkout, at: result.left, since: undefined };
-      if (writes) yield* standsIn(runId, `${name}/laws-fix`, mending);
+      if (writes) yield* standsIn(runId, `${name}/laws-fix`, mending, true);
       let again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       executionOf(runId).begun.add(`${name}/laws-fix`);
       const mended = yield* idle(`${name}/laws-fix`, again.thread ? again : result, mending);

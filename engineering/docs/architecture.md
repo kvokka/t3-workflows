@@ -137,10 +137,18 @@ checkout or for a place in CI. After that wait, the run compares the checkout wi
 repository. `stillHere` in `runs/ownership.mjs` also checks who made the worktree. A shell that waits without its server ends
 at its turn.
 
-The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. A
-session or a script can have begun after these words. `inherit` in `loop/continue.mjs` then finds its end, and `afterCut` in
-`runs/ownership.mjs` refuses later changes. That includes background work, whose note went with the clean-up of the loop. The
-steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
+The result of a loop has the state for the next one, whatever ended it. A cancelled loop has no result. For this reason, a loop
+also keeps the state in the store, beside its words. The step that looks at the checkout right before a session or a script adds
+the name of that `writer`. The step that finds what it left takes the name out again. Both write to the store before T3 has their
+result, so a cancellation between two steps loses nothing. The journal can't give this state, since `t3 workflow show` cuts a result
+after 8,000 characters. `inherit` in `loop/continue.mjs` reads the record:
+
+| The record has | The next loop needs |
+| --- | --- |
+| No writer, or one that never began | The state in the record, without any change |
+| A writer that began | No change after the end of that writer, as `afterCut` in `runs/ownership.mjs` finds it. Background work of a session counts as a later change, since its note went with the clean-up of the loop |
+
+The steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
 
 A look within five seconds after the end of a session or a script needs no more than this. Later, the run
@@ -238,16 +246,6 @@ them. It passes the state on to the shell, which compares once more after its wa
 it knows every uncommitted path as its own. It doesn't look at ignored files, since a person can have to add one that a
 script needs.
 
-### Worktrees of one repository
-
-Git keeps a registration for each linked worktree of a repository. `git worktree add`, `list`, `switch`, and `fetch` read every
-registration and fail beside a change to another one. For this reason, `git/registry.mjs` puts a `flock` on the common Git
-directory. A change gets the lock alone, and commands that read share it. All runs and `check-project` take part. Use `worktreesIn` for the list and
-`gitRegistering` for every other such command. The tests refuse one without the lock.
-
-### Proof of authorship
-
-Every agent on the machine writes to GitHub with the account of the workflows, and anybody can copy a marker.
 ### Work that Git would delete
 
 Git deletes a file it ignores, or a whole folder, without a word where it has to write a tracked file. `git/obstacles.mjs` looks for
@@ -260,6 +258,16 @@ such a place first. The run then pauses, names it, and waits until a person has 
 
 `git switch` and a fast-forward refuse such a place themselves.
 
+### Worktrees of one repository
+
+Git keeps a registration for each linked worktree of a repository. `git worktree add`, `list`, `switch`, and `fetch` read every
+registration and fail beside a change to another one. For this reason, `git/registry.mjs` puts a `flock` on the common Git
+directory. A change gets the lock alone, and commands that read share it. All runs and `check-project` take part. Use `worktreesIn` for the list and
+`gitRegistering` for every other such command. The tests refuse one without the lock.
+
+### Proof of authorship
+
+Every agent on the machine writes to GitHub with the account of the workflows, and anybody can copy a marker.
 `github/proven.mjs` contains the rule for both a run and `check-project`:
 
 | Text | A run wrote it when |
@@ -382,7 +390,7 @@ workflows never delete a value marked *stays*.
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
 | `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began and the issue in its input | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
-| `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
+| `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over. Also the last state of the checkout that the loop knew, and the session or script at work there since then | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
 | `review-loop/receipt/<run>` | `hints` | The last write of hints, to recognize a repeated one | Until the run ends |
 | `review-loop/last-sweep` | `hints` | The time of the last search for expired hints | Stays |

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
@@ -284,6 +285,7 @@ test("a coder that could not start is no reason for lost work, and neither is a 
   commands.on = (file, args) => file === "git" && args.includes("--porcelain=v2") && existsSync(join(tmp, "ran")) ? refused("status failed") : undefined;
   await assert.rejects(cut.pass(() => draft("export const price = 42")), /status failed/);
   commands.on = null;
+  await setTimeout(20); // the clock of a file system ticks every few milliseconds
   rmSync(work);
   await assert.rejects(cut.pass(), /A script in \S+ ended at \S+, and a part of the work that the run had left uncommitted in \S+ before is gone.* resume cut/);
   assert.equal(records.has("run-results/cut"), false);

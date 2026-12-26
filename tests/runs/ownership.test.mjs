@@ -130,22 +130,21 @@ test("a continuation takes over the place of the run it goes on from, and no oth
 test("a loop that goes on gets the worktree as the run before it left it, or the end of the writer that was cut short there", async () => {
   const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: ["w"] };
   const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at };
-  const step = (name, kind = "step", status = "completed") => ({ name, kind, status, startedAt: now, ...(kind === "agent" && { threadId: "writer" }) });
-  const before = [step("setup"), step("keep-setup")];
-  const coded = [...before, step("coder-1/checkout"), step("coder-1", "agent"), step("coder-1/left"), step("keep-coder-1")];
-  for (const [steps, known] of [
-    [before, true], [[...before, step("coder-1/laws"), step("coder-1/checkout")], true], [[...before, step("coder-1", "agent", "failed")], false],
-    [coded, true], [[...coded, step("ci-1", "step", "failed")], true], [[...coded, step("ci-1"), step("keep-ci-1"), step("reviewer-1", "agent")], true],
-    [[...coded, step("ci-1"), step("keep-ci-1"), step("check-1-1", "step", "failed")], true], [[...coded, step("coder-2", "agent"), step("keep-coder-2", "step", "failed")], false],
+  const coder = { ...agent, name: "coder-1" };
+  // The scripts left no trace here, so none of them has begun (tests/loop/continue.test.mjs has the others).
+  for (const [by, steps, known] of [
+    [undefined, [], true], ["coder-1", [], true], ["coder-1", [{ ...coder, threadId: null }], true], ["coder-1", [coder], false], ["summary", [{ ...agent, name: "summary" }], false],
+    ["ci-1", [{ name: "ci-1", kind: "step", status: "failed" }], true], ["check-1-1", [{ name: "check-1-1", kind: "step", status: "failed" }], true],
   ]) {
-    records.set(keptKey("cut"), kept);
+    records.set(keptKey("cut"), { ...kept, ...(by && { writer: by }) });
     runs.cut = { ...cancelled([]), steps: [...steps, cleanup("completed")] };
     writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: now };
-    // The scripts left no trace here, so none of them has begun (tests/loop/continue.test.mjs has the others).
     const { left, cut } = await inherit("cut", true).run();
-    assert.deepEqual([left, cut], known ? [at, undefined] : [undefined, { run: "cut", at, end: Date.parse(now) + 5000 }], steps.map(({ name }) => name).join());
+    assert.deepEqual([left, cut], known ? [at, undefined] : [undefined, { run: "cut", at, end: Date.parse(now) + 5000 }], `${by} ${steps.length}`);
   }
   // An ended loop says it in its result. Without that, its last writer counts.
+  records.set(keptKey("cut"), { ...kept, writer: "coder-1" });
+  runs.cut = { ...cancelled([]), steps: [coder, cleanup("completed")] };
   for (const left of [at, undefined]) {
     records.set("run-results/cut", { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null, ...(left && { left }) });
     const taken = await inherit("cut", true).run();

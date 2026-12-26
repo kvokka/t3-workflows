@@ -113,6 +113,10 @@ export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause)
 export const asRecorded = (id, { project, common, worktree, creator, branch }, at, because) =>
   asLeft(id, onBranch({ project, common, worktree, creator, branch: at.branch ?? branch, left: at }, at.head), because);
 
+// The checkout is in the state `at`, as a session or a script left it, or as the one named `writer` finds it right before it begins. A run that
+// another one can go on from takes note of that (`record`, as `recorder` of loop/continue.mjs gives it).
+export const noted = ({ record }, at, writer) => record ? record(at, writer) : Effect.void;
+
 // `effect` relies on the checkout that `look` looks at, and somebody can change that right before. A failure counts unless the look
 // finds the checkout in another state than the run left. The change counts then.
 export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cause.forPerson ? Effect.fail(cause)

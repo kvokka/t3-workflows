@@ -7,7 +7,6 @@ import { setTimeout } from "node:timers/promises";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { toText } = await import("../../workflows/src/engine/step.mjs");
 const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { checksOf, ciOf } = await import("../../workflows/src/ci/ci.mjs");
@@ -26,11 +25,11 @@ beforeEach(async () => {
   rmSync(ciLogs("cut"), { recursive: true, force: true });
 });
 const write = (file, text) => writeFileSync(join(worktree, file), text);
-// The run `cut` kept its last word before the `steps`, and somebody cancelled it in the last one. Its clean-up gave up, so each
-// run that goes on for it cleans up first.
-const cancelled = (steps, kept = at) => {
+// Somebody cancelled the run `cut` in the last of these `steps`. It knew the worktree as `kept` before it gave that to the session or script
+// `writer`. Its clean-up gave up, so each run that goes on for it cleans up first.
+const cancelled = (steps, kept = at, writer = steps.at(-1)?.name) => {
   records.set("review-loop/runs/cut", { task: "Paint", base: at.head, branch: "main", worktree, common: join(worktree, ".git"), history: [], gaps: [],
-    evidence: [], feedback: "", answers: [], round: 1, ...(kept && { at: kept }) });
+    evidence: [], feedback: "", answers: [], round: 1, ...(kept && { at: kept }), ...(writer && { writer }) });
   commands.runs.cut = { run: { runId: "cut", workflow: "review-loop", status: "cancelled", endedAt: "then" },
     steps: [{ name: "keep-coder-1", kind: "step", status: "completed" }, ...steps, { name: "onEnd", kind: "step", status: "failed", attempts: 4 }] };
   records.set("cancellation/cut", "draining");
@@ -123,7 +122,7 @@ test("a loop goes on also once somebody deleted the thread of a coder that the r
   git(worktree, "commit", "--allow-empty", "-qm", "feat: work");
   commands.threads.writer = () => refused("no such thread");
   const coder = { name: "coder-1", kind: "agent", status: "completed", threadId: "writer", endedAt: new Date().toISOString() };
-  cancelled([coder, { ...script, name: "coder-1/idle", status: "completed" }]);
+  cancelled([coder, { ...script, name: "coder-1/idle", status: "completed" }], at, coder.name);
   assert.equal((await goOn()).head, git(worktree, "rev-parse", "HEAD"));
   assert.equal((await inherit("cut").run()).cut, undefined);
   cancelled([coder]);
@@ -239,20 +238,10 @@ test("a summary that looked at no worktree is no reason to take a file that some
   const [agent] = cutAfter();
   const summary = { name: "summary", kind: "agent", status: "completed", threadId: "summary", endedAt: new Date().toISOString() };
   commands.threads.summary = { threadId: "summary", status: "completed", activeRunId: null, updatedAt: summary.endedAt };
-  cancelled([agent, summary]);
+  cancelled([agent, summary], at, agent.name);
   await setTimeout(20);
   write("personal", "mine");
   await assert.rejects(goOn(), /personal in \S+ is newer/);
-});
-
-test("a cancellation after coder-2/left still protects the draft it recorded", async () => {
-  write("draft", "work");
-  const [agent] = cutAfter();
-  cancelled([{ ...agent, status: "completed" }, { name: "coder-2/idle", kind: "step", status: "completed" },
-    { name: "coder-2/left", kind: "step", status: "completed", result: toText(await tree(worktree).run()) }]);
-  await setTimeout(20);
-  rmSync(join(worktree, "draft"));
-  await assert.rejects(goOn(), /cut short|Put the files/);
 });
 
 test("a rename that a person unstages after the coder is visible under the new name", async () => {

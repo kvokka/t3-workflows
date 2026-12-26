@@ -10,7 +10,7 @@ import { commitOf, optional, STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, afterThis, asLeft, asRecorded, onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterScript, afterThis, asLeft, asRecorded, noted, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -102,8 +102,10 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? afterScript(run, setup, at, begun) : asRecorded(run, setup, at)), starting };
+  const start = yield* (begun ? afterScript(run, setup, at, begun) : asRecorded(run, setup, at));
+  return { start, starting: (log) => Effect.andThen(starting(log), noted(setup, start, name)) };
 });
+const endOf = (run, setup, start, log) => Effect.tap(afterThis(run, setup, start, log), (left) => noted(setup, left));
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
 // loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
@@ -119,7 +121,7 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     const log = join(folder, "ci.log");
     yield* starting(log);
     const run = yield* logged(id, ci, log, setup, start, budgets.ci, prints);
-    const end = yield* afterThis(id, setup, start, log);
+    const end = yield* endOf(id, setup, start, log);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
@@ -149,7 +151,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         const { start, starting } = yield* startOf(id, name, setup, last);
         yield* starting(log);
         const ran = yield* logged(id, one.command, log, setup, start, CHECK_SECONDS, prints);
-        const left = yield* afterThis(id, setup, start, log);
+        const left = yield* endOf(id, setup, start, log);
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));

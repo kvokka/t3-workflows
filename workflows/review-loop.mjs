@@ -20,7 +20,7 @@ import { marker } from "./src/github/gh.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
-import { inherit, Inherited, Kept, keptKey } from "./src/loop/continue.mjs";
+import { inherit, Inherited, Kept, keptKey, recorder } from "./src/loop/continue.mjs";
 import { ciPhase, ciState } from "./src/loop/cycle.mjs";
 import { ending } from "./src/loop/end.mjs";
 import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
@@ -177,8 +177,8 @@ export default workflow(
 
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
-      const setup = placed.value;
-      const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
+      const { project: _, creator: __, at: taken, ...place } = placed.value; // what `keep` stores: a continuation is given the rest anew
+      const setup = { ...placed.value, record: recorder(run.id) };
       at = taken;
       yield* keep("setup");
       const reading = (effect) => whileThere(asRecorded(run.id, setup, taken), effect);
