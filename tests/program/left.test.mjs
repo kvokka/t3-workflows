@@ -1,7 +1,7 @@
 // What the builds of a milestone that did not end leave for the run that goes on: their branches, the stashes of what
 // was uncommitted, and where their loops stood. And a checkout brought back to the program's branch without losing any.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { startedBy } from "../support/records.mjs";
@@ -186,3 +186,31 @@ test("going home refuses a branch it does not know, and shelves an untracked fil
   assert.equal(readFileSync(join(s.path, "ignored"), "utf8"), "local state");
   assert.equal(s.git("status", "--porcelain", "-uall"), "");
 });
+
+// A person put a folder in the place of the file `f`. Git would delete what it ignores there, and it can't restore the rest.
+for (const [what, ignored, own] of [["with a file", false, false], ["that Git ignores", true, false], ["with a repository that Git ignores", true, true]])
+  test(`a checkout goes home only once a folder ${what} in the place of a tracked file has moved away, and nothing in it is lost`, async () => {
+    const s = store();
+    s.branch("epic/11111111", "one");
+    s.git("switch", "-q", "epic/11111111");
+    const [folder, moved] = [join(s.path, "f"), join(s.dir, "moved")];
+    rmSync(folder);
+    mkdirSync(join(folder, "folder"), { recursive: true });
+    s.write("f/folder/local", "personal");
+    if (ignored) s.write(".git/info/exclude", "f/folder/\n");
+    const nested = (at) => own ? git(join(at, "folder"), "log", "--format=%s") : "";
+    if (own) {
+      git(join(folder, "folder"), "init", "-q");
+      git(join(folder, "folder"), "commit", "-q", "--allow-empty", "-m", "docs: mine");
+    }
+    const before = [s.git("status", "--porcelain", "-uall"), nested(folder)];
+    const going = () => home(s.path, program, ["epic/11111111"]).run();
+    await assert.rejects(going(), (cause) => /No stash can keep f in \S+ and bring it back/.test(cause.message) && cause.advice === "Move it away");
+    assert.deepEqual([s.git("status", "--porcelain", "-uall"), nested(folder)], before);
+    assert.equal(readFileSync(join(folder, "folder/local"), "utf8"), "personal");
+    assert.deepEqual([s.git("stash", "list"), s.git("branch", "--show-current")], ["", "epic/11111111"]);
+    renameSync(folder, moved);
+    await going();
+    assert.deepEqual([s.git("branch", "--show-current"), s.file()], [program, "merged"]);
+    assert.deepEqual([readFileSync(join(moved, "folder/local"), "utf8"), nested(moved)], ["personal", before[1]]);
+  });

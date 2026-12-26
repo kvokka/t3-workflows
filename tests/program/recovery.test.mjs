@@ -85,6 +85,23 @@ test("a build cancelled as its loop starts, started again, takes in a new plan o
   assert.equal(git(worktree, "rev-parse", "HEAD"), setup.planning.platform);
 });
 
+test("a build that takes in a new plan leaves a file that Git ignores where the plan has one, and goes on once that has moved", async () => {
+  const { setup, worktree, branch, build } = await interrupted();
+  git(worktree, "commit", "--allow-empty", "-qm", "feat: begun");
+  git(worktree, "switch", "-q", branch);
+  setup.planning.platform = commit(worktree, "notes", "plan");
+  git(worktree, "switch", "-q", "milestone/local-m1");
+  const notes = join(worktree, "notes");
+  writeFileSync(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "notes\n");
+  writeFileSync(notes, "mine");
+  await assert.rejects(build(), (cause) => /The merge of program\/local would write over notes in \S+, which Git ignores/.test(cause.message) && /Move it away/.test(cause.message));
+  assert.equal(readFileSync(notes, "utf8"), "mine");
+  renameSync(notes, `${notes}.mine`);
+  writeFileSync(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "notes.mine\n");
+  await assert.rejects(build(), /cancelled/);
+  assert.deepEqual([readFileSync(notes, "utf8"), readFileSync(`${notes}.mine`, "utf8")], ["plan", "mine"]);
+});
+
 test("a build starts in the program's own worktree alone, and leaves one that somebody put in its place on its branch", async () => {
   const { setup, worktree, branch, build } = await interrupted();
   git(worktree, "switch", "-q", branch);

@@ -1,6 +1,7 @@
 // The program's branches and the worktrees its milestones are built in.
 import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
-import { git, repositoriesIn, tree } from "../git/tree.mjs";
+import { unstashable } from "../git/obstacles.mjs";
+import { git, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
@@ -17,15 +18,15 @@ import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
-// Staging before the stash would replace the original index, including conflict stages. A stash leaves another repository out, or
-// deletes it with all its commits where it took the place of a file.
-export const shelve = (path, { branch, dirty, work }) =>
+// Staging before the stash would replace the original index, including conflict stages.
+export const shelve = (path, { branch, dirty }) =>
   Effect.gen(function* () {
     if (!dirty) return;
-    const [own] = yield* repositoriesIn(path, { work });
-    if (own) return yield* Effect.fail(withAdvice(`${own} in ${path} has uncommitted changes and is a repository of its own, which no stash takes`, "Move it away"));
     if (yield* git(path, "ls-files", "--unmerged"))
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
+    const other = yield* unstashable(path);
+    if (other) return yield* Effect.fail(withAdvice(`No stash can keep ${other} in ${path} and bring it back. ` +
+      "It is a repository of its own, or it took the place of a tracked file or folder", "Move it away"));
     yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to

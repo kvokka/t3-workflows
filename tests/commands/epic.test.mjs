@@ -1,6 +1,6 @@
 // The commands on the issue of an epic or of a review loop: a resume starts a new epic with the work of the ones before.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
@@ -98,6 +98,25 @@ test("a resume of an ended epic starts a new one with the issue, the settings an
   assert.equal(git(api, "status", "--porcelain"), "");
   assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
   assert.deepEqual(went.at(-1), ["close", "part"]);
+});
+
+for (const ignored of [false, true]) test(`a resume of an ended epic waits while a folder ${ignored ? "that Git ignores " : ""}lies in the place of a tracked file, and goes on once that has moved`, async () => {
+  const api = await left();
+  const file = join(api, "kept"), moved = join(home, `moved-${ignored}`);
+  writeFileSync(file, "tracked");
+  git(api, "add", "kept");
+  git(api, "commit", "-q", "--amend", "--no-edit");
+  rmSync(file);
+  mkdirSync(file);
+  writeFileSync(join(file, "local"), "personal");
+  writeFileSync(git(api, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), ignored ? "kept/\n" : "");
+  await assert.rejects(on("/t3 resume"), /No stash can keep kept in \S+epic-e1 and bring it back\..* Move it away, then resume the run/);
+  assert.equal(readFileSync(join(file, "local"), "utf8"), "personal");
+  assert.deepEqual([git(api, "stash", "list"), startedWith()], ["", undefined]);
+  renameSync(file, moved);
+  await on("/t3 resume");
+  assertBegun(startedWith().begun);
+  assert.equal(readFileSync(join(moved, "local"), "utf8"), "personal");
 });
 
 test("the answers of its planning go on to the new epic and stay private", async () => {

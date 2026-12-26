@@ -35,10 +35,10 @@ export const hasBranch = (cwd, branch) =>
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
 const DIGEST = 16;
 const partOf = (one) => ({ staged: !/[.?]/.test(one[DIGEST + 1]), path: one.slice(DIGEST + 4) });
-// A path in the status has a byte in each character (`statusIn`), and so has the place of its file in this module.
-const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
+// A path in the status has a byte in each character (`statusIn`), and so has the place of its file here.
+export const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
 // A file can stand where a folder above the path was.
-const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
+export const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
 const isRepository = async (path, file) => file?.isDirectory() && !!await statsOf(placeOf(path, ".git"));
 const contentOf = async (path) => {
   const file = await statsOf(path);
@@ -63,7 +63,7 @@ const treeOf = async (cwd, status) => {
   return dirty ? { ...state, work: work.sort() } : state;
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
-const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
+export const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
   r.code === 0 ? Effect.succeed(r.stdout) : failed(cwd, `git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
 // For the `check` of a script of the run `id` that had to wait: whether the checkout is still as the run saw it.
@@ -109,12 +109,6 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
     }
   });
   return found === undefined ? null : textOf(found);
-});
-// The uncommitted paths of `state` that are repositories of their own.
-export const repositoriesIn = (cwd, { work = [] }) => tryPromise(async () => {
-  const found = [];
-  for (const { path } of work.map(partOf)) if (await isRepository(placeOf(cwd, path), await statsOf(placeOf(cwd, path)))) found.push(textOf(path));
-  return found;
 });
 // Whether a part of the uncommitted work at `at` is no longer in the later state `found` as it was.
 export const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));

@@ -74,7 +74,7 @@ test("a program without what a run gives it or reads from it is named with its o
     ["flock", "0\\.0\\.7 fails at `flock -n -E 100 --version`: unknown option -n"],
     ["timeout", "0\\.0\\.7 fails at `timeout --verbose --kill-after=1 5 true`: unknown option --verbose"],
     ["tail", "0\\.0\\.7 fails at `tail -c 1 /dev/null`: unknown option -c"],
-    ["git", "0\\.0\\.7 does not know --porcelain, -z of `git worktree`"],
+    ["git", "0\\.0\\.7 does not know --write-tree of `git merge-tree`"],
     ["t3", "0\\.0\\.7 does not know --messages of `t3 thread show`"],
     ["gh", "0\\.0\\.7 does not know blockedBy, subIssues of `gh issue view`"],
   ]) {

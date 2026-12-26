@@ -44,8 +44,8 @@ const missing = (name) => new Error(`${name} is not on the PATH of the T3 server
 // The calls: with `names`, one that prints its usage, which has to list them. The others do what a run does and exit
 // with 0. All work offline, in any folder and without an account.
 const CALLS = {
-  // Git prints the help of a subcommand such as `worktree list` inside a repository only.
-  git: { args: ["worktree", "-h"], names: ["--porcelain", "-z"] },
+  // The youngest of what a run needs of Git. It prints the help of other commands inside a repository only.
+  git: { args: ["merge-tree", "-h"], names: ["--write-tree"] },
   t3: { args: ["thread", "show", "--help"], names: ["--messages", "--json"] },
   tail: { args: ["-c", "1", "/dev/null"] },
   flock: { args: ["-n", "-E", "100", "--version"] },

@@ -56,24 +56,26 @@ A step can run twice when T3 stops between the effect and the record of its resu
    Take a marker, a key, a tag, a file name, or an empty file for a hint alone. Before the write, record a random word in
    the store and put it into what you make. A match proves it. Read a list or a history back to the thing itself. The newest
    page can lack it.
-4. Keep what the step needs to recognize its own effect until the journal has the result. After the end of the effect the
+4. Before a command of Git that writes tracked files into a checkout of others, look at
+   [what it would delete](architecture.md#work-that-git-would-delete).
+5. Keep what the step needs to recognize its own effect until the journal has the result. After the end of the effect the
    step can still run again, and a person can have changed the thing by then. Never undo that change. To change a part of a
    text where people write, use `amend` in `src/github/texts.mjs`. Mark what you put there, so that a later change finds
    it and nothing that a person wrote.
-5. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
-6. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
+6. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
+7. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
    `github-comment.mjs` does that, and `answer` does it for a reply. Use `report` for a reply about something that has taken
    effect. Give it the `request` of the issue if the step acts for a task from there. An answer from an
    earlier step can have aged by days. After a no, end the run, since a paused one keeps what it reserved.
-7. Start a child with `child` or `launch` from `src/runs/runs.mjs`, and a run that goes on after this one with `startNext`.
+8. Start a child with `child` or `launch` from `src/runs/runs.mjs`, and a run that goes on after this one with `startNext`.
    They reserve its key first.
-8. Pass `checkout` to a session that writes in a worktree, with the state it has to find there as `at`. Its result has the
+9. Pass `checkout` to a session that writes in a worktree, with the state it has to find there as `at`. Its result has the
    state it left as `left`. `onBranch` with `creator` refuses another worktree in its place, also after a pause of days. Pass `lender` to a child that gets a worktree of its parent.
-9. After a session or a script, accept the state of the checkout through `leftBy`, `afterScript`, or `setUp`. They find out
+10. After a session or a script, accept the state of the checkout through `leftBy`, `afterScript`, or `setUp`. They find out
    [who changed it](architecture.md#who-changed-a-checkout) after a stop. Pass the state they return to the next script as
    its `check`. A second look would take what came between for the work of the run. Give them the id of the run, since the
    answer of a person counts for that run alone. An advice in an error has to work: try it in the test.
-10. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
+11. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
    made there in another way.
 
 ## Sessions

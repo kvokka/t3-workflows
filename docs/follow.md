@@ -84,6 +84,8 @@ Never cancel a paused run to make it go on. Resume it.
 | `The next session would take what somebody else left there for its own.` | Somebody changed the checkout while the run waited. A session commits what it finds there | Take that work out, such as with `git stash --include-untracked` or on a branch of its own. Restore the branch and the commit from the message, then resume the run |
 | `Move your work away, then run t3 workflow resume <run>` | Somebody changed the checkout beside a script of the run, or before or after its last CI. The error gives the file or the commit | Take the change out as in the row before, then resume the run. The last CI needs a clean checkout, so nobody can leave the change there |
 | `If all of it belongs to the run, first run t3 workflow store set …` | The run stopped right after a session or a script. The checkout changed since, or its times leave a doubt. A script that went down with the machine leaves one too. The error gives the file, the commit, or the number of changes | Take changes of your own out as in the row before. Resume the run after that. If the rest comes from the run, the next error has a command that accepts it. Run it without another change, then resume the run. The command holds for the state that its error describes |
+| `No stash can keep <path> in <checkout> and bring it back.` | A folder or a link took the place of a tracked file or folder, or another repository lies there. Git would delete it or couldn't restore it | Move it out of the checkout, then resume the run. To keep such a folder with the work of the run, stage it with `git add --all <path>`, unless Git ignores a part of it |
+| `The merge of <branch> would write over <path> in <checkout>, which Git ignores` | The new plan of a program has a file where you keep one that Git ignores | Move yours out of the checkout, then resume the run |
 | `Somebody wrote into <address> right before each of 6 edits of the run` | A person or a program edits this issue or pull request again and again. Its present text can lack their last words | Stop what writes there, then resume the run. It takes the last words from the history on GitHub |
 | A review runs for long, and its thread in T3 asks you to approve calls | In the profile of that Claude Code, the hook that permits reading didn't start. The review can't write meanwhile, and it ends after an hour | Read the error of the hook in the thread. Repair the profile, such as its shell or sandbox, cancel the run, and start again |
 | `not passed: CI limit reached`, `review limit reached`, or `no progress` | The loop used up its limit or failed twice in the same way | [Continue the loop](review-loop.md#continue-a-run) |
@@ -180,10 +182,11 @@ The paths in this section start in T3's data directory: the value of `T3CODE_HOM
 | Evidence of QA | `qa/<id>/m<n>-<k>` on GitHub, in the platform repository | None |
 
 When a run takes over an interrupted checkout, uncommitted work goes to a stash named `left on <branch>`. Apply it
-with `git stash apply --index <stash>`.
+with `git stash apply --index <stash>`. Files that Git ignores stay in the checkout.
 
 Leave a checkout alone while its run still works, waits, or pauses. Other runs have to wait for its end too.
-A passed epic with ready pull requests removes the worktrees it created. All other worktrees remain.
+A passed epic with ready pull requests removes the worktrees it created, also with files that Git ignores there. You
+can't restore these. All other worktrees remain.
 
 ### Files
 

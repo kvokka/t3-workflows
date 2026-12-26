@@ -100,7 +100,7 @@ const checkRepeat = (file, args) => {
 };
 // A Git command that reads or changes the registrations of the worktrees goes under their lock (src/git/registry.mjs).
 // Only one that reads them may share it.
-const REGISTRATIONS = /^git (?:worktree(?! -h)|switch|fetch)\b/, READS = /^git (?:worktree list|switch|fetch)\b/;
+const REGISTRATIONS = /^git (?:worktree|switch|fetch)\b/, READS = /^git (?:worktree list|switch|fetch)\b/;
 const checkLock = (file, args) => {
   const words = [file, ...args];
   const at = words.findIndex((word, i) => word === "git" && REGISTRATIONS.test(`git ${words[i + 1]} ${words[i + 2]}`));
@@ -127,7 +127,7 @@ const lookedAt = (file, args) => {
   return args.at(-1) === "--help" ? HELP[file] : undefined;
 };
 // The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
-const TRIED = ["git worktree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true"];
+const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true"];
 const tried = new Map();
 // The product asks Git for the origin of a checkout with nearly each call of GitHub. The answer comes from the settings of
 // the repository and of the person, as the tests write them, so the same settings give it once.

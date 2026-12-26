@@ -32,7 +32,7 @@ Each folder in `src/` has one responsibility. It can import from itself and from
 | Folder | Responsibility |
 | --- | --- |
 | `engine` | Steps with readable results, commands with limits and locks, [what may show of their output](#credentials-of-the-server), a run's files, links, notices, pools, and versions |
-| `git` | Git commands, the state of a checkout, files at a commit, passing copies of one, and the [lock for the worktrees of a repository](#worktrees-of-one-repository) |
+| `git` | Git commands, the state of a checkout, files at a commit, and passing copies of one. Also [what a stash or a merge would delete](#work-that-git-would-delete), and the [lock for the worktrees of a repository](#worktrees-of-one-repository) |
 | `settings` | The settings file, the roles, what each provider instance offers, and the model of each new session |
 | `project` | Input from a project: scripts, budgets, the map of repositories, the goal, and its use of Engineering Principles. Also what the machine gives a run: programs, the profile of each client, the hooks that Codex runs, and the hook for reviews on Codex |
 | `github` | Every `gh` call: issues, comments, markers, the [proof of authorship](#proof-of-authorship), trust, questions, saved inputs, and pull requests |
@@ -246,6 +246,18 @@ directory. A change gets the lock alone, and commands that read share it. All ru
 ### Proof of authorship
 
 Every agent on the machine writes to GitHub with the account of the workflows, and anybody can copy a marker.
+### Work that Git would delete
+
+Git deletes a file it ignores, or a whole folder, without a word where it has to write a tracked file. `git/obstacles.mjs` looks for
+such a place first. The run then pauses, names it, and waits until a person has moved it away.
+
+| Command | What the run refuses |
+| --- | --- |
+| `git stash push` of uncommitted work (`shelve` in `program/places.mjs`) | Whatever Git ignores in the place of a tracked file or folder. Also another repository, and a link in the place of a folder, since a stash doesn't take them. A folder in the place of a file waits too while the index has that file, since Git can't restore it |
+| `git merge` of a new plan into the branch of a milestone (`program/build.mjs`) | Whatever Git ignores where the merge writes. Git keeps to `--no-overwrite-ignore` in a fast-forward alone |
+
+`git switch` and a fast-forward refuse such a place themselves.
+
 `github/proven.mjs` contains the rule for both a run and `check-project`:
 
 | Text | A run wrote it when |
