@@ -163,11 +163,16 @@ def cancelled_program():
 
 
 def unknown_setting():
-    """An unknown key in the settings file ends a run before its first session, and `t3 workflow show` names the key."""
+    """An unknown key in the settings file ends a run before its first session, and `t3 workflow show` names the key.
+
+    The other scenarios play that command for the runs. Here the real one has to say the same."""
     configure('[owner]\nlangauge = "German"\n')
     rid = launch("review-loop", "unknown", project=str(shop), task="List orders")
     checkpoint(rid, "stopped")
-    assert "unknown key owner.langauge" in run("t3", "workflow", "show", rid)
+    real, played = (json.loads(run(t3, "workflow", "show", rid, "--json")) for t3 in ("server", "t3"))
+    assert "unknown key owner.langauge" in json.dumps(real), real
+    assert played["run"] == {key: real["run"][key] for key in played["run"]}, (played["run"], real["run"])
+    assert played["steps"] == [{key: step[key] for key in played["steps"][0]} for step in real["steps"]], (played["steps"], real["steps"])
     assert not sessions()
 
 

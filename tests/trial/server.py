@@ -73,6 +73,7 @@ def isolate():
     bin_dir.mkdir()
     for name in ["node", "jq", "t3", "age"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
+    (bin_dir / "python3").symlink_to(sys.executable)
     for tool in (source / "tests/trial/bin").iterdir():
         shutil.copy(tool, bin_dir)
     os.environ.update(
