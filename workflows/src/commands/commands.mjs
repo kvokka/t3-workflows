@@ -82,12 +82,14 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-// `mark`: the marker a run made the issue under, if one did. `own`: those of the comments that a run wrote.
+// `mark`: the marker a run made the issue under, if one did. `own`: those of the comments that a run wrote, in the order they
+// were sent. The newest start is the last one there, wherever GitHub shows it.
 const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function* () {
   const made = madeFor(mark);
   const starts = new Set(), commands = new Map();
   const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
   let found = made;
+  let newest = -1;
   let late = false;
   for (const c of comments.nodes) {
     if (stop && c.id === stop.node) {
@@ -97,7 +99,8 @@ const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function*
     }
     if (stop && !late && c.id && !c.lastEditedAt && trusted(c.author?.login))
       commands.set(`github/${c.id}`, commandOf(c.body).command);
-    if (!own.includes(c)) continue;
+    const place = own.indexOf(c);
+    if (place < 0) continue;
     const start = startOf(c.body);
     if (!start || (made && (made.workflow !== start.workflow || made.id !== start.id))) continue;
     const id = start.started ?? start.id;
@@ -115,6 +118,8 @@ const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function*
         continue;
       }
     }
+    if (place < newest) continue;
+    newest = place;
     found = { ...start, part: !!made?.part };
   }
   return { found, boundary };

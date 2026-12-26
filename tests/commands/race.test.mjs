@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
 import { versions } from "../../workflows/src/engine/versions.mjs";
 import { settingsPath } from "../../workflows/src/settings/file.mjs";
-import { unedited, writtenOn } from "../support/github.mjs";
+import { numbered, unedited, writtenOn } from "../support/github.mjs";
 import { startedBy, vouch, vouchIssue } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
@@ -22,6 +22,7 @@ const slot = `github-starts/${encodeURIComponent(url)}`;
 const latest = `github-commands/${encodeURIComponent(url)}`;
 let body, issue, runs, starts, fail, owner;
 const places = {}; // the issue each comment was written on
+const addresses = new Map(); // of the replies, by their text
 const replies = [], cancelled = [], wakes = [], shows = [];
 commands.on = (file, args) => {
   if (["gh", "git", "tail", "flock", "timeout"].includes(file)) return;
@@ -45,11 +46,13 @@ commands.gh = (args) => {
   if (line.includes("addReaction")) return { data: { r0: { subject: { id: "N" + id, body }, reaction: { content: "EYES" } } } };
   if (line.includes("trusted-users.toml")) return { data: { repository: { object: { text: 'github = ["owner"]', isTruncated: false } } } };
   if (line.includes("node(id:")) return { data: { node: writtenOn(places[id], id, body) } };
-  if (args[1] === "graphql") return fail === "read" && line.includes("comments(first:") ? refused("offline") : { data: { resource: issue } };
+  if (args[1] === "graphql") return fail === "read" && line.includes("comments(first:") ? refused("offline")
+    : { data: { resource: { ...issue, comments: { ...issue.comments, nodes: numbered(issue.url, issue.comments.nodes.map((c) => ({ ...c, ...(addresses.has(c.body) && { url: addresses.get(c.body) }) }))) } } } };
   assert.equal(args[1], "comment");
   if (fail === "reply") return refused("reply lost");
   replies.push(args.at(-1));
-  return url;
+  addresses.set(args.at(-1), `${url}#issuecomment-${1000 + replies.length}`);
+  return addresses.get(args.at(-1));
 };
 Object.assign(T3, {
   webhook: () => ({}), subject: () => Effect.void,

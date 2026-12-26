@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { edit, HISTORY, textsOf } from "../support/github.mjs";
+import { edit, HISTORY, numbered, textsOf } from "../support/github.mjs";
 import { vouch, vouchIssue } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
@@ -99,7 +99,7 @@ const gitHub = (branch, origins) => {
     if (line.includes("setIssueStatus")) hub.statuses++;
     return { data: { resource: {
       id: "issue", repository: { planningStatuses: { nodes: [{ name: "In review", id: "review" }] } },
-      subIssues: { nodes: [] }, comments: { nodes: hub.comments, pageInfo: { hasNextPage: false } },
+      subIssues: { nodes: [] }, comments: { nodes: numbered(issue, hub.comments), pageInfo: { hasNextPage: false } },
     } } };
   };
   commands.gh = (args, { cwd }) => {

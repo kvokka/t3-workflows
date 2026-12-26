@@ -187,6 +187,60 @@ test("a comment counts by its own address or by what the run was about to send, 
     }
 });
 
+test("a copy of a comment whose reply got lost chooses no target, whoever looked first and whatever became of the original", async () => {
+  const say = (id) => comment("run", cwd, url, marker("epic", id, "started", id), "Started").run();
+  const changes = {
+    edited: (hub) => hub.rewriteComment(hub.written[0], "Mine"),
+    deleted: (hub) => hub.issues.get(url).comments.shift(),
+  };
+  for (const identity of [null, "/keys/ours"])
+    for (const [change, act] of Object.entries(changes))
+      for (const looks of ["the next run", "a command", "a retry", "a session"]) {
+        const which = `${identity} ${change} ${looks}`;
+        records.clear();
+        keepSettings("run", identity);
+        const hub = shop();
+        const found = async () => (await readAsked(cwd, url, trusted, undefined, identity).run()).found?.id;
+        hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : go();
+        await assert.rejects(say("abc"), /reply lost/);
+        hub.on = null;
+        if (looks === "a command") assert.equal(await found(), "abc");
+        if (looks === "a retry") assert.equal(await say("abc"), hub.written[0].url);
+        if (looks === "a session") await unread(cwd, url, "run").run();
+        assert.equal(await say("def"), hub.written[1].url);
+        hub.comment(url, hub.written[0].body, { forged: true });
+        act(hub);
+        assert.equal(await found(), "def", which);
+        // The run says it again where it knows that its own is gone. That is no newer start.
+        const again = await say("abc");
+        assert.equal(again, hub.written[3].url, which);
+        assert.equal(await say("abc"), again);
+        assert.equal(await found(), "def", which);
+      }
+});
+
+test("a start that GitHub shows late, or that a run says again, is no newer than the one a run made in the meantime", async () => {
+  const hub = shop();
+  const say = (id) => comment("run", cwd, url, marker("epic", id, "started", id), "Started").run();
+  const found = async () => (await readAsked(cwd, url, trusted).run()).found?.id;
+  hub.comment(url, "A question", said);
+  let late;
+  hub.on = (args, go) => args[1] === "comment" ? (late = args.at(-1), refused("offline")) : go();
+  await assert.rejects(say("abc"), /offline/);
+  hub.on = null;
+  // The newest comment that the first run saw is gone before the next one looks.
+  hub.issues.get(url).comments.shift();
+  await say("def");
+  hub.comment(url, late, { forged: true });
+  for (let look = 0; look < 2; look++) assert.equal(await found(), "def");
+  assert.equal(await say("abc"), hub.written[2].url);
+  hub.rewriteComment(hub.written[2], "Mine");
+  assert.equal(await say("abc"), hub.written[3].url);
+  assert.equal(await found(), "def");
+  await say("abc2");
+  assert.equal(await found(), "abc2");
+});
+
 test("a T3 that lost its store knows a record by the key that signed it, on its own issue and with its own text", async () => {
   const hub = shop();
   const report = marker("program", "abc", "m1", "report");
@@ -204,8 +258,12 @@ test("a T3 that lost its store knows a record by the key that signed it, on its 
   forged(hub.issues.get(other).comments[0].body);
   loseRecords();
   const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
-  assert.equal(await read("/keys/ours"), `# ${url}\n\nBuilt the export.\n`);
   for (const identity of [undefined, "/keys/theirs-too"]) assert.equal(await read(identity), `# ${url}\n`);
+  // From the first look with the key on, this T3 knows the comment itself, so a signed copy takes its place no more.
+  for (const identity of ["/keys/ours", undefined]) assert.equal(await read(identity), `# ${url}\n\nBuilt the export.\n`);
+  forged(body);
+  hub.issues.get(url).comments.shift();
+  assert.equal(await read("/keys/ours"), `# ${url}\n`);
 });
 
 test("each run signs with the key of its own settings, whatever another run on the issue has, also on a new sub-issue and after a restart", async () => {
@@ -227,8 +285,8 @@ test("each run signs with the key of its own settings, whatever another run on t
   await say("program", marks[2], "Cancelled.");
   loseRecords();
   const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
-  assert.equal(await read("/keys/ours"), `# ${url}\n\nBuilt the export.\n\nNext comes the import.\n\nCancelled.\n`);
   assert.equal(await read(null), `# ${url}\n`);
+  assert.equal(await read("/keys/ours"), `# ${url}\n\nBuilt the export.\n\nNext comes the import.\n\nCancelled.\n`);
   assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, part);
   assert.equal(await madeAs(part, hub.issues.get(part), "/keys/ours").run(), task);
   for (const identity of [null, "/keys/theirs"]) assert.equal(await madeAs(part, hub.issues.get(part), identity).run(), "");

@@ -5,8 +5,8 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, othersBefore, pendingIssue,
-  proofLine, provenAmong, RECORDS, recordsKey, signatureOf,
+  accountWith, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, inOrder, issueClaim, issuesMade, markOf, newestIn, othersBefore,
+  pendingIssue, proofLine, RECORDS, recordsKey, signatureOf, writtenAmong,
 } from "./proven.mjs";
 
 const S = Schema;
@@ -18,21 +18,25 @@ const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOr
 const note = (issue, change) => entry(issue).update((held) => change(Option.getOrNull(held) ?? {}));
 
 // `text` as the run `run` sends it to GitHub for a comment on `issue`, signed with the key of its own settings. The store has it
-// first, with `by` and `after` as in `provenAmong`, so that a comment whose reply is lost is known as well. A request that
+// first, with `by` and `after` as in proven.mjs, so that a comment whose reply is lost is known as well. A request that
 // got no answer can still arrive, so its entry stays.
 export const vouchedFor = (run, issue, text, { by, after }) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
   const body = identity ? `${proofLine(yield* tryPromise(() => sign(identity, commentClaim(issue, text))))}\n${text}` : text;
   const digest = digestOf(body.trimEnd());
+  // Somebody can have deleted the newest comment since another run looked.
   yield* note(issue, ({ said = [], ...held }) => ({ ...held, said: said.some((one) => one.digest === digest && !one.url && one.by === by) ? said
-    : [...said, { digest, after, ...(by && { by }) }] }));
+    : [...said, { digest, after: Math.max(after, newestIn(said), ...said.map((one) => one.after ?? 0)), ...(by && { by }) }] }));
   return body;
 });
-// GitHub has given the comment with that text the address `url`.
-export const noteSaid = (issue, body, url) => {
-  const digest = digestOf(body.trimEnd());
-  return note(issue, ({ said = [], ...held }) => ({ ...held, said: [...said.filter((one) => one.digest !== digest || (one.url && one.url !== url)), { digest, url }] }));
-};
+// GitHub has given the comment with the text of that digest the address `url`. Its place in the order stays (`inOrder`).
+const noteAddress = (issue, digest, url) => note(issue, ({ said = [], ...held }) => {
+  const known = said.filter((one) => one.digest === digest && (!one.url || one.url === url));
+  const after = Math.min(...known.map((one) => one.after ?? Infinity));
+  const now = { digest, url, ...(after < Infinity && { after }) };
+  return { ...held, said: known.length ? said.flatMap((one) => one === known[0] ? now : known.includes(one) ? [] : one) : [...said, now] };
+});
+export const noteSaid = (issue, body, url) => noteAddress(issue, digestOf(body.trimEnd()), url);
 // The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One
 // that is under way keeps its word and its place. `after`: the number of the newest issue there. `words`: the digest of the
 // title and the text of the request.
@@ -60,11 +64,17 @@ export const madeUnder = (target, mark) => Effect.map(T3.store.entries(RECORDS, 
   issuesMade(all.map(({ key, value }) => [key, value]), target, mark));
 
 // The rule with what this T3 knows. `identity`: the key to check signatures with, null for none.
-const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(issue), (held) =>
-  tryPromise(() => rule(issue, given, held, identity && verifier(identity))));
-export const proven = known(provenAmong);
-export const accountIn = known(accountOf);
-export const madeAs = known(markOf);
+const known = (rule, held, issue, given, identity) => tryPromise(() => rule(issue, given, held, identity && verifier(identity)));
+export const madeAs = (issue, ...given) => Effect.flatMap(writtenOn(issue), (held) => known(markOf, held, issue, ...given));
+// The comments among `comments` on `issue` that a run wrote (`inOrder`). Somebody can edit or delete one at any time, and a
+// copy may be there by then. So the store keeps the address of each from the first look that finds it, whoever looks.
+export const proven = (issue, comments, identity) => Effect.gen(function* () {
+  const held = yield* writtenOn(issue);
+  const written = yield* known(writtenAmong, held, issue, comments, identity);
+  for (const [digest, { url }] of written) if (!held.said?.some((one) => one.digest === digest && one.url === url)) yield* noteAddress(issue, digest, url);
+  return inOrder(written, held);
+});
+export const accountIn = (issue, comments, identity) => Effect.map(proven(issue, comments, identity), (own) => accountWith(own, comments));
 // The issue among `issues` that a run is known to have made under `mark`, undefined without one.
 export const madeAmong = (issues, mark, identity) => Effect.gen(function* () {
   for (const issue of claiming(issues, mark)) if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;

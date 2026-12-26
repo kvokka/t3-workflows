@@ -14,6 +14,10 @@ export const unedited = { author: { login: "owner" }, editor: null, lastEditedAt
 export const writtenOn = (issue, id, body) => ({ id: `N${id}`, databaseId: Number(id), url: `${issue}#issuecomment-${id}`, body, author: { login: "owner" },
   issue: { url: issue }, pullRequest: null, createdAt: "2025-01-01T01:00:00Z", lastEditedAt: null, userContentEdits: { totalCount: 0 } });
 
+// The comments that a scenario seeds by hand on `issue`, each with what GitHub shows beside its text: an address, and no more of
+// its history than the seed says.
+export const numbered = (issue, comments) => comments.map((c, i) => ({ url: `${issue}#issuecomment-${i + 1}`, created: { nodes: [] }, ...c }));
+
 const person = (login) => login && { login, id: `U_${login}` };
 // An edit of an issue or a pull request, which GitHub keeps where it changes something: every text and every title.
 export const edit = (place, login, { title = place.title, body = place.body }, lastEditedAt = "2025-01-01T00:00:09Z") => {
@@ -26,7 +30,8 @@ const PAGE = 100; // the most that GitHub gives of a list at once
 const history = ({ author, lastEditedAt, edits = [], texts = [], created = null, cut = false }) => {
   const later = texts.length ? texts : (edits.length ? edits : lastEditedAt ? [author?.login] : []).map((login) => ({ editor: person(login) }));
   const nodes = later.length ? [...later.toReversed(), { editor: person(author?.login) ?? null, diff: created || null, deletedAt: created === null ? lastEditedAt : null }] : [];
-  return { author, lastEditedAt, editor: later.at(-1)?.editor ?? null, includesCreatedEdit: nodes.length > 0 && !cut,
+  // `created`: a query names the last entry of the history so (`FIRST` in src/github/proven.mjs).
+  return { author, lastEditedAt, editor: later.at(-1)?.editor ?? null, includesCreatedEdit: nodes.length > 0 && !cut, created: { nodes: nodes.slice(-1) },
     userContentEdits: { totalCount: nodes.length, nodes: nodes.slice(0, cut ? 1 : PAGE), pageInfo: { hasNextPage: cut || nodes.length > PAGE } } };
 };
 // Every rename. The total also counts what a query leaves out.
@@ -87,7 +92,7 @@ export const fakeGitHub = (url) => {
   hub.comment = (address, body, { forged, ...fields } = {}) => {
     const id = String(hub.written.length + 1);
     const comment = { id, url: `${address}#issuecomment-${id}`, body, createdAt: "2025-01-01T00:00:00Z", viewerDidAuthor: true, lastEditedAt: null,
-      edits: [], reactionGroups: [], ...fields, author: by(fields, hub.login) };
+      edits: [], texts: [], created: fields.lastEditedAt ? null : body, reactionGroups: [], ...fields, author: by(fields, hub.login) };
     if (comment.viewerDidAuthor && !comment.lastEditedAt && !forged) vouch(address, body, comment.url);
     at(address).comments.push(comment);
     at(address).events?.push({ __typename: "IssueComment", url: comment.url });
@@ -99,6 +104,7 @@ export const fakeGitHub = (url) => {
     for (const text of [...hub.issues.values()].flatMap((issue) => [issue, ...issue.comments])) text.viewerDidAuthor = text.author?.login === login;
   };
   hub.rewrite = (address, body, title) => edit(hub.pulls.find((p) => p.url === address) ?? at(address), "owner", { title, body }, "2025-01-01T00:00:05Z");
+  hub.rewriteComment = (comment, body) => edit(comment, "owner", { body }, "2025-01-01T00:00:05Z");
   hub.remove = (address) => {
     gone = Math.max(gone, numberOf(address));
     hub.issues.delete(address);
@@ -114,9 +120,10 @@ export const fakeGitHub = (url) => {
   let caller = hub.login;
   const mine = ({ author, viewerDidAuthor }) => caller === hub.login ? viewerDidAuthor : author?.login === caller;
   const plain = ({ id, url, title, body, lastEditedAt, state, stateReason, ...own }) => ({ id, url, title, body, viewerDidAuthor: mine(own), lastEditedAt, state, stateReason });
-  const shown = ({ edits: _, cut: __, ...comment }) => ({ ...comment, viewerDidAuthor: mine(comment) });
-  const commentsFrom = ({ comments }, from, show = shown) =>
-    ({ nodes: comments.slice(from, from + PAGE).map(show), pageInfo: { hasNextPage: comments.length > from + PAGE, endCursor: String(from + PAGE) } });
+  const shown = ({ edits, cut, texts, created, ...comment }) =>
+    ({ ...comment, ...history({ ...comment, edits, cut, texts, created }), viewerDidAuthor: mine(comment) });
+  const commentsFrom = ({ comments }, from) =>
+    ({ nodes: comments.slice(from, from + PAGE).map(shown), pageInfo: { hasNextPage: comments.length > from + PAGE, endCursor: String(from + PAGE) } });
   const part = (issue) => ({ ...plain(issue), subIssues: { nodes: parts(issue.url).map(plain) },
     comments: commentsFrom(issue, 0) });
   const above = ({ parent }) => parent && { url: parent, parent: above(at(parent)) };
@@ -125,7 +132,7 @@ export const fakeGitHub = (url) => {
     timelineItems: renamed(issue),
     issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
     repository: { planningStatuses: { nodes: hub.statuses } },
-    comments: commentsFrom(issue, from, (c) => ({ ...shown(c), ...history(c) })), subIssues: { nodes: parts(issue.url).map(part) },
+    comments: commentsFrom(issue, from), subIssues: { nodes: parts(issue.url).map(part) },
   });
   const target = () => ({ id: url, url, defaultBranchRef: { name: "main" } });
   const pull = (address) => hub.pulls.find((p) => p.url === address) ?? assert.fail(`no pull request ${address}`);
@@ -181,9 +188,8 @@ export const fakeGitHub = (url) => {
     if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
     if (removed.has(variable(args, "url"))) return { data: { resource: null } };
     const issue = whole(at(variable(args, "url")), Number(variable(args, "cursor")) || 0);
-    if (query.includes("userContentEdits(last: 1)")) issue.userContentEdits.nodes = issue.userContentEdits.nodes.slice(-1);
     // GitHub gives the fields that a query names and no others.
-    const named = new Set(query.replaceAll(/\$\w+|\w+:/g, "").match(/\w+/g));
+    const named = new Set(query.replaceAll(/\$\w+|\b(?!created:)\w+:/g, "").match(/\w+/g));
     return { data: { ...(named.has("viewer") && { viewer: person(caller) }), resource: Object.fromEntries(Object.entries(issue).filter(([field]) => named.has(field))) } };
   };
   // The list of issues, the newest first and at most 100 to a page.

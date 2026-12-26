@@ -244,7 +244,8 @@ test("the look and the run count the same records, whatever else the account wro
   hub.issues.get(issue).comments.unshift(hub.issues.get(issue).comments.splice(2, 1)[0]);
   const both = async (identity) => {
     const before = refs();
-    const [looked, ran] = await Promise.allSettled([look({ issue, identity }), resume(undefined, { identity })]);
+    const [looked] = await Promise.allSettled([look({ issue, identity })]);
+    const [ran] = await Promise.allSettled([resume(undefined, { identity })]);
     assert.deepEqual(refs(), before);
     assert.equal(looked.reason?.message, ran.reason?.message);
     if (looked.status === "fulfilled") assert.deepEqual(looked.value.heads, ran.value.heads);
@@ -252,9 +253,9 @@ test("the look and the run count the same records, whatever else the account wro
   };
   for (const identity of [KEY, null]) assert.deepEqual((await both(identity)).value.heads, started);
   loseRecords();
+  for (const identity of [null, "/keys/theirs-too"]) assert.match((await both(identity)).reason.message, /This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
   const known = (await both(KEY)).value;
   assert.deepEqual([known.heads.platform, Object.keys(known.records)], [started.platform, ["platform"]]);
-  for (const identity of [null, "/keys/theirs-too"]) assert.match((await both(identity)).reason.message, /This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
 });
 
 test("the look and the run count the records that a run wrote with an earlier account of the server", async (t) => {

@@ -151,7 +151,7 @@ test("a replacement that was refused before it saved its input never inherits pe
   const told = await start();
   assert.match(told[0], /program a1b2c3d4 started cc/);
   assert.match(told[1], /program a1b2c3d4 refused cc/);
-  nodes.push(...told.map((body) => ({ ...made(body), url: URL })));
+  nodes.push(...told.map((body) => made(body)));
   assert.deepEqual(await start(), []); // a replay says nothing twice
   stage.runs = [];
   await refused("/t3 resume", /no settings/);

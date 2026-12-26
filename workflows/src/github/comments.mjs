@@ -9,12 +9,12 @@ import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
 
-// The comments on `issue` that a run wrote, oldest first. `identity`: the key of the settings, null for none.
+// The comments on `issue` that a run wrote, in the order they were sent. `identity`: the key of the settings, null for none.
 const own = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => proven(issue, r.comments.nodes, identity));
 // `known`: the first page of the comments, where the caller has it already.
 export const ownComments = (cwd, issue, identity, known) => Effect.map(
   known && !known.pageInfo.hasNextPage ? proven(issue, known.nodes, identity) : own(cwd, issue, identity), (comments) => comments.map((c) => c.body));
-// Those, and what else the workflows' account says on `issue` (`accountOf` in proven.mjs).
+// Those, and what else the workflows' account says on `issue` (`accountWith` in proven.mjs).
 export const accountComments = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => accountIn(issue, r.comments.nodes, identity));
 // What the workflows wrote on `issues`, as a file for a session of the run `runId`. The session gets this file because
 // it must not read the issues: anyone can write there.
@@ -155,8 +155,6 @@ export const markRead = (cwd, batch) =>
 const saidOn = (run, at, issue, mark) => Effect.gen(function* () {
   const { comments: { nodes }, account } = yield* issueComments(at, issue, OWN);
   const said = (yield* proven(issue, nodes, yield* identityOf(run))).find((c) => markerLine(c.body) === mark);
-  // One whose reply got lost has its address from here on, or a copy could take its place later.
-  if (said) yield* noteSaid(issue, said.body, said.url);
   return { url: said?.url, by: account, after: newestIn(nodes) };
 });
 export const commented = (...args) => Effect.map(saidOn(...args), ({ url }) => url);

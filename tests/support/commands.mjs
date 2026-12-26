@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { unedited, writtenOn } from "./github.mjs";
+import { numbered, unedited, writtenOn } from "./github.mjs";
 import { keepSettings, signedBody, signedIssue, startedBy, vouch, vouchIssue } from "./records.mjs";
 import { GATE, mapOf, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, refused as failed } from "./runtime.mjs";
@@ -17,6 +17,8 @@ export const cleanup = new Map();
 // The comment of the command as GitHub has it from now on.
 export const edit = (fields) => Object.assign(said, fields);
 export const replies = () => stage.calls.filter(([what]) => what === "reply").map(([, body]) => body);
+// The address of the reply `i`, behind all comments that the scene has.
+const addressOf = (i) => `${URL}#issuecomment-${(stage.issue?.comments.nodes.length ?? 0) + i + 1}`;
 export const did = () => stage.calls.map(([what]) => what);
 export const startedWith = () => stage.calls.find(([what]) => what === "start")?.[2];
 let said, editing;
@@ -38,7 +40,7 @@ commands.on = (file, args) => {
 };
 commands.gh = (args) => {
   const line = args.join(" ");
-  if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), "https://reply";
+  if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), addressOf(replies().length - 1);
   if (line.includes("subIssues(first:")) return { data: { resource: { subIssues: { nodes: [part] } } } };
   if (line.startsWith("issue close")) return stage.calls.push(["close", args[2]]), "";
   if (line.startsWith("api repos/")) return said.deleted ? failed("gh: Not Found (HTTP 404)") : { id: said.databaseId, node_id: said.id };
@@ -52,7 +54,7 @@ commands.gh = (args) => {
     return { data: { r0: { subject: { id: said.id, body: said.body }, reaction: { content: "EYES" } } } };
   }
   if (line.includes("REOPENED_EVENT")) return { data: { resource: { state: part.state, timelineItems: { filteredCount: 0 } } } };
-  if (line.startsWith("api graphql")) return { data: { resource: { ...stage.issue, url: URL } } };
+  if (line.startsWith("api graphql")) return { data: { resource: { ...stage.issue, url: URL, ...(stage.issue && { comments: { ...stage.issue.comments, nodes: numbered(URL, stage.issue.comments.nodes) } }) } } };
   return failed(`unexpected: gh ${line}`);
 };
 const later = (body) => Effect.sync(body);

@@ -215,7 +215,13 @@ An issue can have the marker and none of these proofs, as a copy or after the lo
 have deleted the first text from the history, or an earlier issue. `pendingIssue` then
 refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
 
-A copy takes the place of no comment that somebody edited or deleted.
+The store keeps the address of a comment from the first look that finds it. A command or another run can look first. From then
+on, a copy takes the place of no comment that somebody edited or deleted. Before that look, GitHub still shows the first text
+of an edited comment. It doesn't show where an account deleted its own comment, and a copy can then stand for the original.
+
+Such a copy has the same words and an old place. `inOrder` sorts the comments of runs by the time at which a run sent each of them
+first. For this purpose, the store also has the newest comment from before each request. The rule covers a request that GitHub
+carries out late and a comment that a run says again. In each case, a command finds the newest start.
 
 A person can sign `gh` in with another account at any moment. For this reason, `signedIn` in `github/gh.mjs` takes the token
 once for a look and the write that follows from it. The store then has the account that wrote.
@@ -319,7 +325,7 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | Each comment a run wrote on the issue: the digest with the address, or with the account and the newest comment before it as long as GitHub hasn't answered. Also the marker of an issue that a run made | Stays |
+| `records/<issue>` | `github` | Each comment a run wrote on the issue, in the order of the first requests: the digest with the address, or with the account until a look has found it. Also the number of the newest comment from before it. A comment that the key alone proved gets its address here as well. The marker of an issue that a run made also stands here | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
 | `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each with its account, and the number of texts before it | Until the text has what the run needs |
