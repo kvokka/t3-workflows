@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { CRASH, sandbox } from "../support/repos.mjs";
-import { commands, git, records } from "../support/runtime.mjs";
+import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
@@ -34,7 +34,7 @@ const cancelled = (steps, kept = at) => {
     steps: [{ name: "keep-coder-1", kind: "step", status: "completed" }, ...steps, { name: "onEnd", kind: "step", status: "failed", attempts: 4 }] };
   records.set("cancellation/cut", "draining");
 };
-const goOn = async () => (await placeOf({ project: worktree, parent: { branch: "main", epic: {} } }, await inherit("cut").run(), `next-${++tries}`).run().finally(() => {
+const goOn = async () => (await placeOf({ project: worktree, parent: { branch: "main", epic: {} } }, await inherit("cut", true).run(), `next-${++tries}`).run().finally(() => {
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
 })).at;
 const accept = (said) => records.set(/first run t3 workflow store set '(accepted\/after-cut\/\w+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
@@ -69,7 +69,7 @@ test("what a cancelled script left goes on with the next loop, and what a person
   }
   // The shells went down with the script.
   rmSync(step.logs, { recursive: true });
-  await ciOf(1, { ...step, ci: `printf generated > fixture; ${CRASH}` }).run();
+  await assert.rejects(ciOf(1, { ...step, ci: `printf generated > fixture; ${CRASH}` }).run(), /was cut short/);
   cancelled([{ ...script, name: "ci-1" }]);
   accept(await goOn().then(assert.fail, ({ message }) => {
     assert.match(message, /^The run cut was cut short, and nobody can tell its work in \S+ from that of somebody else\./);
@@ -101,6 +101,17 @@ test("the commit and the files of a cancelled coder go on with the next loop, al
     assert.notEqual((await goOn()).head, left.head);
     rmSync(join(worktree, "open"));
   }
+});
+
+test("a loop goes on also once somebody deleted the thread of a coder that the run had seen stop, and alone it asks for no thread", async () => {
+  git(worktree, "commit", "--allow-empty", "-qm", "feat: work");
+  commands.threads.writer = () => refused("no such thread");
+  const coder = { name: "coder-1", kind: "agent", status: "completed", threadId: "writer", endedAt: new Date().toISOString() };
+  cancelled([coder, { ...script, name: "coder-1/idle", status: "completed" }]);
+  assert.equal((await goOn()).head, git(worktree, "rev-parse", "HEAD"));
+  assert.equal((await inherit("cut").run()).cut, undefined);
+  cancelled([coder]);
+  await assert.rejects(goOn(), /Agent stop unconfirmed/);
 });
 
 test("a thread that is still at work after the loop was cancelled keeps the next one from the worktree", async () => {

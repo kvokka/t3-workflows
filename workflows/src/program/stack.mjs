@@ -9,11 +9,11 @@ import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
-import { stillAt, withSnapshot } from "../git/tree.mjs";
+import { withSnapshot } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { PLATFORM, repoVariable } from "../project/platform.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
 import { Ran } from "./keys.mjs";
 
@@ -67,9 +67,7 @@ const ran = (stand, name, command, prints, trees) =>
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
       env: stand.env, lock: stand.lock,
-      check: trees && (async () => {
-        for (const [repo, tree] of Object.entries(trees)) await stillAt(stand.env[repoVariable(repo)], tree)();
-      }),
+      check: trees && (async () => { for (const { place, tree } of trees) await stillHere(place, tree)(); }),
       secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
@@ -90,7 +88,7 @@ export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, v
 // The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
 // that writes the end-to-end tests may write the script that runs them. `trees`: as `ran` takes them.
 export const scriptOn = (stand, name, args = [], prints, output = name, trees) =>
-  Effect.flatMap(scriptsOf(stand.cwd), (scripts) => {
+  Effect.flatMap(Effect.mapError(scriptsOf(stand.cwd), (cause) => Object.assign(cause, { unstarted: true })), (scripts) => {
     const command = scripts.find((s) => s.name === name)?.command;
     return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, trees) : Effect.succeed(null);
   });
@@ -129,18 +127,18 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
     return result;
   }));
 
-// A stand uses the worktrees, so they must still hold the commits its build returned. Gives each repository as it stands.
+// A stand uses the worktrees, so they must still hold the commits its build returned. Gives each repository with its
+// worktree and its `tree`.
 export const standTrees = (places, stored, creator, base) =>
   Effect.gen(function* () {
-    const at = {};
+    const trees = [];
     for (const { repo, path, head } of stored.repos) {
-      at[repo] = yield* onBranch({
-        project: path, worktree: places[repo], branch: stored.branch, clean: true, base, creator,
-      }, base ? undefined : head);
+      const place = { worktree: places[repo], creator };
+      trees.push({ repo, place, tree: yield* onBranch({ ...place, project: path, branch: stored.branch, clean: true, base }, base ? undefined : head) });
     }
-    return at;
+    return trees;
   });
-const headsOf = (trees) => Object.fromEntries(Object.entries(trees).map(([repo, { head }]) => [repo, head]));
+const headsOf = (trees) => Object.fromEntries(trees.map(({ repo, tree }) => [repo, tree.head]));
 export const standHeads = (...args) => Effect.map(standTrees(...args), headsOf);
 
 // A prerequisite outside the repositories. A timeout gives no such diagnosis.
@@ -154,7 +152,7 @@ export const prepareStand = (c, stored, tag, order = true) =>
   Effect.gen(function* () {
     const verify = standTrees(c.setup.places, stored, c.branch);
     const stack = yield* step(`stack-${tag}`, { returns: S.NullOr(Stack), retry: READ_RETRY },
-      Effect.flatMap(verify, (trees) => standOfBuild(c, stored.branch, tag, trees[PLATFORM].head)));
+      Effect.flatMap(verify, (trees) => standOfBuild(c, stored.branch, tag, headsOf(trees)[PLATFORM])));
     if (!stack) return { stand: null };
     const { build: command, ...stand } = stack;
     if (!order || !command) return { stand };

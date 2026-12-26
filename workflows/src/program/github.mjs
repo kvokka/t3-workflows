@@ -73,6 +73,7 @@ export const reporting = (c) => {
                 pullRequest(path, branch, head, {
                   title: named,
                   draft: !goal,
+                  ...(closes && { closing: issue }),
                   body: (repo) => {
                     const mine = done.filter((u) => u.startsWith(`${repo}/issues/`));
                     return `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +

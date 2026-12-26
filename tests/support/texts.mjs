@@ -59,8 +59,8 @@ export const atEdit = (hub, act, lost) => {
 export const closed = `Closes ${url}.`, held = `Part of ${url}.<!-- closes -->`;
 export const finished = async () => {
   const { hub, made } = started("pull");
-  const again = () => pullRequest(cwd, "epic/abc", made().headRefOid, { title: "Work", body: () => `Build it\n\nCloses ${url}.` }).run();
-  await pullRequest(cwd, "epic/abc", null, { title: "Work", body: () => `Build it\n\nCloses ${url}.` }).run();
+  const again = () => pullRequest(cwd, "epic/abc", made().headRefOid, { title: "Work", body: () => `Build it\n\nCloses ${url}.`, closing: url }).run();
+  await pullRequest(cwd, "epic/abc", null, { title: "Work", body: () => `Build it\n\nCloses ${url}.`, closing: url }).run();
   const pulls = [{ path: cwd, head: made().headRefOid = "abc", url: made().url }];
   await setPulls("run", "epic/abc", pulls).run();
   return { hub, made, again, back: () => setPulls("run", "epic/abc", pulls, url).run() };

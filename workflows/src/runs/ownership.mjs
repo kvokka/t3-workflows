@@ -5,9 +5,9 @@ import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
-import { commonDir, isAncestor, optional } from "../git/read.mjs";
+import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, headAt, newerPath, tree } from "../git/tree.mjs";
+import { git, headAt, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -42,6 +42,14 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
   const file = join(yield* privateDir(path), MARK);
   return yield* tryPromise(async () => (await readFile(file, "utf8").catch(optional)) === markOf(path, creator));
 });
+// For the `check` of a script that had to wait for its turn: whether the checkout is still the same one (`creator`) and as the run
+// saw it. The shell of the script has the lock by then, so this doesn't wait for it.
+export const stillHere = ({ worktree, creator }, seen) => async () => {
+  const dir = creator && (await read(worktree, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, "");
+  if (creator && (await readFile(join(dir, MARK), "utf8").catch(optional)) !== markOf(worktree, creator))
+    throw new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then resume the run`);
+  await stillAt(worktree, seen)();
+};
 // A person can have put another worktree at the place of one that a workflow made.
 export const verifyMade = (path, creator) => Effect.gen(function* () {
   if (!(yield* madeFor(path, creator)))
@@ -118,19 +126,14 @@ export const afterCut = (worktree, found, { run: id, at, end }) => Effect.gen(fu
     `Move your work away before another run goes on there. If all of it belongs to that run, first run ${command}`));
 });
 
-// The checkout as a script of the run left it, by the `trace` of that script, in the step that ran it. `began`: the commit
-// where the script found it. The server can come late
-// to this look too. A process that the script left behind can go on writing, so the first moments count as the script's. A
-// question after each CI would stop such a project for good.
-export const afterThis = (worktree, began, trace) => Effect.gen(function* () {
-  const left = yield* tree(worktree);
+// The checkout right after a script, in the step that ran it, by the `trace` of that script. `start`: as the script found it. A
+// process that the script left behind can go on writing, so the first moments count as the script's: a question after each
+// CI would stop such a project. A server that comes late, or a script whose shells went down, leaves the same doubt as a stop.
+export const afterThis = (id, place, start, trace) => Effect.gen(function* () {
+  const left = yield* tree(place.worktree);
   const seen = Date.now();
-  const { ended } = yield* traceOf(trace);
-  if (ended === undefined || seen <= ended + SOON) return left;
-  const path = yield* newerPath(worktree, ended + SOON);
-  const { head, now } = yield* headAt(worktree, ended + SOON);
-  if (!path && now === left.head && (head ?? began) === now) return left;
-  return yield* Effect.fail(new Error(`A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${path ? `${path} there is newer` : `HEAD there has moved to ${now} since`}`));
+  const { begun, ended } = yield* traceOf(trace);
+  return !begun || seen <= ended + SOON ? left : yield* afterScript(id, place, start, trace);
 });
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.

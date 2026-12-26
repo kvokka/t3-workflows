@@ -142,13 +142,13 @@ test("a loop that goes on gets the worktree as the run before it left it, or the
     runs.cut = { ...cancelled([]), steps: [...steps, cleanup("completed")] };
     writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: now };
     // The scripts left no trace here, so none of them has begun (tests/loop/continue.test.mjs has the others).
-    const { left, cut } = await inherit("cut").run();
+    const { left, cut } = await inherit("cut", true).run();
     assert.deepEqual([left, cut], known ? [at, undefined] : [undefined, { run: "cut", at, end: Date.parse(now) + 5000 }], steps.map(({ name }) => name).join());
   }
   // An ended loop says it in its result. Without that, its last writer counts.
   for (const left of [at, undefined]) {
     records.set("run-results/cut", { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null, ...(left && { left }) });
-    const taken = await inherit("cut").run();
+    const taken = await inherit("cut", true).run();
     assert.deepEqual([taken.left, taken.cut?.run], left ? [left, undefined] : [undefined, "cut"]);
   }
 });

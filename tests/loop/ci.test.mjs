@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -178,7 +178,8 @@ test("where the end of a script went down with its shells, a person decides abou
       const again = () => run(20 + 2 * n + i, `printf generated > fixture; test -e ../down || { touch ../down; ${CRASH}; }`);
       records.clear();
       rmSync(join(worktree, "../down"), { force: true });
-      await again();
+      // Also in the step that ran it, before the next script.
+      await assert.rejects(again(), /was cut short/);
       if (theirs) writeFileSync(fixture, "mine");
       const said = await again().then(assert.fail, ({ message }) => message);
       const [, key] = /^A script in \S+ was cut short, so its 1 uncommitted paths can be of the script or of somebody else\. Move your work away, .* first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(said) ?? assert.fail(said);
@@ -207,7 +208,7 @@ test("a run that comes late to look at what its script left takes no change for 
   t.after(() => { commands.on = null; });
   const at = await tree(worktree).run();
   const step = { ...options, setup: { worktree, branch: "main" }, at };
-  for (const [n, change, found] of [[50, () => write("personal", "mine"), "personal there is newer"], [51, () => git("commit", "--allow-empty", "-qm", "docs: mine"), "HEAD there has moved to \\w+ since"]])
+  for (const [n, change, found] of [[50, () => write("personal", "mine"), "A script in \\S+ ended at \\S+, and personal there is newer"], [51, () => git("commit", "--allow-empty", "-qm", "docs: mine"), "Expected \\S+ at \\w+ after a script, found \\w+"]])
     for (const [i, late] of [true, false].entries()) {
       let looks = 0;
       commands.on = (file, args) => {
@@ -220,7 +221,7 @@ test("a run that comes late to look at what its script left takes no change for 
         change();
       };
       const running = ciOf(`${n}${i}`, { ...step, ci: "true" }).run();
-      if (late) await assert.rejects(running, new RegExp(`A script in \\S+ ended at \\S+, and ${found}`));
+      if (late) await assert.rejects(running, new RegExp(found));
       else await running;
       git("reset", "-q", "--hard", at.head);
       git("clean", "-qfd");
@@ -390,6 +391,29 @@ test("the last CI of an epic and of a program begins only in the clean checkout 
       assert.equal(readFileSync(join(worktree, "fixture"), "utf8"), "mine", `${name}, moment ${moment}: ${said}`);
       git("restore", "fixture");
     }
+});
+
+test("no script begins in another worktree that took the place of its own while it waited for its turn", async (t) => {
+  t.after(() => { commands.on = null; });
+  git("switch", "-qc", program);
+  commitGate([{ name: "ci", command: "touch ../ran" }]);
+  provenTo(worktree, program);
+  const at = await tree(worktree).run();
+  for (const run of [
+    () => recheck({ id: "final" }, program, { repo: "platform", worktree, head: at.head, creator: program }).run(),
+    () => ciOf(60, { ...options, setup: { worktree, branch: program, creator: program }, at, ci: "touch ../ran" }).run(),
+  ]) {
+    commands.on = (file, args) => {
+      if (!args.includes("touch ../ran")) return;
+      renameSync(worktree, `${worktree}-own`);
+      execFileSync("git", ["clone", "-qb", program, `${worktree}-own`, worktree], { stdio: "pipe" });
+    };
+    await assert.rejects(run(), /Another worktree took the place of \S+ while a script waited for its turn/);
+    commands.on = null;
+    assert.ok(!existsSync(join(worktree, "../ran")));
+    rmSync(worktree, { recursive: true });
+    renameSync(`${worktree}-own`, worktree);
+  }
 });
 
 test("a green build leaves no proof, and a result recorded for the same commit on another branch is not used", async () => {

@@ -149,7 +149,7 @@ export default workflow(
       let inherited = null;
       const followUps = [...(parent?.followUps ?? [])];
       if (input.continue) {
-        const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue));
+        const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue, !!epic));
         if (read.outcome === "failed") return yield* end(`could not continue ${input.continue}: ${read.reason}`);
         inherited = read.value;
         history.push(...inherited.history);

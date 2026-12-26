@@ -6,10 +6,10 @@ import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { commitOf, optional, STATUS } from "../git/read.mjs";
-import { stillAt, Tree } from "../git/tree.mjs";
+import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, afterThis, onBranch } from "../runs/ownership.mjs";
+import { afterScript, afterThis, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -46,10 +46,10 @@ export const scriptEnd = (logs, name) => Effect.gen(function* () {
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, start, seconds, prints) =>
+const logged = (command, log, setup, start, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, check: stillAt(cwd, start), prints });
+    const { code, timedOut } = yield* runScript(command, setup.worktree, { seconds, log, check: stillHere(setup, start), prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
@@ -115,8 +115,8 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     if (proof) yield* proof.delete;
     const log = join(folder, "ci.log");
     yield* starting(log);
-    const run = yield* logged(ci, log, worktree, start, budgets.ci, prints);
-    const end = yield* afterThis(worktree, start.head, log);
+    const run = yield* logged(ci, log, setup, start, budgets.ci, prints);
+    const end = yield* afterThis(id, setup, start, log);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
@@ -144,8 +144,8 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         const log = join(yield* folderOf(logs, name), "check.log");
         const { start, starting } = yield* startOf(id, name, setup, last);
         yield* starting(log);
-        const ran = yield* logged(one.command, log, worktree, start, CHECK_SECONDS, prints);
-        const left = yield* afterThis(worktree, start.head, log);
+        const ran = yield* logged(one.command, log, setup, start, CHECK_SECONDS, prints);
+        const left = yield* afterThis(id, setup, start, log);
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));

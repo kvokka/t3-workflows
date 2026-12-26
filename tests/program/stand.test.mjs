@@ -219,6 +219,22 @@ test("a script of a stand that has to wait for its turn begins only where each r
   }
 });
 
+test("tests whose script could not be read run once somebody has mended that, on the same stand", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { e2e: { write: "", run: { mode: "all" } } }, { ...UP, "stack-e2e": "echo ran >> ../ran" });
+  const file = join(s.root, "t3.json"), text = readFileSync(file, "utf8");
+  // The run has looked at the repository and claimed the attempt by then.
+  records.set = (key, value) => {
+    Map.prototype.set.call(records, key, value);
+    if (Object.values(value?.checks ?? {}).some((check) => !check.result)) writeFileSync(file, "{");
+  };
+  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /JSON|Working files differ/);
+  writeFileSync(file, text);
+  s.restart();
+  assert.equal((await s.check(at)).failed, false);
+  assert.equal(readFileSync(join(s.root, "../ran"), "utf8"), "ran\n");
+});
+
 test("the line a loop is given runs a command as the stand does, without the variables of its own shell", () => {
   const line = `${bare({ env: { PATH: process.env.PATH, STAND_ID: "it's" } })} 'echo "$STAND_ID" "\${ONLY_HERE-none}" "$@"' sh 'a b'`;
   assert.equal(execFileSync("sh", ["-c", line], { encoding: "utf8", env: { ...process.env, ONLY_HERE: "1" } }), "it's none a b\n");

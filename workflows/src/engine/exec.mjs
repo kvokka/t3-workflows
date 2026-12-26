@@ -146,7 +146,7 @@ export const forgetTrace = async (trace) => {
 };
 // A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
 // be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep. `check()`: throws where the script
-// may not begin, and that error then has `unstarted`. A wait for a lock or a place can take an hour, so it runs after that. A
+// may not begin, and the error then has `unstarted`, as any other where the script never began. A wait for a lock or a place can take an hour, so it runs after that. A
 // script whose worker is gone by then never begins.
 export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, check, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
   const { folder, issue } = log ? {} : await captureIn(keep);
@@ -172,7 +172,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     if (secrets.length) for (const file of files) await withhold(file, secrets);
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
-    if ((log || check) && unstarted) throw new Error(`Could not run the script in ${cwd}: ${unstarted}`);
+    if ((log || check) && unstarted) throw Object.assign(new Error(`Could not run the script in ${cwd}: ${unstarted}`), { unstarted: true });
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const streams = await Promise.all(files.map(async (file, i) => {

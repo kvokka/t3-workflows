@@ -39,16 +39,20 @@ export const Inherited = S.Struct({
 // The ends of the sessions and scripts that began to change the worktree after the last word that the run kept.
 const endsOf = (runId, steps) => Effect.gen(function* () {
   const ends = [];
-  for (const { name, kind, threadId } of steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)) {
+  for (const { name, kind, threadId, endedAt } of steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)) {
     if (kind === "agent" && name.startsWith("coder-")) {
-      if (threadId) ends.push((yield* endOfSession(runId, name, yield* lastWordOf(threadId))) + SOON);
+      if (!threadId) continue;
+      // Somebody can have deleted a thread that the run had seen stop. Its step has the time then.
+      const stopped = steps.some((step) => step.name === `${name}/idle` && step.status === "completed");
+      const over = yield* stopped ? Effect.catch(lastWordOf(threadId), () => Effect.succeed(endedAt)) : lastWordOf(threadId);
+      ends.push((yield* endOfSession(runId, name, over)) + SOON);
     } else if (/^(?:ci-\d+|check-\d+-\d+)$/.test(name)) ends.push(yield* scriptEnd(ciLogs(runId), name));
   }
   return ends.filter((end) => end !== undefined);
 });
 
-// What a run that continues the ended run `runId` takes over.
-export const inherit = (runId) =>
+// What a run that continues the ended run `runId` takes over. `unfinished`: its uncommitted work too, as in an epic.
+export const inherit = (runId, unfinished) =>
   Effect.gen(function* () {
     const shown = yield* showRun(runId);
     const { run } = shown;
@@ -59,6 +63,7 @@ export const inherit = (runId) =>
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
     const { at, ...word } = kept.value;
+    if (!unfinished) return { ...word, ended };
     if (result?.left) return { ...word, ended, left: result.left };
     const ends = yield* endsOf(runId, shown.steps);
     return { ...word, ended, ...(ends.length || !at ? { cut: { run: runId, ...(at && { at }), end: ends.includes(null) || !ends.length ? null : Math.max(...ends) } } : { left: at }) };

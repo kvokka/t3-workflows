@@ -7,6 +7,7 @@ import { records, refused } from "../support/runtime.mjs";
 import { atEdit, closed, cwd, edited, finished, held, issues, lines, long, MOST, shop, task, url } from "../support/texts.mjs";
 
 const { subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { pullRequest } = await import("../../workflows/src/github/pulls.mjs");
 
 beforeEach(() => records.clear());
 
@@ -316,6 +317,17 @@ test("a pull request gets back the line that closes its issue, or the step says 
   hub.on = null;
   await again();
   assert.equal(made().body, `Comment ${n}\n${closed}`);
+});
+
+test("a line about an issue that the words of the run only quote stays as a person wrote it", async () => {
+  const other = url.replace("/1", "/999");
+  const hub = shop();
+  const put = () => pullRequest(cwd, "epic/abc", null, { title: "Work", body: () => `Example: \`Closes ${other}.\`\n\nCloses ${url}.`, closing: url }).run();
+  const address = await put();
+  const text = `Mine\nPart of ${other}.<!-- closes -->`;
+  hub.rewrite(address, text);
+  await put();
+  assert.equal(hub.pulls[0].body, text);
 });
 
 test("a person who writes at the moment of one edit after the other has their last words there", async () => {
