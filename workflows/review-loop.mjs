@@ -342,7 +342,7 @@ export default workflow(
           );
         gaps = [];
         yield* keep(`coder-${round}`);
-        yield* learn(coded.name, c.observations, coded.lookup);
+        yield* learn(coded.name, c.observations, at.head, coded.lookup);
         if (c.status === "blocked") {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -401,7 +401,7 @@ export default workflow(
         blocking = weighing(r.findings, "blocking");
         history.push(reviewEntry(round, r));
         yield* keep(`review-${round}`);
-        yield* learn(review.name, r.observations, review.lookup);
+        yield* learn(review.name, r.observations, ciRun.head, review.lookup);
 
         // Nobody of the run writes during a review. So a change is of somebody else, whom the run waits for.
         yield* step(`tree-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));

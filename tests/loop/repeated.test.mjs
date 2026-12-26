@@ -129,6 +129,7 @@ test("a script takes over from one whose trace lost a file, and needs the word o
   const run = (n, ci, from = at) => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at: from, ci }).run();
   const { log } = await run(40, "echo generated > output");
   rmSync(`${log}.begun`);
+  unseen();
   assert.equal((await run(40, "echo generated > output")).left.dirty, 1);
   // The script before had left that file, and this one took it away before it went down.
   const left = await tree(worktree).run();

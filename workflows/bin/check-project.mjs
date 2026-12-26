@@ -154,7 +154,7 @@ for (const [name, source] of Object.entries(known || program === undefined ? pro
   await check(`${name} CI`, async () => {
     const commit = await startOf(source);
     const { ci, test } = await budgetsIn(path, commit);
-    return `\`${await gateIn(path, commit)}\` within ${ci} seconds, one test within ${test}`;
+    return `\`${await gateIn(path, commit, alone)}\` within ${ci} seconds, one test within ${test}`;
   });
   await check(`${name} author`, () => authorIn(path));
   if (!alone) await onGitHub(`${name} push`, async () => {

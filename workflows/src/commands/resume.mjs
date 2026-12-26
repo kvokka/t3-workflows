@@ -122,7 +122,11 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
     // Somebody can have moved a checkout, and the work in it went along.
     for (const branch of branches) for (const [cwd, { run, at, time }] of yield* wordsOn(branch)) {
       if (seen.has(cwd) || !at?.dirty) continue;
-      const stashed = yield* Effect.all(Object.values(places).map((path) => stashedSince(path, branch, time)));
+      // Each repository of the epic can have a stash of that name. The one of this checkout has the commit of the word.
+      const stashed = yield* Effect.all(Object.values(places).map((path) => Effect.gen(function* () {
+        const known = yield* exec("git", ["cat-file", "-e", `${at.head}^{commit}`], path);
+        return known.code === 0 && (yield* stashedSince(path, branch, time));
+      })));
       if (stashed.includes(true)) continue;
       const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at });
       if (!yes) return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, which is no worktree of the epic any more. ` +

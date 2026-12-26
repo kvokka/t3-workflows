@@ -360,7 +360,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
   return kept;
 };
 
-const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
+const prepare = (ctx, name, observations, session, commit) => Effect.gen(function* () {
   const counts = { proposed: observations.length, accepted: 0, rejected: observations.length, confirmed: 0, reused: 0, withdrawn: 0 };
   const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
     ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
@@ -370,6 +370,7 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   const targets = before.notes.filter((n) => reports.some((r) => r.kind === "offer" ? key(n) === key(r) : n.id === r.id));
   // Reuse only ancestry for this snapshot. Recheck the checkout and all mutable evidence.
   const head = yield* headOf(ctx, true);
+  if (head !== commit) return yield* Effect.fail(new Error(`HEAD moved from ${commit}, which the session saw, to ${head}`));
   const visible = yield* scoped(ctx.setup, head, targets);
   const taken = yield* inspect(ctx, head, visible, reports);
   if ((yield* headOf(ctx, true)) !== head) return yield* Effect.fail(new Error("HEAD changed during hint lookup"));
@@ -403,11 +404,12 @@ export const hintsOf = (ctx) => {
     session.fields.push(brief);
     return session.name;
   };
-  const learn = (name, observations, lookup = name) => Effect.gen(function* () {
+  // `commit`: what the session reviewed or left. Somebody can have moved the branch since then, and a hint of that session holds from there on.
+  const learn = (name, observations, commit, lookup = name) => Effect.gen(function* () {
     if (!observations.length) return;
     // Check both the brief and the unescaped values of the JSON strings it displays.
     const seen = session?.name === lookup ? { ids: session.ids, shared: normalize(session.fields.join("\n")) } : null;
-    yield* once(ctx.run, `lessons-${name}`, prepare(ctx, name, observations, seen));
+    yield* once(ctx.run, `lessons-${name}`, prepare(ctx, name, observations, seen, commit));
   });
   return { recall, recordBrief, learn };
 };

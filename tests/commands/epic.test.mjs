@@ -165,6 +165,9 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] }, time: Date.now() } };
   git(lent, "switch", "-q", "--detach");
   git(root, "worktree", "move", lent, moved);
+  // Another repository of the epic has a stash of that name. The draft isn't in it.
+  writeFileSync(join(apiRepo, "of-api"), "work");
+  git(apiRepo, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
   await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more\. Move that back with git worktree move, then run t3 workflow resume run\. If the new epic can go on without the work, first run t3 workflow store set 'accepted\/after-e0\/\w+' true/);
   assert.equal(startedWith(), undefined);
   git(root, "worktree", "move", moved, lent);

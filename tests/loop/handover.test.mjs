@@ -111,6 +111,26 @@ test("a commit of another file between two attempts of a coder hides no draft th
   assert.deepEqual(s.sessions, ["coder-1", "coder-2", "coder-2-again", "reviewer-2", "summary"]);
 });
 
+test("a commit of the text in the index alone hides no text of the folder that is gone, which the next coder waits for", async () => {
+  const [half, whole] = ["staged", "staged and more"];
+  const s = scene({ acts: {
+    "coder-1": ({ project, at }) => { writeFileSync(at("price"), half); git(project, "add", "price"); writeFileSync(at("price"), whole); return { status: "ci" }; },
+    "coder-2": () => ({ outcome: "failed", reason: "the agent could not be started: no seat" }),
+  } });
+  T3.ask = () => Effect.sync(() => {
+    git(s.project, "restore", "price");
+    git(s.project, "commit", "-qm", "feat: set a price");
+    return { value: { choice: "again" } };
+  });
+  await assert.rejects(s.play(), new RegExp(`Put the files of the run back, then run t3 workflow resume ${s.id}\\. If the run can go on without them, first run `));
+  assert.deepEqual(s.sessions, ["coder-1", "coder-2"]);
+  writeFileSync(s.at("price"), whole);
+  git(s.project, "commit", "-qam", "feat: set the rest");
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  assert.equal((await s.play()).disposition, "passed");
+  assert.equal(git(s.project, "show", "HEAD:price"), whole);
+});
+
 test("a summary after a coder that nobody could look at starts only once a person has taken their own work away", async () => {
   const s = scene({ acts: {
     "coder-1": (s) => { put("draft")(s); return { status: "ci" }; },

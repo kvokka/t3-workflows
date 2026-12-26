@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { commit, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
+import { commit, learn, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
 import { forgetLooks } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
@@ -40,11 +40,11 @@ const runOf = (id) => session(id, { query: "runner.sh" });
 const confirmed = async (id, evidence) => {
   const who = runOf(id);
   const rows = rowsOf(await who.recall("reviewer-1").run());
-  await who.learn("reviewer-1", rows.map((hint) => ({ kind: "confirm", id: hint.id, evidence }))).run();
+  await learn(who, rows.map((hint) => ({ kind: "confirm", id: hint.id, evidence })), "reviewer-1");
 };
 // The run `origin` offers the hints, and each of `runs` confirms them by a line of its own.
 const shared = async (items, ...runs) => {
-  await runOf("origin").learn("coder-1", items).run();
+  await learn(runOf("origin"), items);
   for (const [i, id] of runs.entries()) await confirmed(id, proof[i + 1]);
 };
 
@@ -162,7 +162,7 @@ test("planning goes without a hint whose file changed or that a run withdrew", a
   assert.match((await milestone(false)).hints, /Repeated omission/);
   const retract = runOf("withdraw");
   const [note] = rowsOf(await retract.recall("coder-1").run());
-  await retract.learn("coder-1", [{ kind: "withdraw", id: note.id, evidence: "not applicable" }]).run();
+  await learn(retract, [{ kind: "withdraw", id: note.id, evidence: "not applicable" }]);
   assert.equal((await milestone(false)).hints, "(none)");
 });
 
@@ -172,7 +172,7 @@ test("a corrected result counts for the hints its thread was shown, and evidence
   for (const evidence of proof.slice(1)) {
     records.clear();
     const id = "repair";
-    await runOf(id).learn("previous", offers).run();
+    await learn(runOf(id), offers, "previous");
     const notes = () => [...records.values()].find((row) => row.notes).notes;
     const hidden = notes().find((h) => h.symptom === "Currency mismatch").id;
     T3.agent = fakeAgent((name, { brief, thread }) => {

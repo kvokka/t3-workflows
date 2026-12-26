@@ -9,7 +9,7 @@ import { git } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("tree");
 after(cleanup);
-const { lost, tree } = await import("../../workflows/src/git/tree.mjs");
+const { lost, newerPath, tree, vanished } = await import("../../workflows/src/git/tree.mjs");
 
 test("each change of the uncommitted paths gives another state, whatever their names, and a look changes nothing", async () => {
   const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c", "folder/part": "d" } });
@@ -147,4 +147,22 @@ test("uncommitted work that went after a moment counts by its own time, by that 
   // A commit of something else has no part of that work.
   assert.equal(await since(() => { git(path, "commit", "-qm", "docs: other", "--allow-empty"); rmSync(at("über")); }), true);
   assert.equal(await since(() => {}), false);
+});
+
+test("a credential in the name of a file stays out of the state of the checkout and of what a person reads", async (t) => {
+  const path = repo("named", { files: { kept: "x" } });
+  process.env.NPM_TOKEN = "synthetic-name";
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  const [mine, other] = [`of ${process.env.NPM_TOKEN}`, "über"];
+  writeFileSync(join(path, mine), "work");
+  assert.equal(await newerPath(path, 0).run(), "of [secret]");
+  writeFileSync(join(path, other), "work");
+  const left = await tree(path).run();
+  assert.deepEqual(left.work.map((one) => Buffer.from(one.slice(20), "latin1").toString()).sort(), ["of [secret]", other]);
+  assert.deepEqual(await tree(path).run(), left);
+  assert.deepEqual(await vanished(path, left, left).run(), []);
+  writeFileSync(join(path, mine), "more");
+  assert.notDeepEqual(await tree(path).run(), left);
+  rmSync(join(path, mine));
+  assert.deepEqual(await vanished(path, await tree(path).run(), left).run(), ["of [secret]"]);
 });

@@ -117,6 +117,28 @@ test("a cancelled run leaves the offer nobody confirmed to a later run", async (
   assert.match(await recall(session("later", { query: "Lint the acceptance module" })), /ended\/coder-1\/1@/);
 });
 
+test("a hint waits for the commit that its session saw, also where somebody moves the branch to an older one right after that", async () => {
+  const saw = { "coder-1": done({ status: "done", report: "", observations: [report] }), "reviewer-1": done({ ...pass, observations: [report] }) };
+  const { step } = T3;
+  for (const role of Object.keys(saw)) {
+    const old = git(project, "rev-parse", "HEAD");
+    write(`built-${role}`, "a filter");
+    const built = commit(`feat: build for ${role}`);
+    const history = replay();
+    play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }), [role]: saw[role] }, history);
+    const go = () => history.run(loop.body({ project, task: "Paint a square" }, { id: `moved-${role}` }));
+    beforeStep(`lessons-${role}`, () => git(project, "reset", "-q", "--hard", old));
+    await assert.rejects(go(), new RegExp(`at ${built}, found main at ${old}`), role);
+    assert.match(JSON.stringify(history.journal.get(`lessons-${role}`)), new RegExp(`HEAD moved from ${built}, which the session saw, to ${old}`), role);
+    assert.equal(book(), undefined, role);
+    git(project, "reset", "-q", "--hard", built);
+    T3.step = history.step;
+    await go();
+    await loop.onEnd({ project }, { id: `moved-${role}`, outcome: "completed" }).run();
+    T3.step = step;
+  }
+});
+
 test("a file that somebody had there during a lookup chooses no hint, neither for a coder nor for a reviewer", async () => {
   assert.equal((await learn(session("before"), [report])).accepted, 1);
   const { step } = T3;

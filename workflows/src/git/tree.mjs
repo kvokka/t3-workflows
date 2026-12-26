@@ -11,6 +11,7 @@ import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { bytesOf, changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
+import { committed, executable, keptAs, partOf } from "./work.mjs";
 
 const S = Schema;
 
@@ -34,18 +35,9 @@ export const gitAfter = ({ seen, id, check }, cwd, ...args) => under([], cwd, cw
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 // `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest, the two
-// letters of Git for the index and the file, and the path with a byte in each character. The digest is of what Git says of the
+// letters of Git for the index and the file, and the path with a byte in each character (work.mjs). The digest is of what Git says of the
 // path with the content of its file. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
-const DIGEST = 16;
-const digestOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, DIGEST);
-// `staged`: the index has a change. `gone`: the folder has no file, or the index leaves it out. `apart`: the folder has another change than the
-// index, or none.
-const partOf = (one) => {
-  const [inIndex, inFolder] = one.slice(DIGEST + 1);
-  const staged = !/[.?]/.test(inIndex);
-  return { staged, gone: [inIndex, inFolder].includes("D"), apart: staged && inIndex !== "D" && inFolder !== ".", path: one.slice(DIGEST + 4) };
-};
 export const uncommitted = ({ work = [] }) => work.map((one) => textOf(partOf(one).path));
 // A path in the status has a byte in each character (`statusIn`), and so has the place of its file here.
 export const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
@@ -62,16 +54,24 @@ export const contentOf = async (path) => {
   const content = createHash("sha256");
   const read = await pipeline(createReadStream(path), content).then(() => true, (cause) => { if (!["EACCES", "EPERM"].includes(cause.code)) throw cause; });
   // Such as one of another user, which a container left.
-  return `${file.mode & 0o111 ? "executable" : "file"} ${read ? content.digest("hex") : `unreadable ${file.size} ${file.mtimeMs}`}`;
+  return `${executable(file.mode)} ${read ? content.digest("hex") : `unreadable ${file.size} ${file.mtimeMs}`}`;
+};
+// The same of a path with the mode that Git gives it.
+const versionAt = async (path) => {
+  const content = await contentOf(path);
+  return { mode: { gone: "000000", link: "120000", executable: "100755" }[content.split(" ")[0]] ?? "100644", content };
+};
+// The store and the page of a run show these paths. Git finds none by a name without its credential, so a person decides about such a file.
+const hidden = (path) => {
+  const text = textOf(path), shown = forPeople(text);
+  return shown === text ? path : Buffer.from(shown).toString("latin1");
 };
 const treeOf = async (cwd, status) => {
   const { head, branch, dirty } = stateOf(status, cwd);
   const state = { head, branch: textOf(branch), dirty };
-  const work = [];
-  for (const { row, path, from } of changedIn(status)) {
-    const digest = digestOf(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`);
-    work.push(`${digest} ${row[0] === "?" ? "??" : row.slice(2, 4)} ${path}`);
-  }
+  const work = [], changes = changedIn(status), paths = changes.map(({ path }) => path).join("\0");
+  const shown = hidden(paths) === paths ? (path) => path : hidden;
+  for (const change of changes) work.push(keptAs({ ...change, path: shown(change.path) }, await contentOf(placeOf(cwd, change.path))));
   return dirty ? { ...state, work: work.sort() } : state;
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
@@ -124,17 +124,8 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
       if (/^[12u] \S+ S/.test(row) || path.endsWith("/") || await touched(cwd, path, time)) return path;
     }
   });
-  return found === undefined ? null : textOf(found);
+  return found === undefined ? null : forPeople(textOf(found));
 });
-// Whether one of these uncommitted states of `path` was a change of its mode alone, from `before` to `after`.
-const onlyMode = async (cwd, work, { before, after, blob, path }) => {
-  const said = work.find((one) => partOf(one).path === path);
-  if (!said) return false;
-  const content = createHash("sha256").update(await bytesOf(cwd, ["cat-file", "--filters", `--path=${path}`, blob]), "latin1").digest("hex");
-  const [state] = said.slice(DIGEST + 1).split(" ");
-  const row = `1 ${state} N... ${before} ${state === ".M" ? before : after} ${after} ${blob} ${blob} ${path}`;
-  return digestOf(`${row}\0${after === "100755" ? "executable" : "file"} ${content}`) === said.slice(0, DIGEST);
-};
 // Whether a part of the uncommitted work at `at` is no longer in the later state `found` as it was.
 export const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
 // The same for a part that somebody can have taken away or changed after `time`, whether or not a commit has it since. The status of
@@ -158,14 +149,11 @@ export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(new
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
   const [any, inFolder, twice] = [now, now.filter(({ gone }) => !gone), now.filter(({ apart }) => apart)].map(pathsOf);
   const missing = (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
-  // What a commit has since, on the branch of that work. One with a new mode alone has the work only where that was the same.
-  const there = new Set();
+  // What the commits have since, on the branch of that work.
   const tip = missing.length && ((await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(at.branch).toString("latin1")}`])).trim() || found.head);
-  if (tip && tip !== at.head)
-    for (const [, before, after, old, blob, path] of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", at.head, tip, "--"])).matchAll(/:(\d+) (\d+) (\w+) (\w+) \w+\0([^\0]+)\0/g))
-      if (old !== blob || await onlyMode(cwd, at.work, { before, after, blob, path })) there.add(path);
+  const there = tip && tip !== at.head ? await committed(cwd, missing, at.head, tip, (path) => versionAt(placeOf(cwd, path))) : new Set();
   const gone = [];
-  for (const { staged, path } of missing) if (!there.has(path) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
+  for (const { one, staged, path } of missing) if (!there.has(one) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;
 }));
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show

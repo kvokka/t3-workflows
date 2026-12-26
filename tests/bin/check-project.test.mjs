@@ -127,6 +127,25 @@ test("a review loop asks nothing of GitHub, and its check reads the checkout it 
   assert.deepEqual([api, at("feature")].map((cwd) => Object.keys(check([], { cwd }).fail)), [[], ["platform CI"]]);
 });
 
+test("a review loop needs the committed CI command in its checkout, also behind a link and with the ends of lines that Git writes there", (t) => {
+  const { api, check, commit, write } = ready(t);
+  rmSync(join(api, "t3.json"));
+  symlinkSync("config.json", join(api, "t3.json"));
+  commit(api, { "config.json": `${GATE}\n`, ".gitattributes": "config.json text eol=crlf\n" });
+  rmSync(join(api, "config.json"));
+  git(api, "restore", "config.json");
+  assert.match(readFileSync(join(api, "config.json"), "utf8"), /\r\n$/);
+  assert.deepEqual(check([], { cwd: api }).fail, {});
+  git(api, "update-index", "--assume-unchanged", "config.json");
+  write(join(api, "config.json"), '{"scripts":[{"name":"ci","command":"another"}]}');
+  assert.equal(git(api, "status", "--porcelain"), "");
+  const { status, fail } = check([], { cwd: api });
+  assert.deepEqual([status, Object.keys(fail)], [1, ["platform CI"]]);
+  assert.match(fail["platform CI"], /Working files differ from \w+: \S+t3\.json/);
+  // An epic works in new worktrees.
+  assert.deepEqual(check(["--workflow", "epic"]).fail, {});
+});
+
 test("a checkout that no review loop can work in fails, and for an epic its uncommitted files are a note", (t) => {
   const { api, check, commit, write } = ready(t);
   const refused = (message, args = []) => {

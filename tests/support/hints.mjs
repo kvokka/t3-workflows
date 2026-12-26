@@ -56,11 +56,12 @@ const commit = (message, cwd = project) => {
   return git(cwd, "rev-parse", "HEAD");
 };
 const session = (id, { cwd = project, worktree = cwd, branch = "main", base = "start", ci, parent, query = task } = {}) =>
-  hintsOf({ input: { project: cwd, ci, parent }, run: { id }, setup: { project: cwd, worktree, branch, base }, task: query });
+  ({ worktree, ...hintsOf({ input: { project: cwd, ci, parent }, run: { id }, setup: { project: cwd, worktree, branch, base }, task: query }) });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
-const learn = async (who, items = [report], name = "coder-1", brief) => {
+// `commit`: the one the session saw.
+const learn = async (who, items = [report], name = "coder-1", brief, commit = git(who.worktree, "rev-parse", "HEAD")) => {
   if (brief) who.recordBrief(brief);
-  await who.learn(name, items).run();
+  await who.learn(name, items, commit).run();
   return journal.get(`lessons-${name}`);
 };
 // The hints of a brief, as the session reads them.

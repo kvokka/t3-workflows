@@ -28,6 +28,11 @@ test("a gate that must be the committed one is refused while the working file di
   const { head, path, write } = project(t, { scripts: [ci] });
   const differs = /Working files differ from .*t3\.json/;
   assert.equal(await gateIn(path, head, true), "make check");
+  write(`${JSON.stringify({ scripts: [ci] })}\r\n`);
+  await assert.rejects(gateIn(path, head, true), differs, "a line more");
+  git(path, "commit", "-qam", "a last line");
+  write(`${JSON.stringify({ scripts: [ci] })}\n`);
+  assert.equal(await gateIn(path, git(path, "rev-parse", "HEAD"), true), "make check");
   write({ scripts: [{ ...ci, command: "true" }] });
   await assert.rejects(gateIn(path, head, true), differs);
   rmSync(join(path, "t3.json"));

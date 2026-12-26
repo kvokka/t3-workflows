@@ -124,7 +124,7 @@ files. After a failed attempt, `persist` accepts more:
 
 | The attempt before | The next one accepts |
 | --- | --- |
-| Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work |
+| Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work, unchanged |
 | Worked and gave no result | The state it left, also in the middle of a rebase of this branch. If its thread could still work at that time, the run looks for this state once the thread has stopped |
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
@@ -257,7 +257,8 @@ come from the commit that the run knows. A step also needs the working files for
 hints. `whileThere` looks at the checkout after such a read. If it finds another state than the run left, the run pauses for the person.
 `unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
 The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
-touched after that state.
+touched after that state. A hint of a session belongs to the commit that the session left or reviewed. If `HEAD` has moved since, the run
+stores none.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -297,8 +298,11 @@ Out of the index and still in the folder, a file comes back as well, though `git
 
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
+A later commit can have it. `committed` in `git/work.mjs` accepts the same text and mode alone, by the digest that `tree` keeps. Where the index and the
+folder had two texts, it needs both.
 Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch, or
-moved it, while it had uncommitted work.
+moved it, while it had uncommitted work. A stash of that work ends the wait. Each repository of an epic can have one with the same name, so it
+counts in the repository that knows the commit of the checkout.
 
 ### Worktrees of one repository
 
@@ -389,7 +393,7 @@ got. Its words go on to the page of the run, a session, or GitHub. `engine/secre
 | --- | --- | --- |
 | A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token. What it prints goes into files without a name, which leave the disk with the last process that has them open. The shell of the script writes the clean text, also after the end of the server. If that fails, the run reports the loss of the text |
 | `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
-| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. What goes on to a person or a session passes `forPeople`, which removes the credentials |
+| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. What goes on to a person or a session passes `forPeople`, which removes the credentials. So do the names of changed files before they reach the store |
 
 ## Sessions without write access
 
