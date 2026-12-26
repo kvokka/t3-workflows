@@ -62,7 +62,7 @@ A new session costs less.
 ### Tests and checks
 
 After each handoff the workflow runs full CI: the script `ci` from `t3.json`, in the checkout. It reads the script at
-the commit of the coder. If the working copy of `t3.json` differs from that commit, CI counts as failed. The run stops
+the commit of the coder. If `t3.json` has an edit that no commit has, CI counts as failed. The run stops
 the command at the [budget of the project](connect.md).
 
 The review needs a green CI on a clean commit. CI also counts as failed when it leaves changed files,

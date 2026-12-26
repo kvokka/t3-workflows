@@ -139,6 +139,31 @@ test("a hint waits for the commit that its session saw, also where somebody move
   }
 });
 
+test("a coder that starts at a later commit than the lookup of its hints gets none of them", async () => {
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  for (const later of [false, true]) {
+    stage();
+    assert.equal((await learn(session("before"), [report])).accepted, 1);
+    const history = replay();
+    play({ "coder-1": { outcome: "failed", reason: "the agent could not be started: no seat" }, "coder-1-again": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) }, history);
+    if (later) beforeStep("coder-1-again/checkout", () => { write(report.files[0], "changed script and no evidence here"); commit("chore: change the script"); });
+    await history.run(loop.body({ project, task }, { id: `queued-${later}` }));
+    assert.match(briefs["coder-1"], /Use the acceptance task for integration filters/);
+    if (later) assert.match(briefs["coder-1-again"], /<hints>\n\(none\)\n<\/hints>/);
+    else assert.match(briefs["coder-1-again"], /Use the acceptance task for integration filters/);
+  }
+});
+
+test("a lookup and its hints are for the commit that the run knows", async () => {
+  assert.equal((await learn(session("before"), [report])).accepted, 1);
+  const at = { head: git(project, "rev-parse", "HEAD"), branch: "main", dirty: 0 };
+  const hintsAt = (head) => session("reader").recall("reviewer-1", {}, (read) => read({ ...at, head })).run();
+  assert.equal((await hintsAt(at.head)).head, at.head);
+  write("other", "text");
+  commit("chore: another commit");
+  assert.deepEqual(await hintsAt(at.head), { text: "(none)", head: undefined });
+});
+
 test("a file that somebody had there during a lookup chooses no hint, neither for a coder nor for a reviewer", async () => {
   assert.equal((await learn(session("before"), [report])).accepted, 1);
   const { step } = T3;

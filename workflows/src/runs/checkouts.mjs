@@ -98,6 +98,6 @@ export const takenAway = (worktree, branch, found) => Effect.gen(function* () {
   const { run, at, writer } = word;
   // Without a time nobody can tell what that session or script took out itself.
   const end = writer && (yield* Effect.catch(endOf(run, writer), () => Effect.succeed(undefined)));
-  const paths = yield* vanished(worktree, found, at, end ?? undefined);
+  const paths = yield* vanished(worktree, found, at, branch, end ?? undefined);
   return paths.length ? { run, at, paths } : null;
 });

@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { commit, learn, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
+import { commit, learn, project, recall, report, rowsOf, session, stage, write } from "../support/hints.mjs";
 import { forgetLooks } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
-import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
+import { beforeStep, fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
@@ -39,7 +39,7 @@ beforeEach(() => {
 const runOf = (id) => session(id, { query: "runner.sh" });
 const confirmed = async (id, evidence) => {
   const who = runOf(id);
-  const rows = rowsOf(await who.recall("reviewer-1").run());
+  const rows = rowsOf(await recall(who));
   await learn(who, rows.map((hint) => ({ kind: "confirm", id: hint.id, evidence })), "reviewer-1");
 };
 // The run `origin` offers the hints, and each of `runs` confirms them by a line of its own.
@@ -50,6 +50,7 @@ const shared = async (items, ...runs) => {
 
 // The planning of a milestone by a loop or by an epic, and that of an epic, in the only repository: the hints the
 // architect was given, and what the planning gave back.
+let unstarted; // a session that fails to start
 const planners = () => {
   const plan = { title: "Build", criteria: ["Orders listed"], shared: "", seams: [], repos: [{ repo: "platform", task, done: "Orders listed" }] };
   const results = {
@@ -58,7 +59,8 @@ const planners = () => {
   };
   T3.agent = fakeAgent((name, { brief }) => {
     briefs.set(name, brief);
-    return done(results[name]);
+    if (name === unstarted) return { outcome: "failed", reason: "the agent could not be started: no seat" };
+    return done(results[name.replace(/-again$/, "")]);
   });
 };
 const planning = { run, settings, refs: {}, branch, headline: "Orders" };
@@ -152,6 +154,27 @@ test("the architects of an epic and of a milestone get the same lasting hints, a
   assert.doesNotMatch(JSON.stringify([briefs.get("scout-platform"), result]), /Repeated omission/);
 });
 
+test("an architect that starts at a later commit than the lookup of its hints gets none of them", async () => {
+  await shared([offer("Repeated omission")], "origin", "next", "later");
+  const { ask, step } = T3;
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  try {
+    for (const plan of [milestone, epic]) for (const later of [false, true]) {
+      const name = plan === epic ? "plan-1" : "milestone-1";
+      unstarted = name;
+      if (later) beforeStep(`${name}-again/checkout`, () => { write("ROADMAP.md", name); commit("docs: plan"); });
+      const { hints } = await plan(false);
+      assert.match(hints, /Repeated omission/);
+      if (later) assert.equal(section(`${name}-again`), "(none)");
+      else assert.match(section(`${name}-again`), /Repeated omission/);
+      T3.step = step;
+    }
+  } finally {
+    unstarted = undefined;
+    Object.assign(T3, { ask, step });
+  }
+});
+
 test("planning goes without a hint whose file changed or that a run withdrew", async () => {
   await shared([offer("Repeated omission")], "origin", "next", "later");
   write("runner.sh", "changed");
@@ -161,7 +184,7 @@ test("planning goes without a hint whose file changed or that a run withdrew", a
   commit("restore the runner");
   assert.match((await milestone(false)).hints, /Repeated omission/);
   const retract = runOf("withdraw");
-  const [note] = rowsOf(await retract.recall("coder-1").run());
+  const [note] = rowsOf(await recall(retract, "coder-1"));
   await learn(retract, [{ kind: "withdraw", id: note.id, evidence: "not applicable" }]);
   assert.equal((await milestone(false)).hints, "(none)");
 });

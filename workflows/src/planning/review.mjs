@@ -131,7 +131,7 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
 // The architect's thread: `opening` starts its first session, with `first` at the end of that brief, and each later
 // one goes on in it. `next`: the sessions that can start on its commit. `checkout`: its worktree, checked before each
 // session. A session gives its result, or null when it gave none and the owner ended the run. `turn.left()`: the worktree as
-// the last one left it. `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
+// the last one left it. `turn.hinted(text)`: the hints that the brief of its first turn has. `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
 export const architectOf = (tell, who, { next, checkout, ...opening }, first = "") => {
   let thread = null;
   let { at } = checkout;
@@ -153,7 +153,7 @@ export const architectOf = (tell, who, { next, checkout, ...opening }, first = "
     at = session.left;
     return session.value;
   });
-  return Object.assign(turn, { left: () => at, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
+  return Object.assign(turn, { left: () => at, hinted: (text) => { opening = { ...opening, hinted: { text, head: at.head } }; }, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
 };
 
 // A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the

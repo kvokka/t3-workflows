@@ -46,6 +46,10 @@ test("a gate repaired only in the working files does not pass for the committed 
   T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
   await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*t3.json has no script named ci/);
   assert.equal(git(platform, "branch", "--list", "epic/nocheck"), "");
+  // So does a limit that no CI can have.
+  commit(b, "t3.json", GATE);
+  commit(b, "mise.toml", "[env]\nCI_BUDGET_SECONDS = 0\n");
+  await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*CI_BUDGET_SECONDS must be a positive whole number/);
 });
 
 test("laws that a member's sessions cannot get end the epic before its first session, however many repositories it has", async () => {

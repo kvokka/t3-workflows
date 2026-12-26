@@ -1,7 +1,7 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
 
@@ -104,6 +104,17 @@ const linkedText = async (cwd, commit, file) => {
   const [, size] = /^\w+ blob (\d+)\n/.exec(said) ?? [];
   if (!size) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository`);
   return textOf(said.slice(end, end + Number(size)));
+};
+
+// Whether the working file is the one at a commit, as Git compares them: a checkout can write other ends of lines or the text of a filter. A link counts
+// as the file it leads to, or as a file with its target where Git makes no links.
+export const isCommitted = async (cwd, commit, file) => {
+  const [root, there] = await Promise.all([realpath(cwd), realpath(join(cwd, file)).catch(optional)]);
+  const mode = (await modesAt(cwd, commit, [file])).get(file);
+  if (!there || !mode) return !there && !mode;
+  const blobs = [await line(cwd, ["rev-parse", `${commit}:${file}`])];
+  if (mode === "120000") blobs.push((await bytesOf(cwd, ["cat-file", "--batch-check=%(objectname)", "--follow-symlinks"], { input: `${commit}:${file}\n` })).trim());
+  return blobs.includes(await line(cwd, ["hash-object", `--path=${relative(root, there)}`, "--", there]));
 };
 
 // A missing file or parent is fine. A link can turn a later write into a change of another file or checkout, even when

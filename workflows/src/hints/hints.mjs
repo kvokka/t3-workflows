@@ -21,7 +21,7 @@ const Note = S.Struct({
   withdrawn: S.Array(S.Struct(origin)),
 });
 const Book = S.Struct({ revision: S.String, notes: S.Array(Note) });
-const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array(S.Struct(hint)) });
+const Lookup = S.Struct({ head: S.String, shown: S.Number, invalidated: S.Number, hints: S.Array(S.Struct(hint)) });
 const Counts = S.Record(S.String, S.Number);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const prefix = "review-loop/hints/";
@@ -237,18 +237,19 @@ const relevant = (notes, include) => {
 // Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths. `at`: the worktree as the
 // run left it.
 const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(function* () {
-  const none = { shown: 0, invalidated: 0, hints: [] };
+  const { head } = at;
+  const none = { head, shown: 0, invalidated: 0, hints: [] };
   const entry = book(ctx.setup.project);
   const before = yield* read(entry);
   if (!before.notes.length) return none;
   const { worktree, base } = ctx.setup;
-  const head = yield* headOf(ctx);
+  yield* headOf(ctx);
   const query = new Set(words(ctx.task));
   const lines = error.split("\n").filter((line) => line.trim() && line !== RESULT_HEADING);
   const errors = lines.filter((line) => FAULT_LINE.test(line));
   for (const line of [...(errors.length ? errors.slice(-6) : lines.slice(-4)), ...blocking.slice(0, 8)])
     for (const word of words(line.slice(0, 320))) query.add(word);
-  const committed = yield* git(worktree, "diff", "--name-only", "--no-renames", "-z", base, at.head, "--");
+  const committed = yield* git(worktree, "diff", "--name-only", "--no-renames", "-z", base, head, "--");
   for (const path of [...committed.split("\0").filter(Boolean), ...uncommitted(at)]) {
     query.add(normalize(path));
     for (const w of words(path)) query.add(w);
@@ -265,16 +266,16 @@ const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(fun
   });
   const hints = select(ranked.filter((r) => r.hits));
   const invalidated = changed.filter((v) => hits(v.n, query)).length;
-  return { shown: hints.length, invalidated, hints };
+  return { head, shown: hints.length, invalidated, hints };
 });
 
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
 const STABLE = 2;
 const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
-const candidates = ({ projects, branch, platform, task }, since) => Effect.gen(function* () {
+const candidates = ({ projects, branch, platform, task }, at, since) => Effect.gen(function* () {
   const ranked = [];
   const query = new Set(words(task));
-  for (const { repo, project, worktree } of projects) {
+  for (const [i, { repo, project, worktree }] of projects.entries()) {
     const entry = book(yield* tryPromise(() => realpath(project)));
     const before = yield* read(entry);
     const notes = relevant(before.notes, (n) => !n.transient && independent(n, n.confirmations) >= STABLE);
@@ -282,7 +283,8 @@ const candidates = ({ projects, branch, platform, task }, since) => Effect.gen(f
     const input = { project, parent: platform && { epic: { platform } } };
     const setup = { worktree, branch };
     const ctx = { setup, input };
-    const head = yield* headOf(ctx);
+    const { head } = at[i];
+    yield* headOf(ctx);
     const visible = yield* scoped(setup, head, notes);
     const { matching } = yield* inspect(ctx, head, visible, [], since);
     if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
@@ -296,10 +298,10 @@ const candidates = ({ projects, branch, platform, task }, since) => Effect.gen(f
   return textOf(select(ranked));
 });
 
-// `watched(read)`: the lookup `read(at, since)`, with a look at the worktrees before and after it (`lookingAt`). A person can change one meanwhile,
+// `watched(read)`: the lookup `read(at, since)`, with a look at the worktrees before and after it (`lookingAt`), `at` in their order. A person can change one meanwhile,
 // and the step would keep the hints for their files.
 export const planningHints = (ctx, watched) => Effect.map(
-  step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched((_, since) => candidates(ctx, since))),
+  step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched((at, since) => candidates(ctx, at, since))),
   (result) => result.outcome === "done" ? result.value : "(none)",
 );
 
@@ -390,14 +392,14 @@ const prepare = (ctx, name, observations, session, commit) => Effect.gen(functio
 export const hintsOf = (ctx) => {
   let first = true;
   let session;
-  // `watched`: as for `planningHints`.
+  // The hints for the brief of a session, and the commit that they are for. `watched`: as for `planningHints`.
   const recall = (name, feedback = {}, watched = (read) => Effect.flatMap(tree(ctx.setup.worktree), read)) => Effect.gen(function* () {
     if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.setup.project)));
     first = false;
     const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched((at, since) => lookup(ctx, feedback, at, since)));
-    const hints = result.outcome === "done" ? result.value.hints : [];
+    const { hints, head } = result.outcome === "done" ? result.value : { hints: [] };
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
-    return textOf(hints);
+    return { text: textOf(hints), head };
   });
   // Corrections add evidence to the same thread. Only a fresh thread calls recall again.
   const recordBrief = (brief) => {

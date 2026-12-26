@@ -21,7 +21,7 @@ const git = (...args) => gitIn(worktree, ...args);
 const head = () => git("rev-parse", "HEAD");
 const write = (file, text) => writeFileSync(join(worktree, file), text);
 // The run stopped before it could look at what its scripts left.
-const unseen = () => { for (const [key, { logs }] of records) if (key.startsWith("scripts/")) records.set(key, { logs }); };
+const unseen = () => { for (const [key, { logs, first }] of records) if (key.startsWith("scripts/")) records.set(key, { logs, first, at: first }); };
 
 // Git keeps the time of a move by whole seconds, so it can leave open where HEAD stood.
 const MOVED = /A script in \S+ ended at \S+, and (?:HEAD in \S+ stood at \w+ then|Git does not show where HEAD in \S+ stood then).*\. Move your work away, then run t3 workflow resume paint/;
@@ -112,6 +112,23 @@ test("where the end of a script went down with its shells, a person decides abou
     }
 });
 
+test("a script that goes to another commit passes nothing, also not for the attempt that finds that commit there", async () => {
+  git("tag", "baseline");
+  git("commit", "--allow-empty", "-qm", "feat: work");
+  const at = await tree(worktree).run();
+  const step = { ...options, at };
+  for (const [n, script] of [(n) => ciOf(n, { ...step, ci: "git reset -q --hard baseline" }).run(), async (n) => (await checksOf(n, [{ command: "git reset -q --hard baseline", why: "try" }], step).run())[0]].entries())
+    for (const again of [() => {}, unseen]) {
+      records.clear();
+      for (const attempt of [1, 2, 3]) {
+        const said = await script(60 + n);
+        assert.deepEqual([said.code, said.stable, said.head, said.left.head], [0, false, at.head, git("rev-parse", "baseline")], `${n} ${attempt}`);
+        again();
+      }
+      git("reset", "-q", "--hard", at.head);
+    }
+});
+
 test("a commit that a person made after a script and took back is no reason for a question", async () => {
   // The log of Git has whole seconds. The script often ends in that of this commit, and the log then seems to show the one before.
   await setTimeout(1010);
@@ -186,13 +203,13 @@ test("where nobody can tell what a script left from what came later, a person ca
   }
 });
 
-test("a repeated script takes the commit of the first one, which no CI may make, and no later commit of a person", async () => {
+test("a repeated script goes on from the commit of the first one, which no CI may make, and from no later commit of a person", async () => {
   const at = await tree(worktree).run();
   const run = () => ciOf(22, { ...options, setup: { worktree, branch: "main" }, at, ci: "git commit --allow-empty -qm generated" }).run();
   await run();
   const first = head();
   const again = await run();
-  assert.deepEqual([again.head, again.stable], [first, false]);
+  assert.deepEqual([again.head, again.stable, git("rev-parse", "HEAD~")], [at.head, false, first]);
   unseen();
   await setTimeout(1010); // the log of Git has whole seconds
   git("commit", "--allow-empty", "-qm", "docs: mine");

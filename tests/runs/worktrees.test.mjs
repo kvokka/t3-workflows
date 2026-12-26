@@ -244,7 +244,7 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   const path = kept(branch);
   await setUp(epic, path);
   // From its creation on the store has how the run knows it.
-  const { time: _, ...word } = await lastWord(path, branch).run();
+  const { time: _, repo: __, ...word } = await lastWord(path, branch).run();
   assert.deepEqual(word, { run: "test", at: { head, branch, dirty: 0 } });
   const remove = (at = head) => removeWorktree({ path: project, worktree: path, head: at }, branch, "test").run();
   git(path, "switch", "--detach");

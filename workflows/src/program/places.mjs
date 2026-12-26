@@ -1,7 +1,7 @@
 // The program's branches and the worktrees its milestones are built in.
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { beforeStash } from "../git/obstacles.mjs";
-import { git, gitAfter, tree } from "../git/tree.mjs";
+import { gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
@@ -19,13 +19,10 @@ import { branchOf } from "./keys.mjs";
 import { beforeTaking, leftOf } from "./left.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
-// Staging before the stash would replace the original index, including conflict stages.
 export const shelve = (path, current, id) =>
   Effect.gen(function* () {
     const { branch, dirty } = current;
     if (!dirty) return;
-    if (yield* git(path, "ls-files", "--unmerged"))
-      return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
     yield* gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch));
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to

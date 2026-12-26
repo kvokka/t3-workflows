@@ -124,7 +124,7 @@ files. After a failed attempt, `persist` accepts more:
 
 | The attempt before | The next one accepts |
 | --- | --- |
-| Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work, unchanged |
+| Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work, unchanged. The rest stays, also the text in the folder after a commit of the one in the index |
 | Worked and gave no result | The state it left, also in the middle of a rebase of this branch. If its thread could still work at that time, the run looks for this state once the thread has stopped |
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
@@ -137,8 +137,11 @@ checkout or for a place in CI. After that wait, the run compares the checkout wi
 repository. `stillHere` in `runs/ownership.mjs` also checks who made the worktree. A shell that waits without its server ends
 at its turn.
 
+A script can leave another commit there, and a stop can take its result. The next attempt goes on from that commit, but still judges the one
+that the first attempt began with. For this reason, `scriptOf` in `runs/runs.mjs` keeps it as `first`. The result counts as unstable, and the work goes back to the coder.
+
 A run can end in any step, and the next one goes on in the same checkout. For this reason, the store has the last word on it
-(`runs/checkouts.mjs`): one record for each branch that some work needs there. It gives the run, the state that this run knew last, and the
+(`runs/checkouts.mjs`): one record for each branch that some work needs there. It gives the repository, the run, the state that this run knew last, and the
 `writer`: the session or script that has had the checkout since then. The look right before a session or a script adds the writer. The look at
 what it left takes that out again. A run also writes the record when it makes, borrows, or takes over a checkout. All this happens before T3 has
 the result of the step, so a cancellation between two steps loses nothing. The journal can't give this state, since
@@ -258,7 +261,7 @@ hints. `whileThere` looks at the checkout after such a read. If it finds another
 `unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
 The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
 touched after that state. A hint of a session belongs to the commit that the session left or reviewed. If `HEAD` has moved since, the run
-stores none.
+stores none. A person can also add a commit between the search and the start of a session. `attempt` then sends the brief without hints.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -283,6 +286,7 @@ A stash can't bring back these:
 
 - Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone. A person commits such a change,
   since a submodule that moves away loses its index
+- A file with a conflict. Git refuses the stash until a person resolves it
 - A folder in the place of a file that the index still has, and a link in the place of a folder
 - A new file that the index has and the folder no longer
 - A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
@@ -298,11 +302,11 @@ Out of the index and still in the folder, a file comes back as well, though `git
 
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
-A later commit can have it. `committed` in `git/work.mjs` accepts the same text and mode alone, by the digest that `tree` keeps. Where the index and the
-folder had two texts, it needs both.
+A later commit on the branch that needs the work can have it, even if another one takes it back. `committed` in `git/work.mjs` accepts the same text
+and mode alone, by the digest that `tree` keeps. Where the index and the folder had two texts, it needs both.
 Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch, or
-moved it, while it had uncommitted work. A stash of that work ends the wait. Each repository of an epic can have one with the same name, so it
-counts in the repository that knows the commit of the checkout.
+moved it, while it had uncommitted work. A stash of that work ends the wait. Each repository of an epic can have one with the same name. The
+record has the repository to look in.
 
 ### Worktrees of one repository
 

@@ -108,6 +108,8 @@ const intendedIn = async (cwd) => {
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
 // index and the files back. `other`: a person makes the stash, so the index stays as it is.
 export const beforeStash = async (cwd, { other } = {}) => {
+  const conflicts = fields(await bytesOf(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]));
+  if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
   await nothingHidden(cwd, "h");
   // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
   const [own, index] = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "index"])).split("\n");

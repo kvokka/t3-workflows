@@ -51,6 +51,7 @@ export const planOf = (ctx) =>
       projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo].path })),
     }, (read) => lookingAt(Effect.all(scouts.selected.map((repo) =>
       asRecorded(run.id, treeOf(ctx, repo), repo === PLATFORM ? turn.left() : { branch, head: places[repo].base, dirty: 0 }))), read));
+    turn.hinted(hints);
     let head; // the platform's commit the last checked draft stands on
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
     const answers = [];

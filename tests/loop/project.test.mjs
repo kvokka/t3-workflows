@@ -251,13 +251,49 @@ test("a loop pauses where somebody changed a file that it reads right after its 
   await assert.rejects(away(), /is no Git repository\. Put the one of the run back, then run t3 workflow resume away$/);
 });
 
+test("a loop judges the coder's commit, also where its CI went to another one and the run stopped before T3 had the result", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { replay } = await import("../support/runtime.mjs");
+  git(project, "tag", "baseline");
+  let built;
+  code = () => {
+    if (built) return {}; // the played agent runs again with the loop
+    built = true;
+    write(project, "feature", "built");
+    write(project, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "git reset -q --hard baseline && test -f feature" }] }));
+    commit(project);
+    return {};
+  };
+  for (const stop of [false, true]) {
+    records.clear();
+    calls.length = 0;
+    built = false;
+    git(project, "reset", "-q", "--hard", "baseline");
+    const h = replay();
+    const lose = (go) => (name, ...rest) => Effect.flatMap(go(name, ...rest), (value) => stop && name === "ci-1" ? Effect.sync(() => {
+      h.journal.delete(name);
+      throw new Error("the server stopped");
+    }) : Effect.succeed(value));
+    T3.step = Object.assign(lose(T3.step), { try: lose(T3.step.try) });
+    const go = () => h.run(loop.body({ project, task: "Work", ciCycles: 1 }, { id: `astray-${stop}` }));
+    if (stop) await assert.rejects(go(), /the server stopped/);
+    T3.step = h.step;
+    await assert.rejects(go(), /CI limit reached/, String(stop));
+    assert.match(JSON.stringify(h.journal.get("ci-1")), /git reset -q --hard baseline/);
+    assert.ok(!calls.includes("reviewer-1"));
+    T3.step = step;
+  }
+});
+
 test("a loop keeps nothing of an edit or a commit that somebody takes back while it reads the CI command and the budgets", async (t) => {
   const { step } = T3;
   t.after(() => { T3.step = step; commands.on = null; });
   const { beforeStep, replay } = await import("../support/runtime.mjs");
   const others = JSON.stringify({ scripts: [{ name: "ci", command: "echo personal" }] });
   code = () => ({});
-  const head = git(project, "rev-parse", "HEAD");
+  write(project, "mise.toml", "[env]\nCI_BUDGET_SECONDS = 77\n");
+  const head = commit(project);
   for (const [name, file, body] of [["ci-command", "t3.json", others], ["budgets", "mise.toml", "[env]\nCI_BUDGET_SECONDS = 1\n"], ["gate-1", "t3.json", others]]) for (const commits of [false, true]) {
     records.clear();
     const h = replay();
@@ -277,6 +313,7 @@ test("a loop keeps nothing of an edit or a commit that somebody takes back while
     });
     await h.run(loop.body({ project, task: "Work" }, { id: `glimpse-${name}` }));
     assert.doesNotMatch(JSON.stringify([...h.journal.values()]), /personal|ci: 1\b/, name);
+    assert.match(JSON.stringify(h.journal.get("budgets")), /ci: 77\b/);
     assert.equal(git(project, "rev-parse", "HEAD"), head);
     T3.step = step;
   }

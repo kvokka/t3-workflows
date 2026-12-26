@@ -2,9 +2,11 @@
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
 import { exec, quoted } from "../engine/exec.mjs";
+import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { beforeStash } from "../git/obstacles.mjs";
 import { STATUS } from "../git/read.mjs";
+import { commonAt } from "../git/registry.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
@@ -114,20 +116,17 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
           yield* tryPromise(() => beforeStash(cwd, { other: true }));
           return yield* Effect.fail(new Error(
             `Uncommitted changes in ${cwd} on ${branch}, which the new epic takes over from a commit or a stash. Commit them, or run git -C ${quoted(cwd)} stash push --include-untracked ` +
-            `--message ${quoted(stashName(branch))}, then resume.\n${yield* git(cwd, ...STATUS, "--porcelain")}`,
+            `--message ${quoted(stashName(branch))}, then resume.\n${forPeople(yield* git(cwd, ...STATUS, "--porcelain"))}`,
           ));
         }
       }
     }
     // Somebody can have moved a checkout, and the work in it went along.
-    for (const branch of branches) for (const [cwd, { run, at, time }] of yield* wordsOn(branch)) {
+    for (const branch of branches) for (const [cwd, { run, repo, at, time }] of yield* wordsOn(branch)) {
       if (seen.has(cwd) || !at?.dirty) continue;
-      // Each repository of the epic can have a stash of that name. The one of this checkout has the commit of the word.
-      const stashed = yield* Effect.all(Object.values(places).map((path) => Effect.gen(function* () {
-        const known = yield* exec("git", ["cat-file", "-e", `${at.head}^{commit}`], path);
-        return known.code === 0 && (yield* stashedSince(path, branch, time));
-      })));
-      if (stashed.includes(true)) continue;
+      // Each repository of the epic can have a stash of that name.
+      const home = Object.values(places).find((path) => commonAt(path) === repo);
+      if (home && (yield* stashedSince(home, branch, time))) continue;
       const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at });
       if (!yes) return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, which is no worktree of the epic any more. ` +
         `Move that back with git worktree move, then run t3 workflow resume ${self}. If the new epic can go on without the work, first run ${command}`)));

@@ -3,12 +3,23 @@
 // other changes in the same repository and for the reads, and a read waits for the changes, in every run and process.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { git, whereThere } from "./read.mjs";
 
 // The folder that all worktrees of a repository share. It carries the lock, which ends with the last process under it.
 export const commonOf = async (cwd) =>
   realpath((await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).replace(/\n$/, ""));
+// The same without a command, for a write of the store. Undefined where nothing of Git is.
+export const commonAt = (cwd) => {
+  const own = join(cwd, ".git");
+  if (!existsSync(own)) return undefined;
+  if (statSync(own).isDirectory()) return realpathSync(own);
+  const folder = resolve(cwd, readFileSync(own, "utf8").replace(/^gitdir: /, "").replace(/\n$/, ""));
+  const common = join(folder, "commondir");
+  return existsSync(common) ? realpathSync(resolve(folder, readFileSync(common, "utf8").replace(/\n$/, ""))) : folder;
+};
 
 // What goes in front of a command that changes the registrations, or with `reads` only reads them. `hooks`: the command can
 // start a hook of the project or a helper of Git, such as its credential cache. A service that one leaves running must not

@@ -214,9 +214,9 @@ export default workflow(
         Effect.gen(function* () {
           const reviewer = role === "reviewer";
           const checkout = { ...setup, at: reviewer ? { head: commit, dirty: 0 } : from, ...(!reviewer && { since }) };
-          const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking }, (read) => readingFor(run.id, checkout, read));
+          const hinted = correction ? undefined : yield* recall(name, { error: ci.error, blocking }, (read) => readingFor(run.id, checkout, read));
           const render = (ciResult) => fill(prompt, {
-            ...context, hints, ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
+            ...context, hints: hinted?.text ?? "", ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
             ...(reviewer && { worktree: readingCopy(run.id, name) }),
           }) + more;
           const full = correction ? more : render(context.ciResult);
@@ -229,7 +229,7 @@ export default workflow(
             timeout,
             quiet: LOOP_QUIET,
             returns,
-            brief: full,
+            brief: full, hinted,
             ...(!correction && !reviewer && ci.tested && { compact: () => render(ci.feedback) }),
           });
           const result = yield* loopSlot(action);

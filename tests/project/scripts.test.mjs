@@ -1,6 +1,6 @@
 // The commands a project gives the workflows in its t3.json, read as data.
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -28,11 +28,6 @@ test("a gate that must be the committed one is refused while the working file di
   const { head, path, write } = project(t, { scripts: [ci] });
   const differs = /Working files differ from .*t3\.json/;
   assert.equal(await gateIn(path, head, true), "make check");
-  write(`${JSON.stringify({ scripts: [ci] })}\r\n`);
-  await assert.rejects(gateIn(path, head, true), differs, "a line more");
-  git(path, "commit", "-qam", "a last line");
-  write(`${JSON.stringify({ scripts: [ci] })}\n`);
-  assert.equal(await gateIn(path, git(path, "rev-parse", "HEAD"), true), "make check");
   write({ scripts: [{ ...ci, command: "true" }] });
   await assert.rejects(gateIn(path, head, true), differs);
   rmSync(join(path, "t3.json"));
@@ -45,11 +40,45 @@ test("a gate that must be the committed one is refused while the working file di
   await assert.rejects(gateIn(path, git(path, "rev-parse", "HEAD"), true), differs);
 });
 
+test("a gate is the committed one in each form that Git gives its file in a checkout", async (t) => {
+  for (const [name, attributes, settings, links] of [["ends of lines", "*.json text eol=crlf"], ["a keyword", "*.json ident"], ["a link", "*.json text eol=crlf", [], true], ["no links", "", ["core.symlinks", "false"], true]]) {
+    const { path, write } = project(t, `${JSON.stringify({ scripts: [ci], note: "$Id$" })}\n`);
+    if (links) {
+      git(path, "mv", "t3.json", "config.json");
+      symlinkSync("config.json", join(path, "t3.json"));
+    }
+    writeFileSync(join(path, ".gitattributes"), `${attributes}\n`);
+    git(path, "add", ".");
+    git(path, "commit", "-qm", "a form");
+    const head = git(path, "rev-parse", "HEAD");
+    if (settings?.length) git(path, "config", ...settings);
+    for (const file of ["t3.json", ...(links ? ["config.json"] : [])]) {
+      rmSync(join(path, file));
+      git(path, "restore", file);
+    }
+    assert.equal(git(path, "status", "--porcelain"), "", name);
+    assert.equal(await gateIn(path, head, true), "make check", name);
+    if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
+  }
+});
+
 test("a project without t3.json or without the script has no gate, and the error names the project and the commit", async (t) => {
   const { head, path } = project(t);
   assert.deepEqual(await scriptsIn(path, head), []);
   await assert.rejects(gateIn(path, head), /shop\/t3\.json has no script named ci/);
   await assert.rejects(checkGates({ api: { path, base: head } }), (error) => error.message.startsWith(`api at ${head}: `) && /no script named ci/.test(error.message));
+});
+
+test("a run needs a limit it can use for the CI of each project", async (t) => {
+  const { path, head } = project(t, { scripts: [ci] });
+  await checkGates({ api: { path, base: head } });
+  for (const [value, works] of [["0", false], ["-1", false], ["1", true]]) {
+    writeFileSync(join(path, "mise.toml"), `[env]\nCI_BUDGET_SECONDS = ${value}\n`);
+    git(path, "add", ".");
+    git(path, "commit", "-qm", "a limit");
+    const checked = checkGates({ api: { path, base: "HEAD" } });
+    await (works ? checked : assert.rejects(checked, /^Error: api at HEAD: CI_BUDGET_SECONDS must be a positive whole number of seconds/));
+  }
 });
 
 test("a t3.json that cannot be taken as it reads is refused", async (t) => {

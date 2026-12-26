@@ -1,7 +1,7 @@
 // What the builds of a milestone that did not end leave for the run that goes on: their branches, the stashes of what
 // was uncommitted, and where their loops stood. And a checkout brought back to the program's branch without losing any.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { startedBy, wordKey } from "../support/records.mjs";
@@ -78,7 +78,7 @@ test("an attempt stopped in the middle of a merge with a conflict keeps its chec
   assert.throws(() => s.git("merge", program));
   s.write("untracked", "work");
   const [conflicts, conflict] = [s.git("ls-files", "--unmerged"), s.file()];
-  await assert.rejects(home(s.path, program, ["epic/11111111"], "next").run(), /Resolve.*conflict/);
+  await assert.rejects(home(s.path, program, ["epic/11111111"], "next").run(), /Git stashes nothing in \S+store beside the conflicts in f$/);
   assert.equal(s.git("ls-files", "--unmerged"), conflicts);
   assert.equal(s.file(), conflict);
   assert.equal(s.git("branch", "--show-current"), "epic/11111111");
@@ -184,7 +184,7 @@ test("going home refuses a branch it does not know, and shelves an untracked fil
   assert.equal(readFileSync(join(s.path, "new"), "utf8"), "unfinished");
   const at = await home(s.path, program, [built], "next").run();
   const { time, ...word } = records.get(wordKey(s.path, program));
-  assert.deepEqual([word, typeof time], [{ run: "next", at }, "number"]);
+  assert.deepEqual([word, typeof time], [{ run: "next", repo: realpathSync(join(s.path, ".git")), at }, "number"]);
   assert.equal(s.git("stash", "show", "--include-untracked", "--name-only"), "new");
   assert.equal(readFileSync(join(s.path, "ignored"), "utf8"), "local state");
   assert.equal(s.git("status", "--porcelain", "-uall"), "");

@@ -1,7 +1,7 @@
 // The commands on the issue of an epic or of a review loop: a resume starts a new epic with the work of the ones before.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { wordKey } from "../support/records.mjs";
@@ -162,10 +162,11 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   const lent = join(home, "o", "lent"), moved = join(home, "o", "elsewhere");
   git(root, "worktree", "add", "-q", lent, "epic/e0");
   writeFileSync(join(lent, "draft"), "work");
-  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] }, time: Date.now() } };
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", repo: realpathSync(join(root, ".git")), at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] }, time: Date.now() } };
   git(lent, "switch", "-q", "--detach");
   git(root, "worktree", "move", lent, moved);
-  // Another repository of the epic has a stash of that name. The draft isn't in it.
+  // Another repository of the epic has a stash of that name, and all commits as well. The draft isn't in it.
+  git(apiRepo, "fetch", "-q", root, "epic/e0");
   writeFileSync(join(apiRepo, "of-api"), "work");
   git(apiRepo, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
   await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more\. Move that back with git worktree move, then run t3 workflow resume run\. If the new epic can go on without the work, first run t3 workflow store set 'accepted\/after-e0\/\w+' true/);
@@ -190,6 +191,31 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   mkdirSync(join(lent, "t3.json"));
   writeFileSync(join(lent, "t3.json/local"), "mine");
   await assert.rejects(on("/t3 resume", { seed }), /No stash can keep t3\.json in \S+lent and bring it back/);
+});
+
+test("the errors of a resume about a checkout that somebody had lent settle a conflict and name no credential", async (t) => {
+  await left();
+  process.env.NPM_TOKEN = "synthetic-name";
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  const lent = join(home, "o", "lent conflict");
+  git(root, "worktree", "add", "-q", lent, "epic/e0");
+  const change = (text) => { writeFileSync(join(lent, "guide"), text); git(lent, "add", "guide"); git(lent, "commit", "-qm", "docs: guide"); };
+  change("mine");
+  git(lent, "switch", "-qc", "epic/other", "HEAD~");
+  change("theirs");
+  git(lent, "switch", "-q", "epic/e0");
+  assert.throws(() => git(lent, "merge", "-q", "epic/other"));
+  writeFileSync(join(lent, `draft-${process.env.NPM_TOKEN}`), "work");
+  const said = () => on("/t3 resume").then(assert.fail, ({ message }) => message);
+  assert.match(await said(), /^Git stashes nothing in \S+lent conflict beside the conflicts in guide\. Resolve them and stage these files, then resume the run$/);
+  writeFileSync(join(lent, "guide"), "settled");
+  git(lent, "add", "guide");
+  const next = await said();
+  assert.match(next, /\?\? draft-\[secret\]/);
+  assert.doesNotMatch(next, /synthetic-name/);
+  execFileSync("sh", ["-ec", /or run (git .*?), then resume\./.exec(next)[1]], { stdio: "pipe" });
+  await on("/t3 resume");
+  assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
 });
 
 test("a resume of an ended epic waits for a file that somebody took out of the checkout they had lent to it", async () => {

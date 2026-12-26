@@ -28,10 +28,10 @@ const place = (more) => ({ worktree, branch: "main", ...more });
 const put = (file, text = "work") => writeFileSync(join(worktree, file), text);
 const now = () => tree(worktree).run();
 const accept = (said) => records.set(/first run t3 workflow store set '([^']+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
-const word = async (branch = "main") => { const { time, ...rest } = await lastWord(worktree, branch).run() ?? {}; return time ? rest : null; };
+const word = async (branch = "main") => { const { time, repo, ...rest } = await lastWord(worktree, branch).run() ?? {}; return time && repo ? rest : null; };
 const take = async (more) => takenOver("next", place(more), await lastWord(worktree, "main").run()).run();
 const said = (run) => run.then(assert.fail, ({ message }) => message);
-const gone = async () => (await takenAway(worktree, "main", await now()).run())?.paths ?? null;
+const gone = async (branch = "main") => (await takenAway(worktree, branch, await now()).run())?.paths ?? null;
 // The session `coder-2` of the cancelled run `one` has had the checkout since the state `at`, and did something last at `updatedAt`.
 const writing = async (at, updatedAt = new Date().toISOString()) => {
   commands.runs.one = { run: { runId: "one", workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }] };
@@ -185,15 +185,26 @@ test("a recovery misses a lost edit also from another branch, whose commits have
   put("f", "milestone\n");
   git(worktree, "commit", "-qam", "feat: milestone");
   put("f", "edited\n");
-  await noted("one", place(), await now()).run();
+  await noted("one", place({ branch: "milestone" }), await now()).run();
   git(worktree, "restore", "f");
   git(worktree, "switch", "-q", "main");
-  assert.deepEqual(await gone(), ["f"]);
+  assert.deepEqual(await gone("milestone"), ["f"]);
   // A commit on the branch of that work has it.
   git(worktree, "switch", "-q", "milestone");
   put("f", "edited\n");
   git(worktree, "commit", "-qam", "feat: edit");
   git(worktree, "switch", "-q", "main");
+  assert.equal(await gone("milestone"), null);
+});
+
+test("a recovery looks for the work on the branch that needs it, also where the session had left another one", async () => {
+  git(worktree, "switch", "-qc", "aside");
+  put("f", "edited\n");
+  await noted("one", place(), await now()).run();
+  git(worktree, "commit", "-qam", "feat: edit");
+  git(worktree, "switch", "-q", "main");
+  assert.deepEqual(await gone(), ["f"], "the next session goes on without that commit");
+  git(worktree, "merge", "-q", "--ff-only", "aside");
   assert.equal(await gone(), null);
 });
 

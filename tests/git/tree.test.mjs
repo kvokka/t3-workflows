@@ -160,9 +160,9 @@ test("a credential in the name of a file stays out of the state of the checkout 
   const left = await tree(path).run();
   assert.deepEqual(left.work.map((one) => Buffer.from(one.slice(20), "latin1").toString()).sort(), ["of [secret]", other]);
   assert.deepEqual(await tree(path).run(), left);
-  assert.deepEqual(await vanished(path, left, left).run(), []);
+  assert.deepEqual(await vanished(path, left, left, "main").run(), []);
   writeFileSync(join(path, mine), "more");
   assert.notDeepEqual(await tree(path).run(), left);
   rmSync(join(path, mine));
-  assert.deepEqual(await vanished(path, await tree(path).run(), left).run(), ["of [secret]"]);
+  assert.deepEqual(await vanished(path, await tree(path).run(), left, "main").run(), ["of [secret]"]);
 });

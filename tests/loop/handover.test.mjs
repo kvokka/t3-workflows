@@ -37,7 +37,7 @@ const scene = ({ acts = {}, ci = "true", checks, input = {} } = {}) => {
   s.play = () => history.run(loop.body({ project, task: "Work", ci, ...input }, { id }));
   return s;
 };
-const wordOn = async ({ project }) => { const { time: _, ...word } = await lastWord(project, "main").run(); return word; };
+const wordOn = async ({ project }) => { const { time: _, repo: __, ...word } = await lastWord(project, "main").run(); return word; };
 const put = (name) => ({ at }) => { writeFileSync(at(name), "work"); };
 const commit = ({ project }) => { git(project, "add", "."); git(project, "commit", "-qm", "feat: work"); };
 
@@ -130,6 +130,26 @@ test("a commit of the text in the index alone hides no text of the folder that i
   assert.equal((await s.play()).disposition, "passed");
   assert.equal(git(s.project, "show", "HEAD:price"), whole);
 });
+
+for (const [what, text, more] of [["of that text alone", "staged and more"], ["and an edit of the other text", "another", /, changed since\..* Move your work away/], ["and then of the other one, beside a later edit,", "another", /, changed since\..* Move your work away/],
+  ["and another file", "staged and more", /with 2 uncommitted paths/]])
+  test(`the next coder ${more ? "waits for a person" : "goes on"} after a commit of the text in the index ${what}, while the folder has a text of its own`, async () => {
+    const s = scene({ acts: {
+      "coder-1": ({ project, at }) => { writeFileSync(at("price"), "staged"); git(project, "add", "price"); writeFileSync(at("price"), "staged and more"); return { status: "ci" }; },
+      "coder-2": () => ({ outcome: "failed", reason: "the agent could not be started: no seat" }),
+      "coder-2-again": commit,
+    } });
+    T3.ask = () => Effect.sync(() => {
+      git(s.project, "commit", "-qm", "feat: set a price");
+      if (what.includes("then")) git(s.project, "commit", "-qam", "feat: set the rest");
+      writeFileSync(s.at("price"), text);
+      if (what.includes("file")) writeFileSync(s.at("personal"), "mine");
+      return { value: { choice: "again" } };
+    });
+    if (more) return void await assert.rejects(s.play(), more);
+    assert.equal((await s.play()).disposition, "passed");
+    assert.equal(git(s.project, "show", "HEAD:price"), text);
+  });
 
 test("a summary after a coder that nobody could look at starts only once a person has taken their own work away", async () => {
   const s = scene({ acts: {

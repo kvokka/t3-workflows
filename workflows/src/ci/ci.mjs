@@ -84,24 +84,30 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
   }
 });
 
-const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
+const sameCommit = (one, other) => one.branch === other.branch && one.head === other.head;
+const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end.dirty;
 
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
-// its log goes, and `ended` how the script left the worktree.
+// its log goes, and `ended` how the script left the worktree. `judged`: the commit that the script is for. An earlier attempt can have gone to
+// another one, and that one passes nothing.
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void, ended: (_, left) => noted(run, setup, left) };
+  if (!at) {
+    const start = yield* asLeft(run, onBranch(setup, head));
+    return { start, judged: start, starting: () => Effect.void, ended: (_, left) => noted(run, setup, left) };
+  }
   // T3 can have stopped after the script and before the result of this step. Nothing of the run has changed the worktree since then.
-  const { begun, at: known = at, over, starting, ended } = yield* scriptOf(run, name);
+  const { begun, first, at: known = at, over, starting, ended } = yield* scriptOf(run, name);
   const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
+  const judged = first ?? start;
   return {
-    start,
+    start, judged,
     // The next attempt of this step needs the one, and the next run the other.
-    starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start), noted(run, setup, start, name))),
-    ended: (log, left) => T3.store.transaction(Effect.andThen(ended(log, left), noted(run, setup, left))),
+    starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))),
+    ended: (log, left) => T3.store.transaction(Effect.andThen(ended(log, left, judged), noted(run, setup, left))),
   };
 });
-// The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
+// The command `ci` on the checkout as it stands; with `project` the one its commit names, which `ci` then is as well. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
 // loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
 export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budgets, prints }) =>
@@ -109,22 +115,22 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const { start, starting, ended } = yield* startOf(id, `ci-${round}`, setup, at, head);
-    if (project) ci = yield* ciOfProject(worktree, start.head);
+    const { start, judged, starting, ended } = yield* startOf(id, `ci-${round}`, setup, at, head);
+    if (project && sameCommit(start, judged)) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
     const log = join(folder, "ci.log");
     yield* starting(log);
     const run = yield* logged(id, ci, log, setup, start, budgets.ci, prints);
     const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left));
-    const stable = unchanged(start, end);
+    const stable = unchanged(start, end) && sameCommit(judged, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
     if (!stable) {
       const changes = (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
       feedback.excerpt += `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`;
     }
-    return { ...run, ...start, ci, stable, left: end, ...feedback };
+    return { ...run, ...start, head: judged.head, branch: judged.branch, ci, stable, left: end, ...feedback };
   });
 
 // The checks `asked` of a coder, each in a step of its own, so none runs again for the sake of a later one. One can run after a
@@ -143,11 +149,11 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
       const last = at;
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
         const log = join(yield* folderOf(logs, name), "check.log");
-        const { start, starting, ended } = yield* startOf(id, name, setup, last);
+        const { start, judged, starting, ended } = yield* startOf(id, name, setup, last);
         yield* starting(log);
         const ran = yield* logged(id, one.command, log, setup, start, CHECK_SECONDS, prints);
         const left = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left));
-        return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
+        return { ...one, ...ran, head: judged.head, stable: unchanged(start, left) && sameCommit(judged, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));
     }

@@ -92,14 +92,14 @@ T3.step = fakeStep((name, options, body) => {
     ({ message }) => Effect.succeed({ outcome: "failed", reason: message }));
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
-  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed("");
+  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed({ id: "", head: "" });
   if (name.endsWith("/copy-gone")) return Effect.succeed(null);
   if (/\/laws(?:-after)?$/.test(name)) return Effect.succeed({ outcome: "done", value: null });
   if (name.endsWith("/left")) return Effect.succeed(clean);
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|tree|gate-tree)-/.test(name)) return Effect.succeed(stands = clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
-  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
+  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { head: "h", shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
 });
 T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {

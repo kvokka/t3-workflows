@@ -7,7 +7,7 @@ import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree, vanished } from "../git/tree.mjs";
+import { besideCommits, git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 import { noted } from "./words.mjs";
 
@@ -85,8 +85,9 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const current = yield* tree(worktree);
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const { work = [] } = current;
-  const known = !left || work.every((path) => left.work?.includes(path)); // nothing of somebody else is there
-  const same = left && known && (current.dirty === left.dirty || (mended && current.head !== left.head && !(yield* vanished(worktree, current, left)).length));
+  const since = left && mended && current.head !== left.head ? yield* besideCommits(worktree, current, left) : null;
+  const known = !left || (since ? !since.strange : work.every((path) => left.work?.includes(path))); // nothing of somebody else is there
+  const same = left && known && (current.dirty === left.dirty || (since && !since.gone));
   const changed = left && !same;
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +

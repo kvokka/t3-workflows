@@ -236,6 +236,18 @@ test("the last CI of an epic and of a program begins only in the clean checkout 
     }
 });
 
+test("the last CI has the time that its commit gives", async () => {
+  git("switch", "-qc", program);
+  write("mise.toml", "[env]\nCI_BUDGET_SECONDS = 1\n");
+  git("add", "mise.toml");
+  commitGate([{ name: "ci", command: "sleep 9" }]);
+  provenTo(worktree, program);
+  const began = Date.now();
+  const { failed } = await recheck({ id: "timed" }, program, { repo: "platform", worktree, head: head(), creator: program }).run();
+  assert.match(failed, /failed CI/);
+  assert.ok(Date.now() - began < 8000);
+});
+
 test("a change that somebody made after the last CI of an epic and of a program goes away by the advice of its error, and no run takes it for its own", async (t) => {
   t.after(() => { commands.on = null; });
   git("switch", "-qc", program);

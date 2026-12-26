@@ -142,20 +142,33 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
     return false;
   });
 });
-// The uncommitted paths of `at` that the later state `found` has no more, and that no commit has since. A deletion of a file has none of its
-// work. Also those with another content in the index than in the folder, where one of the two is left. `time`: only what somebody took away after that.
-export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
+const inCommits = (cwd, parts, from, to) => committed(cwd, parts, from, to, (path) => versionAt(placeOf(cwd, path)));
+const missingFrom = (found, at) => {
   const now = (found.work ?? []).map(partOf);
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
   const [any, inFolder, twice] = [now, now.filter(({ gone }) => !gone), now.filter(({ apart }) => apart)].map(pathsOf);
-  const missing = (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
-  // What the commits have since, on the branch of that work.
-  const tip = missing.length && ((await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(at.branch).toString("latin1")}`])).trim() || found.head);
-  const there = tip && tip !== at.head ? await committed(cwd, missing, at.head, tip, (path) => versionAt(placeOf(cwd, path))) : new Set();
+  return (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
+};
+// The uncommitted paths of `at` that the later state `found` has no more, and that no commit on `branch` has since. A deletion of a file has none of
+// its work. Also those with another content in the index than in the folder, where one of the two is left. `time`: only what somebody took away
+// after that.
+export const vanished = (cwd, found, at, branch, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
+  const missing = missingFrom(found, at);
+  if (!missing.length) return [];
+  const tip = (await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(branch).toString("latin1")}`])).trim() || found.head;
+  const there = await inCommits(cwd, missing, at.head, tip);
   const gone = [];
   for (const { one, staged, path } of missing) if (!there.has(one) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;
 }));
+// What a person changed in the uncommitted work of `at` beside the commits they made since. `strange`: whether `found` has something else than that
+// work. `gone`: whether it lacks a part that no commit has. A part can stand there on its own once the rest of its file is in a commit.
+export const besideCommits = (cwd, found, at) => tryPromise(async () => {
+  const missing = missingFrom(found, at), there = await inCommits(cwd, missing, at.head, found.head);
+  const rests = new Set(missing.filter(({ one }) => there.get(one)?.rest).map(({ path }) => path));
+  const parts = (found.work ?? []).filter((one) => !at.work?.includes(one)).map(partOf);
+  return { strange: parts.some(({ path, staged }) => staged || !rests.has(path)), gone: missing.some(({ one }) => !there.has(one)) };
+});
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can
 // move to an old one and a commit can name any date. A move of HEAD writes its own file or that of the branch. The files that a

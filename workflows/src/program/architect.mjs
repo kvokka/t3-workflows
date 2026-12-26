@@ -64,6 +64,7 @@ export const architect = (c) =>
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
+    turn.hinted(hints);
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;

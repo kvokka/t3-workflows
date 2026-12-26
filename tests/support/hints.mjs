@@ -57,7 +57,7 @@ const commit = (message, cwd = project) => {
 };
 const session = (id, { cwd = project, worktree = cwd, branch = "main", base = "start", ci, parent, query = task } = {}) =>
   ({ worktree, ...hintsOf({ input: { project: cwd, ci, parent }, run: { id }, setup: { project: cwd, worktree, branch, base }, task: query }) });
-const recall = (who, name = "reviewer-1") => who.recall(name).run();
+const recall = async (who, name = "reviewer-1") => (await who.recall(name).run()).text;
 // `commit`: the one the session saw.
 const learn = async (who, items = [report], name = "coder-1", brief, commit = git(who.worktree, "rev-parse", "HEAD")) => {
   if (brief) who.recordBrief(brief);

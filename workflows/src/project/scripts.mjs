@@ -1,7 +1,8 @@
 // The commands a project gives the workflows, in the `scripts` of its t3.json. They are read as data and never run here.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { optional, textAt } from "../git/read.mjs";
+import { isCommitted, optional, textAt } from "../git/read.mjs";
+import { budgetsIn } from "./budgets.mjs";
 
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const text = (x) => typeof x === "string" && x.trim().length > 0;
@@ -28,14 +29,11 @@ const parse = (source, file) => {
 };
 
 // The scripts at `commit`, or of the working files. `compare` refuses a commit the working file differs from: a gate
-// that only the working copy or an ignored file has would check something nobody committed. A checkout can write other ends of lines, which
-// mean nothing in JSON.
+// that only the working copy or an ignored file has would check something nobody committed.
 export const scriptsIn = async (cwd, commit, compare = false) => {
   const file = commit ? `${cwd}@${commit}:t3.json` : join(cwd, "t3.json");
-  const working = () => readFile(join(cwd, "t3.json"), "utf8").catch(optional);
-  const source = commit ? await textAt(cwd, commit, "t3.json") : await working();
-  const lines = (text) => text?.replaceAll("\r\n", "\n");
-  if (compare && lines(source) !== lines(await working())) throw Object.assign(new Error(`Working files differ from ${commit}: ${cwd}/t3.json`), { differs: source !== undefined });
+  const source = commit ? await textAt(cwd, commit, "t3.json") : await readFile(join(cwd, "t3.json"), "utf8").catch(optional);
+  if (compare && !await isCommitted(cwd, commit, "t3.json")) throw Object.assign(new Error(`Working files differ from ${commit}: ${cwd}/t3.json`), { differs: source !== undefined });
   if (source === undefined) return [];
   const { scripts = [] } = parse(source, file);
   if (!Array.isArray(scripts)) throw new Error(`${file}: scripts must be an array`);
@@ -61,8 +59,8 @@ export const gateIn = async (cwd, commit, compare = false) => {
   if (!ci) throw new Error(`${cwd}/t3.json has no script named ci`);
   return ci;
 };
-// Every project of a run has a gate at the commit the run starts from.
+// Every project of a run has a gate and limits for it at the commit the run starts from.
 export const checkGates = async (projects) => {
   for (const [name, { path, base }] of Object.entries(projects))
-    await gateIn(path, base).catch((cause) => { throw new Error(`${name} at ${base}: ${cause.message}`, { cause }); });
+    await Promise.all([gateIn(path, base), budgetsIn(path, base)]).catch((cause) => { throw new Error(`${name} at ${base}: ${cause.message}`, { cause }); });
 };

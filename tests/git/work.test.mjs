@@ -25,16 +25,22 @@ const scene = async (leave) => {
   };
   await leave(s);
   const left = await tree(path).run();
-  return { left: left.work.map((one) => one.slice(17)).sort().join(), goneBy: async (change) => { await change(s); return vanished(path, await tree(path).run(), left).run(); } };
+  return { left: left.work.map((one) => one.slice(17)).sort().join(), goneBy: async (change) => { await change(s); return vanished(path, await tree(path).run(), left, "main").run(); } };
 };
 const BASE = "one\ntwo\nthree\nfour\n";
 const both = (name) => ({ run, save }) => { save(); run("add", name); save(); };
 const first = (name) => ({ run, save }) => { save(); run("restore", name); };
 const all = ({ save }) => save("-a");
+// The commit of a merge has the work, and neither side.
+const merge = (s) => {
+  s.run("stash", "-q"); s.run("switch", "-qc", "side"); s.save("--allow-empty"); s.run("switch", "-q", "main");
+  s.run("merge", "-q", "--no-ff", "--no-commit", "side"); s.run("stash", "apply", "-q"); all(s);
+};
 
 for (const [left, leave, ends] of [
   ["MM f", ({ halves }) => halves("f", `${BASE}five\n`, `${BASE}five\nsix\n`), {
     "both, one after the other": [both("f"), []], "the first, with the other still there": [({ save }) => save(), []], "the first alone": [first("f"), ["f"]], "the second alone": [all, ["f"]],
+    "both, and then of another name": [(s) => { both("f")(s); s.run("mv", "f", "list"); s.save(); }, []],
     "both and a later edit": [(s) => { both("f")(s); s.put("f", "later\n"); all(s); }, []],
   }],
   ["AM new", ({ halves }) => halves("new", "first\n", "second\n"), { "both, one after the other": [both("new"), []], "the first alone": [first("new"), ["new"]], "the second alone": [({ run, save }) => { run("add", "new"); save(); }, ["new"]] }],
@@ -46,16 +52,16 @@ for (const [left, leave, ends] of [
   ["D. f", ({ run }) => run("rm", "-q", "f"), { "the deletion": [({ save }) => save(), []], "another file there": [(s) => { s.put("f", "another\n"); s.run("add", "f"); s.save(); }, []] }],
   ["R. new", ({ run }) => run("mv", "f", "new"), { "the new name": [({ save }) => save(), []] }],
   [".M f", ({ put }) => put("f", "edited\n"), {
-    "the edit": [all, []], "another edit": [(s) => { s.put("f", "another\n"); all(s); }, ["f"]], "the edit and another one": [(s) => { all(s); s.put("f", "another\n"); all(s); }, []],
-    "the edit in a merge, and another one": [(s) => {
-      s.run("stash", "-q"); s.run("switch", "-qc", "side"); s.save("--allow-empty"); s.run("switch", "-q", "main"); s.run("merge", "-q", "--no-ff", "--no-commit", "side"); s.run("stash", "apply", "-q"); all(s); s.put("f", "another\n"); all(s);
-    }, []],
+    "the edit": [all, []], "the edit, and then of its reversal": [(s) => { all(s); s.run("revert", "--no-edit", "HEAD"); }, []],
+    "another edit": [(s) => { s.put("f", "another\n"); all(s); }, ["f"]], "the edit and another one": [(s) => { all(s); s.put("f", "another\n"); all(s); }, []],
+    "the edit in a merge": [merge, []], "the edit in a merge, and another one": [(s) => { merge(s); s.put("f", "another\n"); all(s); }, []],
     "the edit on a side whose files a merge left out, and another one": [(s) => {
       s.run("switch", "-qc", "side"); all(s); s.run("switch", "-q", "main"); s.save("--allow-empty"); s.run("merge", "-q", "-s", "ours", "side"); s.put("f", "another\n"); all(s);
     }, []],
   }],
   ["M. f", ({ put, run }) => { put("f", "edited\n"); run("add", "f"); }, { "the edit": [({ save }) => save(), []], "another edit": [(s) => { s.put("f", "another\n"); all(s); }, ["f"]] }],
-  ["?? new", ({ put }) => put("new", "text\n"), { "the file": [({ run, save }) => { run("add", "new"); save(); }, []], "another text": [({ run, save, put }) => { put("new", "another\n"); run("add", "new"); save(); }, ["new"]] }],
+  ["?? new", ({ put }) => put("new", "text\n"), { "the file": [({ run, save }) => { run("add", "new"); save(); }, []], "another text": [({ run, save, put }) => { put("new", "another\n"); run("add", "new"); save(); }, ["new"]],
+    "the file, and then of its removal": [({ run, save }) => { run("add", "new"); save(); run("rm", "-q", "new"); save(); }, []] }],
   [".A new", ({ put, run }) => { put("new", "text\n"); run("add", "-N", "new"); }, { "the file": [all, []] }],
   [".T f", ({ at }) => { rmSync(at("f")); symlinkSync("other", at("f")); }, { "the link": [all, []], "another link": [(s) => { rmSync(s.at("f")); symlinkSync("elsewhere", s.at("f")); all(s); }, ["f"]] }],
   [".M f", ({ at, put }) => { put("f", "edited\n"); chmodSync(at("f"), 0o755); }, { "the text and the mode": [all, []], "the text alone": [(s) => { chmodSync(s.at("f"), 0o644); all(s); }, ["f"]], "the mode alone": [(s) => { s.put("f", BASE); all(s); }, ["f"]] }],
