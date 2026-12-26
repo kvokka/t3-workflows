@@ -233,6 +233,25 @@ test("an edit of a run is its own also once the server has another account, whos
           for (let again = 0; again < 2; again++) await act();
           assert.deepEqual([last().title, last().body], ["Personal", want(words)], `${way}, ${lost}, ${before}`);
         }
+  // The account changes right before an edit goes out, and the reply gets lost or arrives. It can come back too.
+  for (const way of Object.keys(ways))
+    for (const lost of [true, false])
+      for (const then of ["new", "t3"]) {
+        const { hub, act, last, want } = await scene(way);
+        hub.on = (args, go) => {
+          if (args[1] !== "edit") return go();
+          hub.on = null;
+          hub.rewrite(args[2], "Personal words", "Personal");
+          hub.signIn("new");
+          const answer = go();
+          return lost ? refused("offline") : answer;
+        };
+        if (lost) await assert.rejects(act(), /offline/);
+        else await act();
+        hub.signIn(then);
+        for (let again = 0; again < 2; again++) await act();
+        assert.deepEqual([last().title, last().body], ["Personal", want("Personal words")], `${way}, ${lost}, ${then}`);
+      }
   // The edit never arrived, and a person wrote its very text with the account that the server gets later.
   const { hub, act, last, want } = await scene("pull");
   const text = want(last().body);
@@ -277,6 +296,26 @@ test("whoever writes beside each edit of a run ends its attempts, and once they 
           assert.ok(last().body === want(words) || (!changed && last().body === words), `${what}: ${last().body}`);
           assert.deepEqual([...records.keys()].filter((key) => key.startsWith("edits/")), [], what);
         }
+});
+
+test("a pull request gets back the line that closes its issue, or the step says that it could not, and lines of a person about other issues stay", async () => {
+  const theirs = `Example: Part of #45.<!-- closes -->\nPart of ${url.replace("/1", "/999")}.<!-- closes -->\n`;
+  const { hub, made, back, again } = await finished();
+  await back();
+  hub.rewrite(made().url, theirs + made().body);
+  await again();
+  assert.equal(made().body, `${theirs}Build it\n\n${closed}`);
+  await back();
+  let n = 0;
+  hub.on = (args, go) => {
+    const answer = go();
+    if (args[1] === "edit") hub.rewrite(args[2], `Comment ${++n}\n${held}`);
+    return answer;
+  };
+  await assert.rejects(again(), /pull\/2 leaves \S+issues\/1 open after its merge, since somebody wrote the old line back at each edit of the run\. Resume the run/);
+  hub.on = null;
+  await again();
+  assert.equal(made().body, `Comment ${n}\n${closed}`);
 });
 
 test("a person who writes at the moment of one edit after the other has their last words there", async () => {

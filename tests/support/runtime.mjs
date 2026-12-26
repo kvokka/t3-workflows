@@ -34,8 +34,8 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 // value or a function giving it. A thread not named has finished its work. `on(file, args, options)` is for whatever
 // else its scenario plays or watches: undefined lets a call go on. An answer is the text printed, a value printed as
 // JSON, refused(), or a promise of one. With `sealed` set, `age` prints that many bytes in place of its envelope, and
-// fails with none. `bare`: Codex has no plugin.
-export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined, hooks: [], bare: false };
+// fails with none. `bare`: Codex has no plugin. `token()`: that of the account `gh` is signed in with.
+export const commands = { gh: null, token: () => "token", threads: {}, runs: {}, on: null, sealed: undefined, hooks: [], bare: false };
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
   command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
@@ -65,7 +65,7 @@ const answer = (file, args, options) => {
   }
   const own = commands.on?.(file, args, options);
   if (own !== undefined) return own;
-  if (file === "gh" && commands.gh) return commands.gh(args, options);
+  if (file === "gh" && commands.gh) return args[0] === "auth" ? commands.token() : commands.gh(args, options);
   if (["claude", "codex"].includes(file) && !played(file)) return new Refusal("", "", "ENOENT");
   if (file !== "t3") return;
   const [what, verb, id] = args;

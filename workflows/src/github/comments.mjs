@@ -1,10 +1,10 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
 import { inputFile } from "../engine/scratch.mjs";
 import { identityOf } from "../settings/run.mjs";
-import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
+import { gh, ghResult, json, marked, ownUrl, signedIn } from "./gh.mjs";
 import { markerLine, unmarked } from "./markers.mjs";
-import { accountIn, accountsOn, proven, vouchedFor } from "./proof.mjs";
-import { COMMENT, digestOf, oursIn } from "./proven.mjs";
+import { accountIn, noteSaid, proven, vouchedFor } from "./proof.mjs";
+import { COMMENT, digestOf, newestIn } from "./proven.mjs";
 import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -38,7 +38,7 @@ const commentsOf = (fields, issue = "") =>
 const OWN = commentsOf(COMMENT); // what finding a run's own comment takes
 const COMMENTS = commentsOf(`id createdAt ${COMMENT} ${HISTORY} reactionGroups { content viewerHasReacted }`, "title body viewerDidAuthor");
 // Read every page in chronological order, including markers older than the newest page. `account`: the one that reads them.
-export const issueComments = (cwd, issue, query = COMMENTS) =>
+export const issueComments = (at, issue, query = COMMENTS) =>
   Effect.gen(function* () {
     let cursor;
     let result, account;
@@ -46,7 +46,7 @@ export const issueComments = (cwd, issue, query = COMMENTS) =>
     do {
       const args = ["api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`];
       if (cursor) args.push("-f", `cursor=${cursor}`);
-      const { data } = yield* json(cwd, ...args);
+      const { data } = yield* json(at, ...args);
       [result, account] = [data.resource, data.viewer?.id];
       nodes.push(...result.comments.nodes);
       const { hasNextPage, endCursor } = result.comments.pageInfo;
@@ -68,11 +68,11 @@ export const Said = S.Struct({
 export const revision = ({ id, digest }) => `${id}/${digest}`;
 const receipt = (id) => T3.store.entry(`comment-reads/${id}`, S.String);
 const eyes = (c) => c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted);
-// `read`: by the id of a comment, the digest a run has acknowledged. `shown`: the revisions this run has given out. `by`: as
-// in `oursIn`.
-export const fresh = (comments, trusted, read = new Map(), shown = new Set(), by = []) => {
+// `read`: by the id of a comment, the digest a run has acknowledged. `shown`: the revisions this run has given out. `own`:
+// the ids of those that runs are known to have written. After a change of account, no other sign tells them from a person's.
+export const fresh = (comments, trusted, read = new Map(), shown = new Set(), own = new Set()) => {
   const next = comments.map((c) => ({ ...c, digest: digestOf(c.body) })).filter((c) =>
-    !shown.has(revision(c)) && read.get(c.id) !== c.digest && !(oursIn(by)(c) && markerLine(c.body)) && !isCommand(c.body) &&
+    !shown.has(revision(c)) && read.get(c.id) !== c.digest && !own.has(c.id) && !(c.viewerDidAuthor && markerLine(c.body)) && !isCommand(c.body) &&
     strangerIn(trusted, c) === null &&
     // A T3 without the receipt takes the reaction for it. That survives an edit, so an edited comment is read again.
     (read.has(c.id) || c.lastEditedAt || !eyes(c)));
@@ -94,7 +94,8 @@ export const unread = (cwd, issue, runId, shown) =>
       const digest = Option.getOrNull(yield* receipt(id).get);
       if (digest) read.set(id, digest);
     }
-    const batch = fresh(comments.nodes, trusted, read, shown, yield* accountsOn(issue));
+    const own = new Set((yield* proven(issue, comments.nodes, null)).map(({ id }) => id));
+    const batch = fresh(comments.nodes, trusted, read, shown, own);
     // Bound journal entries without asking the agent to fetch a potentially different revision.
     for (const message of batch.comments) {
       if (message.body.length <= 4000) continue;
@@ -150,15 +151,20 @@ export const markRead = (cwd, batch) =>
   });
 
 // What a run finds on an issue before it comments there: the address of the comment under this marker, undefined without
-// one, and its own `account`.
-const saidOn = (run, cwd, issue, mark) => Effect.gen(function* () {
-  const { comments, account } = yield* issueComments(cwd, issue, OWN);
-  return { url: (yield* proven(issue, comments.nodes, yield* identityOf(run))).find((c) => markerLine(c.body) === mark)?.url, account };
+// one. Also its own account (`by`) and the number of the newest comment (`after`).
+const saidOn = (run, at, issue, mark) => Effect.gen(function* () {
+  const { comments: { nodes }, account } = yield* issueComments(at, issue, OWN);
+  return { url: (yield* proven(issue, nodes, yield* identityOf(run))).find((c) => markerLine(c.body) === mark)?.url, by: account, after: newestIn(nodes) };
 });
 export const commented = (...args) => Effect.map(saidOn(...args), ({ url }) => url);
 // A comment of the run `run` on an issue, one per marker; its address.
 export const comment = (run, cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const { url, account } = yield* saidOn(run, cwd, issue, mark);
-    return url ?? (yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(run, issue, marked(body, mark), account)));
+    const at = yield* signedIn(cwd);
+    const { url, ...sent } = yield* saidOn(run, at, issue, mark);
+    if (url) return url;
+    const text = yield* vouchedFor(run, issue, marked(body, mark), sent);
+    const made = yield* gh(at, "issue", "comment", issue, "--body", text);
+    yield* noteSaid(issue, text, made);
+    return made;
   });

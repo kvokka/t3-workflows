@@ -62,7 +62,7 @@ const placeOf = (target, branch) => `${target.url}/tree/${branch}`;
 // which tells it from the words of a person.
 const closes = (issue) => `Closes ${issue}.`;
 const heldOpen = (issue) => `Part of ${issue}.<!-- closes -->`;
-const HELD_OPEN = /Part of (\S+)\.<!-- closes -->/g;
+const closedBy = (body) => Array.from(body.matchAll(/Closes (\S+)\./g), ([, issue]) => issue);
 export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
@@ -88,7 +88,9 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
       }
     } else {
       // The same words as before a way back to draft: the merge closes the issue again, and people keep what they wrote.
-      yield* amend(cwd, "pr", open.url, (body) => body.replaceAll(HELD_OPEN, "Closes $1."));
+      const issues = closedBy(words.body);
+      if (!(yield* amend(cwd, "pr", open.url, (text) => issues.reduce((all, issue) => all.replaceAll(heldOpen(issue), closes(issue)), text))))
+        return yield* Effect.fail(new Error(`${open.url} leaves ${issues.join(" and ")} open after its merge, since somebody wrote the old line back at each edit of the run. Resume the run, which changes it.`));
     }
     yield* noteText(place, open.url, words);
     return open.url;

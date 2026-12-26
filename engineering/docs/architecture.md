@@ -199,7 +199,7 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 
 | Text | A run wrote it when |
 | --- | --- |
-| Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue. The present account of the server wrote it, or one that the store has for that issue |
+| Comment | The store has its address and the digest of its text. After a lost reply, the store has the digest with the account that sent it and the newest comment before it. Without the store, the key of the settings signed the text for that issue, and the present account of the server wrote it |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
 | Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation, and GitHub can account for each number before it. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
 
@@ -212,6 +212,11 @@ An issue can have the marker and none of these proofs, as a copy or after the lo
 have deleted the first text from the history, or an earlier issue. `pendingIssue` then
 refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
 
+A copy takes the place of no comment that somebody edited or deleted.
+
+A person can sign `gh` in with another account at any moment. For this reason, `signedIn` in `github/gh.mjs` takes the token
+once for a look and the write that follows from it. The store then has the account that wrote.
+
 `comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
 of that run, which the store keeps until its end.
 
@@ -221,7 +226,7 @@ When T3 stops between an effect and the entry in its journal, the step runs agai
 the text, or opened a closed issue again. `github/texts.mjs` sends the title and the text of an issue or a pull request once.
 Other words of the run go out again. When the reply to such a request gets lost, the history on GitHub shows whether
 the request arrived. `close` in `github/issues.mjs` stores how often people had opened the issue again before its comment.
-After one more reopening, a repeated close leaves the issue open. `adviseReopening` notes that the run asked a person to
+After one more reopening, a repeated close leaves the issue open. It counts them once more right before it closes. `adviseReopening` notes that the run asked a person to
 open it again. The next close then counts as the first one.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
@@ -299,7 +304,7 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, the accounts that wrote them, and the marker of an issue that a run made | Stays |
+| `records/<issue>` | `github` | Each comment a run wrote on the issue: the digest with the address, or with the account and the newest comment before it as long as GitHub hasn't answered. Also the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
 | `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each with its account, and the number of texts before it | Until the text has what the run needs |

@@ -5,6 +5,10 @@ case "$*" in *--help)
     echo blockedBy parent subIssues
     exit
     ;;
+  "auth token "*)
+    echo token
+    exit
+    ;;
 esac
 exec 3<>"/dev/tcp/127.0.0.1/$(<"$HOME/github-port")"
 printf '%s\0' "$#" "$PWD" "${GH_REPO-}" "${TRIAL_LOGIN-}" "$@" >&3

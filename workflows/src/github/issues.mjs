@@ -223,16 +223,19 @@ const closing = (issue, mark) => T3.store.entry(`closes/${digestOf(`${issue}\n${
 export const adviseReopening = (issue, mark) => closing(issue, mark).set({ reopened: 0, advised: true });
 const closeOnce = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const { data: { resource: { state, timelineItems: { filteredCount: reopened } } } } =
-      yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`);
+    const look = Effect.map(json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`), ({ data: { resource } }) =>
+      ({ state: resource.state, reopened: resource.timelineItems.filteredCount }));
+    const { state, reopened } = yield* look;
     let known = Option.getOrNull(yield* closing(issue, mark).get);
     const earlier = known?.said ?? (yield* commented(run, cwd, issue, mark));
     if (earlier && !known && state === "OPEN")
       return yield* Effect.fail(new Error(`This T3 server does not know whether a person opened ${issue} again after ${earlier}. It stays open. Close it if its work is done, then resume the run`));
     if (!known || known.advised) yield* closing(issue, mark).set(known = { reopened });
     const said = earlier ?? (yield* comment(run, cwd, issue, mark, body));
-    const due = reopened === known.reopened && !(known.said && state === "CLOSED");
     if (!known.said) yield* closing(issue, mark).set({ ...known, said });
+    // A person can have closed it and opened it again by now.
+    const now = yield* look;
+    const due = now.reopened === known.reopened && !(known.said && now.state === "CLOSED");
     if (due) yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return { said, due };
   });

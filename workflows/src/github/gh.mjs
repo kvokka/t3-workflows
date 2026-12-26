@@ -18,24 +18,36 @@ const PROOF = 2000; // for the signature in front of a record (proof.mjs)
 
 // The origin of a checkout: its `owner/repository`, and what `gh` calls it. Git expands `insteadOf` aliases.
 export const originOf = (cwd) => Effect.map(git(cwd, "remote", "get-url", "origin"), (origin) => ({ name: nameOf(origin), target: ghRepoAt(origin) }));
+// The place of a call: the folder of a checkout, or what `signedIn` made of it. A person can sign `gh` in with another account
+// at any moment. So a look and the write that follows from it go out with the same `token`, and what the look says of the
+// account holds for the write.
+export const signedIn = (cwd) => Effect.gen(function* () {
+  const origin = yield* originOf(cwd);
+  const parts = origin.target.split("/");
+  const { code, stdout, out } = yield* exec("gh", ["auth", "token", "--hostname", parts.length > 2 ? parts[0] : "github.com"], cwd);
+  const token = stdout.trim();
+  if (code !== 0 || !token) return yield* Effect.fail(new Error(`gh auth token: ${out.trim() || "it gave none"}`));
+  return { cwd, origin, token };
+});
 // A call of `gh` with its exit code, for a caller that has something to say about a refusal. `gh repo view` alone does
 // not know GH_REPO, so its caller names the repository. A query of `gh api` takes the repository for its placeholders alone.
-// `origin`: that of `cwd`, where the caller has it already. The T3 server starts a process for each look.
-export const ghResult = (cwd, args, origin) => Effect.gen(function* () {
+// `origin`: that of the checkout, where the caller has it already. The T3 server starts a process for each look.
+export const ghResult = (at, args, known) => Effect.gen(function* () {
+  const { cwd, origin = known, token } = typeof at === "string" ? { cwd: at } : at;
   const named = args[0] !== "api" || args.some((arg) => /\{(?:owner|repo)\}/.test(arg));
-  const env = named ? { ...process.env, GH_REPO: (origin ?? (yield* originOf(cwd))).target } : undefined;
+  const env = { ...process.env, ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }), ...(token && { GH_TOKEN: token, GH_ENTERPRISE_TOKEN: token }) };
   return yield* exec("gh", args, cwd, env);
 });
 const said = (args) => (r) =>
   r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}`));
-export const gh = (cwd, ...args) => Effect.flatMap(ghResult(cwd, args), said(args));
+export const gh = (at, ...args) => Effect.flatMap(ghResult(at, args), said(args));
 // Fails unless `url`, an issue or a comment, belongs to the origin of `cwd`, which it gives. Whose words count, where a run
 // starts and where it answers all follow from the checkout, so another repository's issue must not get in.
 export const ownUrl = (cwd, url, origin) => Effect.flatMap(origin ? Effect.succeed(origin) : originOf(cwd), (origin) => {
   const why = foreignIssue(url, origin.name, cwd);
   return why ? Effect.fail(new Error(why)) : Effect.succeed(origin);
 });
-export const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
+export const json = (at, ...args) => Effect.map(gh(at, ...args), JSON.parse);
 // What marks an issue or a comment as made by a run: an HTML comment, which GitHub does not show.
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
 const ARGUMENT = 131_071; // the bytes Linux passes gh in one argument
@@ -48,11 +60,11 @@ export const fit = (text, chars, bytes = ARGUMENT) => {
 };
 export const fits = (body) => [...body].length <= BODY_MOST;
 // Gives an issue or a pull request (`kind`) the text `body`. One of a person can be longer than an argument.
-export const giveBody = (cwd, kind, url, body) => Buffer.byteLength(body) <= ARGUMENT ? gh(cwd, kind, "edit", url, "--body", body)
+export const giveBody = (at, kind, url, body) => Buffer.byteLength(body) <= ARGUMENT ? gh(at, kind, "edit", url, "--body", body)
   : Effect.flatMap(tryPromise(() => mkdtemp(join(tmpdir(), "t3-text-"))), (folder) => Effect.ensuring(Effect.gen(function* () {
     const file = join(folder, "body.md");
     yield* tryPromise(() => writeFile(file, body));
-    return yield* gh(cwd, kind, "edit", url, "--body-file", file);
+    return yield* gh(at, kind, "edit", url, "--body-file", file);
   }), Effect.promise(() => rm(folder, { recursive: true, force: true }))));
 const cut = "… [text shortened]";
 const space = (mark) => BODY_MOST - PROOF - mark.length - 2;

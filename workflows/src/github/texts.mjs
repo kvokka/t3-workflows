@@ -1,6 +1,6 @@
 // The title and the text that a run gives an issue or a pull request. It sends them once. People edit both, also between the
 // effect of a step and its result in T3's journal, and what they wrote stays until the run has other words for the place.
-import { fits, giveBody, json } from "./gh.mjs";
+import { fits, giveBody, json, signedIn } from "./gh.mjs";
 import { digestOf } from "./proven.mjs";
 
 const S = Schema;
@@ -26,8 +26,8 @@ const NEWEST = 100;
 const FIELDS = `title body userContentEdits(first: ${NEWEST}) { totalCount nodes { diff deletedAt editor { ... on Node { id } } } }
   timelineItems(itemTypes: RENAMED_TITLE_EVENT, last: ${NEWEST}) { filteredCount nodes { ... on RenamedTitleEvent { currentTitle } } }`;
 const HISTORY = `query($url: URI!) { viewer { id } resource(url: $url) { ... on Issue { ${FIELDS} } ... on PullRequest { ${FIELDS} } } }`;
-const historyOf = (cwd, url) => Effect.gen(function* () {
-  const { data: { viewer, resource } } = yield* json(cwd, "api", "graphql", "-f", `query=${HISTORY}`, "-f", `url=${url}`);
+const historyOf = (at, url) => Effect.gen(function* () {
+  const { data: { viewer, resource } } = yield* json(at, "api", "graphql", "-f", `query=${HISTORY}`, "-f", `url=${url}`);
   if (!resource) return yield* Effect.fail(new Error(`GitHub shows nothing at ${url}`));
   const { title, body, userContentEdits: { totalCount, nodes }, timelineItems: { filteredCount, nodes: renamed } } = resource;
   return {
@@ -71,7 +71,7 @@ export const sending = (cwd, place, url, words, body) => Effect.gen(function* ()
 // other text has the words that count, and the change goes to these once more where they came between. Where it finds no
 // room, or somebody answers each edit with another one, people keep their words without it. The record goes once the text is
 // as it has to be. Where somebody writes before each edit instead, it stays with the error, and the next attempt goes on
-// from it. `change` of a changed text gives the same one.
+// from it. `change` of a changed text gives the same one. Gives whether the text has the change.
 const Edits = S.Array(S.Struct({ digest: S.String, before: S.Number, by: S.optional(S.String) }));
 const TRIES = 3; // the edits with the change
 const MOST = 2 * TRIES; // those and the ones that give people their words back
@@ -87,7 +87,8 @@ const wordsIn = ({ body, bodies, texts, editors }, edits) => {
 export const amend = (cwd, kind, url, change) => Effect.gen(function* () {
   const record = T3.store.entry(`edits/${encodeURIComponent(url)}`, Edits);
   for (let sent = 0; ; sent++) {
-    const now = yield* historyOf(cwd, url);
+    const at = yield* signedIn(cwd);
+    const now = yield* historyOf(at, url);
     const edits = Option.getOrNull(yield* record.get) ?? [];
     const words = wordsIn(now, edits);
     const next = change(words);
@@ -95,11 +96,12 @@ export const amend = (cwd, kind, url, change) => Effect.gen(function* () {
     const to = digest(next) === digest(now.body) || (room && sent < TRIES) ? next : words;
     if (digest(to) === digest(now.body)) {
       yield* record.delete;
-      return room ? undefined : yield* Effect.fail(new Error(`${url} has no room for what the run has to add, and has your text as you wrote it. Shorten it, then resume the run`));
+      return room ? digest(next) === digest(now.body) : yield* Effect.fail(new Error(`${url} has no room for what the run has to add, and has your text as you wrote it. Shorten it, then resume the run`));
     }
     if (sent === MOST) return yield* Effect.fail(new Error(`Somebody wrote into ${url} right before each of ${MOST} edits of the run, so their last text can be missing there. ` +
       "GitHub has it in the history of the text. Stop what writes there, then resume the run, which puts that text back"));
-    yield* record.set([...edits, { digest: digest(to), before: now.texts, ...(now.account && { by: now.account }) }]);
-    yield* giveBody(cwd, kind, url, to);
+    const edit = { digest: digest(to), before: now.texts, ...(now.account && { by: now.account }) };
+    yield* record.update((held) => [...Option.getOrNull(held) ?? [], edit]);
+    yield* giveBody(at, kind, url, to);
   }
 });

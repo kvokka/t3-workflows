@@ -52,6 +52,25 @@ test("a repeated close leaves an issue open that a person has opened again, wher
     }
 });
 
+test("an issue that a person closes and opens again while the run is about to close it stays open", async () => {
+  for (const lost of [true, false]) {
+    records.clear();
+    const hub = shop();
+    const issue = hub.issues.get(url);
+    const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+    hub.on = (args, go) => args[1] === "close" ? refused("offline") : go();
+    if (lost) await assert.rejects(finish(), /offline/);
+    let looks = 0;
+    hub.on = (args, go) => {
+      const answer = go();
+      if (args.join(" ").includes("REOPENED_EVENT") && ++looks === 1) issue.state = "CLOSED", hub.reopen(url);
+      return answer;
+    };
+    await finish();
+    assert.deepEqual([issue.state, closed(hub)], ["OPEN", lost ? 1 : 0]);
+  }
+});
+
 test("a close whose request got lost still closes the issue, also one that somebody had opened again before", async () => {
   const hub = shop();
   const issue = hub.issues.get(url);

@@ -24,19 +24,9 @@ const end = marker("epic", "abc", "end", "cancelled");
 const trusted = (login) => login === "owner";
 const said = { viewerDidAuthor: false, author: { login: "owner" } };
 const seen = [{ content: "THUMBS_UP", viewerHasReacted: true }, { content: "EYES", viewerHasReacted: true }];
-// GitHub with the issue `url`, whose comments come 100 at a time, as the real one gives them.
 const shop = () => {
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue(url, { title: "Goal", body: "Goal body" });
-  hub.on = (args, go) => {
-    const answer = go();
-    if (!args.join(" ").includes("comments(first:")) return answer;
-    const from = Number(args.find((a) => a.startsWith("cursor="))?.slice(7) ?? 0);
-    const { resource } = answer.data;
-    const { nodes } = resource.comments;
-    const pageInfo = { hasNextPage: nodes.length > from + 100, endCursor: String(from + 100) };
-    return { data: { ...answer.data, resource: { ...resource, comments: { nodes: nodes.slice(from, from + 100), pageInfo } } } };
-  };
   return hub;
 };
 const writes = (hub) => hub.calls.filter((line) => /^issue (?:edit|create|close|comment)|mutation/.test(line)).length;
@@ -143,10 +133,9 @@ test("what a run said stays its own once the server has another account: no step
     hub.signIn(before);
     const report = marker("program", "abc", "m1", "report");
     const say = () => comment("run", cwd, url, report, "Built the export.").run();
-    const { on } = hub;
-    hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : on(args, go);
+    hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : go();
     await assert.rejects(say(), /reply lost/);
-    hub.on = on;
+    hub.on = null;
     hub.signIn("new");
     // A stranger, and the person again.
     for (const login of ["stranger", "owner"]) hub.comment(url, `${hub.written[0].body}${login === "owner" ? " Fine." : ""}`, { ...said, author: { login } });
@@ -158,6 +147,39 @@ test("what a run said stays its own once the server has another account: no step
     hub.issues.get(url).comments.shift();
     assert.equal(await say(), hub.written[3].url);
   }
+});
+
+test("a comment counts by its own address or by what the run was about to send, never by its words alone", async () => {
+  const started = (id) => marker("epic", id, "started", id);
+  const say = (id) => comment("run", cwd, url, started(id), "Started").run();
+  const found = async () => (await readAsked(cwd, url, trusted).run()).found?.id;
+  // The account changes at the moment of writing, and the reply gets lost.
+  let hub = shop();
+  hub.on = (args, go) => args[1] === "comment" ? (hub.signIn("new"), go(), refused("offline")) : go();
+  await assert.rejects(say("abc"), /offline/);
+  hub.on = null;
+  assert.deepEqual([await say("abc"), hub.written.length, await found()], [hub.written[0].url, 1, "abc"]);
+  // Somebody had the same words there before a request that never arrived.
+  records.clear();
+  hub = shop();
+  hub.comment(url, `Started\n\n${started("abc")}`, { forged: true });
+  hub.on = (args, go) => args[1] === "comment" ? refused("offline") : go();
+  await assert.rejects(say("abc"), /offline/);
+  hub.on = null;
+  assert.equal(await found(), undefined);
+  assert.equal(await say("abc"), hub.written[1].url);
+  // A copy behind a newer start takes the place of no original that somebody edited or deleted, whether a key signs or not.
+  for (const identity of [null, "/keys/ours"])
+    for (const change of [(issue) => Object.assign(issue.comments[0], { lastEditedAt: "later" }), (issue) => issue.comments.shift()]) {
+      records.clear();
+      keepSettings("run", identity);
+      hub = shop();
+      for (const id of ["abc", "def"]) await say(id);
+      hub.comment(url, hub.written[0].body, { forged: true });
+      change(hub.issues.get(url));
+      assert.equal((await readAsked(cwd, url, trusted, undefined, identity).run()).found.id, "def");
+      assert.equal(await say("abc"), hub.written[3].url);
+    }
 });
 
 test("a T3 that lost its store knows a record by the key that signed it, on its own issue and with its own text", async () => {

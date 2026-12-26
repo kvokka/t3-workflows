@@ -257,7 +257,7 @@ test("a gap in the history, a closing without a record, an edited record and one
   await assert.rejects(s.goesOn(), /Cannot verify.*milestone 1/);
 });
 
-test("the whole history costs a query of the sub-issues and one for the report, and one more for a milestone with over 100 comments", async () => {
+test("the whole history costs a query of the sub-issues and one for the report, and one for each page of a milestone with over 100 comments", async () => {
   const s = moved();
   const count = async (settled) => {
     s.asked.history = 0;
@@ -271,7 +271,7 @@ test("the whole history costs a query of the sub-issues and one for the report, 
   }
   assert.equal(await count(100), 2);
   for (let n = 0; n < 100; n++) s.hub.comment(at(7), "A question", { viewerDidAuthor: false });
-  assert.equal(await count(100), 3);
+  assert.equal(await count(100), 4);
 });
 
 test("no answer of the remote is no word that it has no work", async () => {

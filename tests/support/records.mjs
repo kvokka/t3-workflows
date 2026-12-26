@@ -7,9 +7,14 @@ import { plainKey } from "../../workflows/src/engine/keys.mjs";
 const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
-const noted = (issue, change) => records.set(recordsKey(issue), { digests: [], ...records.get(recordsKey(issue)), ...change });
-// The runs on this T3 wrote `body` on `issue`, or made the issue itself under the marker `mark`.
-export const vouch = (issue, body) => noted(issue, { digests: [...records.get(recordsKey(issue))?.digests ?? [], digestOf(body.trimEnd())] });
+const noted = (issue, change) => records.set(recordsKey(issue), { ...records.get(recordsKey(issue)), ...change });
+// The runs on this T3 wrote the comment `url` with the text `body` on `issue`, or made the issue itself under the marker
+// `mark`. Without `url` an older version did.
+export const vouch = (issue, body, url) => {
+  const { said = [], digests = [] } = records.get(recordsKey(issue)) ?? {};
+  const digest = digestOf(body.trimEnd());
+  noted(issue, url ? { said: [...said, { digest, url }] } : { digests: [...digests, digest] });
+};
 export const vouchIssue = (issue, mark) => noted(issue, { mark });
 // `body` as a run writes it on `issue` when the settings name the key `identity`. Any T3 with that key knows it.
 export const signedBody = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `${issue}\n${body.trimEnd()}`)} -->\n${body}`;

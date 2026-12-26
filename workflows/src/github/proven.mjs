@@ -21,8 +21,10 @@ export const foreignIssue = (url, name, cwd) => {
   return repository?.toLowerCase() === name.toLowerCase() ? null : `${url} is no issue of ${name}, the origin of ${cwd}`;
 };
 
-// Where the store keeps what runs wrote on `issue`: the digest of each comment with the accounts that wrote them (`by`), and
-// for an issue that a run made the marker it was made under.
+// Where the store keeps what runs wrote on `issue`, and for an issue that a run made the marker it was made under (`mark`).
+// `said` has each comment: the digest of its text with its address. As long as GitHub has not answered, it has the account
+// that sent it (`by`) and the number of the newest comment there was before (`after`) in place of the address. `digests`:
+// those of an older version, without either.
 export const RECORDS = "records/";
 export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
 // Where the issues of the repository that `gh` calls `target` are, and those of the one that has `issue`. An origin can
@@ -55,20 +57,23 @@ export const proofLine = (signature) => `<!-- proof ${signature} -->`;
 
 // The fields of a comment that this rule reads.
 export const COMMENT = "url body viewerDidAuthor lastEditedAt author { ... on Node { id } }";
-// Whether the account of the workflows wrote a comment: the one they have now, or one that they had before (`by`).
-export const oursIn = (by = []) => ({ viewerDidAuthor, author }) => viewerDidAuthor || by.includes(author?.id);
-// Of `comments` on `issue`, oldest first, those a run wrote. An edited one is none of them, and neither is a copy, which
-// can only follow its original. `digests` and `by`: those of the store. `verify`: the check of a signature (keys.mjs), if
-// there is a key.
-export const provenAmong = async (issue, comments, { digests = [], by } = {}, verify) => {
+// GitHub numbers comments in the order of their creation, and the address of one ends with its number.
+const commentIn = (url) => Number(/-(\d+)$/.exec(url ?? "")?.[1] ?? 0);
+export const newestIn = (comments) => Math.max(0, ...comments.map(({ url }) => commentIn(url)));
+const sentAs = ({ digest, url, by, after }, given, c) => digest === given &&
+  (url ? commentIn(url) === commentIn(c.url) : (by ? by === c.author?.id : c.viewerDidAuthor) && commentIn(c.url) > after);
+// Of `comments` on `issue`, oldest first, those a run wrote. An edited one is none of them, and neither is a copy. The store
+// knows the address of the original. Without that, the copy can only follow it. `said` and `digests`: those of the store.
+// `verify`: the check of a signature (keys.mjs), if there is a key.
+export const provenAmong = async (issue, comments, { said = [], digests = [] } = {}, verify) => {
   const own = new Map();
-  for (const c of comments.filter(oursIn(by))) {
+  for (const c of comments) {
     if (c.lastEditedAt) continue;
     const digest = digestOf(c.body.trimEnd());
     if (own.has(digest)) continue;
     const signature = signatureIn(c.body);
-    if (digests.includes(digest) ||
-        (verify && signature && await verify(commentClaim(issue, lines(c.body).replace(PROOF_LINE, "")), signature))) own.set(digest, c);
+    if (said.some((one) => sentAs(one, digest, c)) || (c.viewerDidAuthor && !said.some((one) => one.digest === digest) && (digests.includes(digest) ||
+        (verify && signature && await verify(commentClaim(issue, lines(c.body).replace(PROOF_LINE, "")), signature))))) own.set(digest, c);
   }
   return [...own.values()];
 };
@@ -79,7 +84,7 @@ export const accountOf = async (issue, comments, stored, verify) => {
   const bodies = (list) => list.map((c) => c.body);
   return {
     own: bodies(await provenAmong(issue, comments, stored, verify)),
-    claimed: bodies(comments.filter(oursIn(stored?.by)).filter((c) => !c.lastEditedAt && markerLine(c.body))),
+    claimed: bodies(comments.filter((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body))),
   };
 };
 
@@ -172,7 +177,7 @@ export const pendingIssue = (issues, mark, begun, first = new Map(), others = []
     const gone = found ? unseen(issues, begun, found).filter((n) => !others.includes(n)) : [];
     if (gone.length) return { unsure: `This T3 server cannot tell whether a run made ${found.url} under the hidden line ${mark} or somebody copied it, since GitHub shows nothing at the earlier ` +
       `${gone.length > FEW ? `numbers from ${gone[0]} to ${gone.at(-1)}` : `number ${gone.join(" and ")}`}, where the run's own can have been. Nothing was opened or changed. ` +
-      `If the run made it, keep it: t3 workflow store set '${recordsKey(found.url)}' '${JSON.stringify({ digests: [], mark })}'. ` +
+      `If the run made it, keep it: t3 workflow store set '${recordsKey(found.url)}' '${JSON.stringify({ mark })}'. ` +
       `If not, take that line and the one that starts with <!-- begun out of it, or delete it, and let the run open an issue: ${forget(found)}` };
     if (found) return { issue: found };
   }

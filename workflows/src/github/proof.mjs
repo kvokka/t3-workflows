@@ -11,24 +11,28 @@ import {
 
 const S = Schema;
 
-const Written = S.Struct({ digests: S.Array(S.String), by: S.optional(S.Array(S.String)), mark: S.optional(S.String) });
+const Said = S.Struct({ digest: S.String, url: S.optional(S.String), by: S.optional(S.String), after: S.optional(S.Number) });
+const Written = S.Struct({ said: S.optional(S.Array(Said)), digests: S.optional(S.Array(S.String)), mark: S.optional(S.String) });
 const entry = (issue) => T3.store.entry(recordsKey(issue), Written);
-const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOrNull(held) ?? { digests: [] });
-const note = (issue, change) => entry(issue).update((held) => change(Option.getOrNull(held) ?? { digests: [] }));
+const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOrNull(held) ?? {});
+const note = (issue, change) => entry(issue).update((held) => change(Option.getOrNull(held) ?? {}));
 
-// The accounts that runs of this T3 wrote comments on `issue` with.
-export const accountsOn = (issue) => Effect.map(writtenOn(issue), ({ by }) => by);
-const withOne = (list = [], one) => !one || list.includes(one) ? list : [...list, one];
-// `text` as the run `run` sends it to GitHub for a comment on `issue`, signed with the key of its own settings. Its digest
-// is stored first with the `account` that sends it, so that a comment whose reply is lost is known as well, also once the
-// server has another account.
-export const vouchedFor = (run, issue, text, account) => Effect.gen(function* () {
+// `text` as the run `run` sends it to GitHub for a comment on `issue`, signed with the key of its own settings. The store has it
+// first, with `by` and `after` as in `provenAmong`, so that a comment whose reply is lost is known as well. A request that
+// got no answer can still arrive, so its entry stays.
+export const vouchedFor = (run, issue, text, { by, after }) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
   const body = identity ? `${proofLine(yield* tryPromise(() => sign(identity, commentClaim(issue, text))))}\n${text}` : text;
   const digest = digestOf(body.trimEnd());
-  yield* note(issue, (held) => ({ ...held, digests: withOne(held.digests, digest), by: withOne(held.by, account) }));
+  yield* note(issue, ({ said = [], ...held }) => ({ ...held, said: said.some((one) => one.digest === digest && !one.url && one.by === by) ? said
+    : [...said, { digest, after, ...(by && { by }) }] }));
   return body;
 });
+// GitHub has given the comment with that text the address `url`.
+export const noteSaid = (issue, body, url) => {
+  const digest = digestOf(body.trimEnd());
+  return note(issue, ({ said = [], ...held }) => ({ ...held, said: [...said.filter((one) => one.digest !== digest || one.url), { digest, url }] }));
+};
 // The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One
 // that is under way keeps its word and its place. `after`: the number of the newest issue there. `words`: the digest of the
 // title and the text of the request.
