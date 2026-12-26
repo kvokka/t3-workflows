@@ -3,9 +3,9 @@ import { exec } from "../engine/exec.mjs";
 import { parsed } from "../engine/secrets.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
+import { lastWord, noted, takenOver } from "../runs/checkouts.mjs";
 import { ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
-import { afterLoop } from "./continue.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
 
@@ -35,13 +35,17 @@ export const placeOf = (input, inherited, id) =>
     // Between the loops of an epic the worktree stays as the one before left it, with its unfinished work. A person can
     // commit to one of their own before they continue a loop.
     const place = { project, common, worktree, branch, base, creator };
-    const unfinished = inherited?.word;
-    const found = unfinished ? afterLoop(id, place, unfinished) : onBranch({ ...place, clean: !!parent }, parent?.head);
+    const word = yield* lastWord(worktree);
+    // T3 can also have stopped between the end of this step and its result. Nothing of the run has touched the checkout since then.
+    const again = word?.run === id;
+    const unfinished = again || (inherited && parent?.epic);
+    const found = unfinished ? takenOver(id, again ? { ...place, branch: undefined } : place, word ?? { run: input.continue }) : onBranch({ ...place, clean: !!parent }, parent?.head);
     // The run that lends a worktree has seen the state it hands over.
     const at = yield* parent ? asLeft(id, found) : found;
     if (at.dirty && !unfinished) return yield* refuse(unfit(worktree, { branch, dirty: at.dirty }));
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
     if (inherited && inherited.base !== base && !(yield* ancestor(worktree, inherited.base, base)))
       return yield* refuse(`Review base ${base} does not descend from saved base ${inherited.base} in ${worktree}`);
+    yield* noted(id, worktree, at);
     return { base, branch, worktree, common, project, ...(creator && { creator }), at };
   });

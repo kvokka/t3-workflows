@@ -122,7 +122,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
         if (first.outcome === "done") continue;
         results[i] = yield* turn.recover(first);
         if (!results[i]) {
-          ctx.unknown.add(jobs[i][0]);
+          for (const [j, [repo]] of jobs.entries()) ctx.left.set(repo, results[j]?.left);
           for (let j = i + 1; j < turns.length; j++) yield* checkTurn(turns[j].name, results[j]);
           return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
         }

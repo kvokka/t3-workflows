@@ -101,6 +101,9 @@ test("of two runs that read a free checkout together one gets it, also when the 
   const setup = claims.find((c) => c.value).value;
   assert.equal(setup.worktree, worktree);
   assert.deepEqual(await place(first), setup, "a replay of the claim finds it made");
+  git(worktree, "switch", "-qc", "personal");
+  await assert.rejects(place(first), /found personal at \w+ .*Move your work away and switch back to topic/);
+  git(worktree, "switch", "-q", "topic");
   await assert.rejects(place("third"), /paused/);
   await assert.rejects(place("forged", { parent: { run: first, key: "forged", branch: "topic" } }), /did not hand/);
   assert.deepEqual(owners(), [first]);
@@ -127,18 +130,11 @@ test("a continuation takes over the place of the run it goes on from, and no oth
   await assert.rejects(place("wrong", { base: "HEAD" }, previous), /does not descend/);
 });
 
-test("a loop that goes on gets the last word of the run before it on the worktree, which its result has or else the store", async () => {
-  const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: ["w"] };
-  const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at, writer: "coder-2" };
-  records.set(keptKey("cut"), kept);
+test("a loop goes on from an ended one of an earlier version, which kept the state of its checkout beside the rest", async () => {
+  const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 };
+  records.set(keptKey("cut"), { ...kept, at: { head: "a".repeat(40), branch: "topic", dirty: 1, work: ["w"] }, writer: "coder-2" });
   runs.cut = cancelled([cleanup("completed")]);
-  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at, writer: "coder-2" });
-  assert.equal((await inherit("cut").run()).word, undefined);
-  const result = { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null };
-  records.set("run-results/cut", { ...result, left: { ...at, dirty: 0 } });
-  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at: { ...at, dirty: 0, work: ["w"] } });
-  records.set("run-results/cut", result); // the loop could not say it
-  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at, writer: "coder-2" });
+  assert.deepEqual(await inherit("cut").run(), { ...kept, ended: "cancelled" });
 });
 
 test("an uncommitted edit of the owner stops a loop and an epic before they touch the checkout", async () => {
@@ -229,7 +225,10 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   runs.loop = cancelled([cleanup("completed")]);
   lend("feature", "more");
   // The next loop finds the worktree as the one before left it, or as somebody has changed it since.
-  const goOn = (at) => place("more", { parent: { ...parent, epic } }, { ...checkpoint, word: { run: "loop", ...(at && { at }) } });
+  const goOn = (at) => {
+    records.set(`checkouts${worktree}`, { run: "loop", ...(at && { at }) });
+    return place("more", { parent: { ...parent, epic } }, checkpoint);
+  };
   const left = await tree(worktree).run();
   assert.deepEqual([left.head, left.dirty], [checkpoint.at.head, 1]);
   await assert.rejects(goOn(checkpoint.at), /Expected a clean epic\/feature in .* at .* with 1 uncommitted paths/);

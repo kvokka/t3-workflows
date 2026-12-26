@@ -27,16 +27,20 @@ beforeEach(async () => {
 const write = (file, text) => writeFileSync(join(worktree, file), text);
 // Somebody cancelled the run `cut` in the last of these `steps`. It knew the worktree as `kept` before it gave that to the session or script
 // `writer`. Its clean-up gave up, so each run that goes on for it cleans up first.
+let word;
 const cancelled = (steps, kept = at, writer = steps.at(-1)?.name) => {
   records.set("review-loop/runs/cut", { task: "Paint", base: at.head, branch: "main", worktree, common: join(worktree, ".git"), history: [], gaps: [],
-    evidence: [], feedback: "", answers: [], round: 1, ...(kept && { at: kept }), ...(writer && { writer }) });
+    evidence: [], feedback: "", answers: [], round: 1 });
+  word = { run: "cut", ...(kept && { at: kept }), ...(writer && { writer }) };
   commands.runs.cut = { run: { runId: "cut", workflow: "review-loop", status: "cancelled", endedAt: "then" },
     steps: [{ name: "keep-coder-1", kind: "step", status: "completed" }, ...steps, { name: "onEnd", kind: "step", status: "failed", attempts: 4 }] };
   records.set("cancellation/cut", "draining");
 };
-const goOn = async () => (await placeOf({ project: worktree, parent: { branch: "main", epic: {} } }, await inherit("cut", true).run(), `next-${++tries}`).run().finally(() => {
+const goOn = async () => {
+  records.set(`checkouts${worktree}`, word);
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
-})).at;
+  return (await placeOf({ project: worktree, continue: "cut", parent: { branch: "main", epic: {} } }, await inherit("cut").run(), `next-${++tries}`).run()).at;
+};
 const accept = (said) => records.set(/first run t3 workflow store set '(accepted\/after-cut\/\w+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
 // The log of Git has whole seconds, so right after the end it can leave open where HEAD stood.
 const MOVED = /^(?:Error: )?The run cut was cut short at \S+, and (?:HEAD in \S+ stood at \w+ then, and at \w+ since|Git does not show where HEAD in \S+ stood then)\./;
@@ -122,9 +126,15 @@ test("a loop goes on also once somebody deleted the thread of a coder that the r
   git(worktree, "commit", "--allow-empty", "-qm", "feat: work");
   commands.threads.writer = () => refused("no such thread");
   const coder = { name: "coder-1", kind: "agent", status: "completed", threadId: "writer", endedAt: new Date().toISOString() };
-  cancelled([coder, { ...script, name: "coder-1/idle", status: "completed" }], at, coder.name);
-  assert.equal((await goOn()).head, git(worktree, "rev-parse", "HEAD"));
-  assert.equal((await inherit("cut").run()).cut, undefined);
+  // A look gives the last word of the thread. A step that only proves the stop has its own end, and so has the clean-up.
+  for (const seen of [{ name: "coder-1/idle", result: coder.endedAt }, { name: "coder-1/unfinished", result: `"${coder.endedAt}"` }, { name: "coder-1/attempt-1/stopped", result: null }, null]) {
+    cancelled([coder, ...(seen ? [{ ...script, ...seen, status: "completed", endedAt: new Date().toISOString() }] : [])], at, coder.name);
+    if (!seen) {
+      Object.assign(commands.runs.cut.steps.at(-1), { status: "completed", endedAt: new Date().toISOString() });
+      records.set("cancellation/cut", "idle");
+    }
+    assert.equal((await goOn()).head, git(worktree, "rev-parse", "HEAD"), seen?.name);
+  }
   cancelled([coder]);
   await assert.rejects(goOn(), /Agent stop unconfirmed/);
 });
@@ -161,6 +171,7 @@ test("a loop of an epic that has to ask about what the cancelled one left pauses
   cancelled([], null);
   write("notes","mine");
   records.set("worktrees" + worktree, ["epic"]);
+  records.set("checkouts" + worktree, word);
   records.set("children/review-loop/job", {parent:"epic", id:"child", workflow:"review-loop", key:"job"});
   commands.runs.epic = {run:{endedAt:null,status:"waiting"},steps:[]};
   const parent = {run:"epic", key:"job", tag:"m1", branch:"main", epic:{id:"e",repo:"platform",working:["platform"],platform:worktree,gaps:[]}};
@@ -174,7 +185,7 @@ test("a loop that goes on hears why the one before ended without a credential", 
   cancelled([]);
   process.env.NPM_TOKEN = "synthetic-cancel";
   commands.runs.cut.run.detail = `the provider failed with ${process.env.NPM_TOKEN}`;
-  assert.equal((await inherit("cut", false).run()).ended, "the provider failed with [secret]");
+  assert.equal((await inherit("cut").run()).ended, "the provider failed with [secret]");
 });
 
 test("a draft that a cancelled coder had committed is no lost work", async () => {

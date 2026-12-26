@@ -7,7 +7,7 @@ import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree } from "../git/tree.mjs";
+import { git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree, vanished } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -73,8 +73,8 @@ const rebasing = (worktree, branch) => Effect.gen(function* () {
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
 // worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. With
-// `mended` a person can have committed some of them. `rebase`: also in the middle of a rebase of that branch, as a session
-// that was cut short can leave it.
+// `mended` a person can have committed some of them, and no other can be missing. `rebase`: also in the middle of a rebase of that branch, as a
+// session that was cut short can leave it.
 export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, mended, creator, rebase }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
@@ -85,10 +85,12 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const { work = [] } = current;
   const known = !left || work.every((path) => left.work?.includes(path)); // nothing of somebody else is there
-  const changed = left && !(known && ((mended && current.head !== left.head) || current.dirty === left.dirty));
+  const same = left && known && (current.dirty === left.dirty || (mended && current.head !== left.head && !(yield* vanished(worktree, current, left)).length));
+  const changed = left && !same;
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
       `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, elsewhere ? `Move your work away and switch back to ${branch}` : "Move your work away", {
+      ...(elsewhere && { on: current.branch }),
       ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, left, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
@@ -114,9 +116,14 @@ export const asLeft = (id, effect, because = "", holder = id) => Effect.catch(ef
 export const asRecorded = (id, { project, common, worktree, creator, branch }, at, because) =>
   asLeft(id, onBranch({ project, common, worktree, creator, branch: at.branch ?? branch, left: at }, at.head), because);
 
-// The checkout is in the state `at`, as a session or a script left it, or as the one named `writer` finds it right before it begins. A run that
-// another one can go on from takes note of that (`record`, as `recorder` of loop/continue.mjs gives it).
-export const noted = ({ record }, at, writer) => record ? record(at, writer) : Effect.void;
+// The same for a run that needs the checkout on `place.branch`, while a session can have ended on another one, `at`. Nobody but a person can bring
+// that back, and they decide which commits come along. So there the head doesn't count, only a `base` below it and the uncommitted work.
+export const asLeftOn = (id, { branch, ...place }, at, because, holder) => {
+  if (!branch || !at.branch || at.branch === branch) return asLeft(id, onBranch({ ...place, branch: at.branch ?? branch, left: at }, at.head), because, holder);
+  return asLeft(id, Effect.mapError(onBranch({ ...place, branch, left: at }), (cause) => cause.on !== at.branch ? cause :
+    withAdvice(`The last session in ${place.worktree} left it on ${at.branch} instead of ${branch}`,
+      `Switch back to ${branch}${at.branch === DETACHED ? "" : `, and merge ${at.branch} there if its commits belong to the work`}`)), because, holder);
+};
 
 // `effect` relies on the checkout that `look` looks at, and somebody can change that right before. A failure counts unless the look
 // finds the checkout in another state than the run left. The change counts then.
@@ -125,6 +132,8 @@ export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cau
 // The same for an `effect` that reads files there and changes none. It can succeed by the change as well, such as with a budget
 // that somebody has just edited, and the run would keep that.
 export const whileThere = (look, effect) => Effect.flatMap(unlessMoved(look, effect), (value) => Effect.as(look, value));
+// The same for `read(at)`, which needs the state of the checkout too. Between two reads somebody can write a file and take it back.
+export const lookingAt = (look, read) => Effect.flatMap(look, (at) => whileThere(look, read(at)));
 
 // What shows that somebody changed the checkout `worktree` after the time `end`, in milliseconds, in the words of an error; null for
 // nothing. `found`: as it is now. `at`: as the run knew it before the work that ended then, as far as it did. `files`: only what is
@@ -175,7 +184,7 @@ export const afterRun = (id) => `after-${id}`;
 // knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
   if (isDeepStrictEqual(found, at)) return;
-  const { yes, command } = yield* acceptanceOf(afterRun(id), worktree, { left: at, current: found });
+  const { yes, command } = yield* acceptanceOf(id === self ? self : afterRun(id), worktree, { left: at, current: found });
   if (yes) return;
   const change = end !== null ? yield* changedAfter(worktree, found, at, end)
     : lacks(found, at) ? gone(`in ${worktree}`)

@@ -6,10 +6,11 @@ import { bullets } from "../engine/text.mjs";
 import { keepPair } from "../evidence/comparison.mjs";
 import { Board, board, unanswered, unseen } from "../loop/board.mjs";
 import { Tree } from "../git/tree.mjs";
-import { Kept, keptKey, leftByLoop } from "../loop/continue.mjs";
+import { Kept, keptKey } from "../loop/continue.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { asLeft, asRecorded, onBranch } from "../runs/ownership.mjs";
+import { leftByChild } from "../runs/checkouts.mjs";
+import { asLeft, asLeftOn, onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
@@ -43,13 +44,13 @@ export const loopsOf = (ctx) => {
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, { more = false, gaps = {} } = {}) =>
       Effect.gen(function* () {
-        const expected = last[PLATFORM] ? last[PLATFORM].result?.head : heads[PLATFORM] ?? planned;
         // The child verifies ownership and ancestry before a coder can touch unfinished work.
         const recovery = more && Object.hasOwn(tasks, PLATFORM);
         const recorded = last[PLATFORM]?.left;
+        const place = treeOf(ctx, PLATFORM);
         // A coder can have left it on another branch, where no loop can go on.
-        const there = Effect.andThen(recorded ? asRecorded(run.id, treeOf(ctx, PLATFORM), { ...recorded, branch }) : Effect.void,
-          onBranch({ ...treeOf(ctx, PLATFORM), clean: !recovery }, expected));
+        const there = recorded ? Effect.flatMap(asLeftOn(run.id, place, recorded), (now) => recovery ? Effect.succeed(now) : onBranch({ ...place, clean: true }, now.head))
+          : onBranch({ ...place, clean: true }, heads[PLATFORM] ?? planned);
         const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY, asks: true },
           Effect.flatMap(recorded?.dirty ? there : asLeft(run.id, there), ({ head }) =>
             tryPromise(() => lawsChanged(platform, planned, head))));
@@ -104,7 +105,7 @@ export const loopsOf = (ctx) => {
           const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY },
             childResult(ran, run.id, LoopResult, branch, places[repo].path));
           // A cancelled loop has no result. Whoever changed its worktree since then has to answer before the epic goes on with that.
-          const left = result?.left ?? (yield* step(`${path}/left`, { returns: Tree, retry: READ_RETRY }, leftByLoop(run.id, ran.runId, treeOf(ctx, repo), lent)));
+          const left = result?.left ?? (yield* step(`${path}/left`, { returns: Tree, retry: READ_RETRY }, leftByChild(run.id, ran.runId, treeOf(ctx, repo), lent)));
           last[repo] = { ...ran, result: keepPair(last[repo]?.result, result), left, source, gaps };
         })), { concurrency: "unbounded" });
         const lines = Object.keys(tasks).map((repo) => {

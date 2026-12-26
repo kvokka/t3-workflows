@@ -4,135 +4,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { assertReviewBrief, beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, validate } from "../support/runtime.mjs";
+import { assertReviewBrief, beforeStep, commands, git, records, refused, validate } from "../support/runtime.mjs";
+import { build, closed, connect, head, link, names, review, row, single, stage, twin } from "../support/seams.mjs";
 
-T3.stop = (reason) => Effect.fail(new Error(reason));
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { default: epic } = await import("../../workflows/epic.mjs");
 const { sideResult, seamReview } = await import("../../workflows/src/epic/schema.mjs");
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
 const { mergeOrder } = await import("../../workflows/src/github/pulls.mjs");
-
-const names = ["platform", "prices", "stock", "web", "mobile"];
-const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
-  ({ provider, consumers, need: `Get ${provider}`, afterPrevious });
-const independent = ["platform", "prices", "stock"].map((name) => link(name));
-const single = [link("stock", ["web"])];
-// Two sides that write at the same time, for what holds of each of them.
-const twin = [link("prices", ["web"]), link("stock", ["web"])];
-const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
-const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
-// T3 checks the closed output schema at submission, before the workflow filter.
-const closed = { onExcessProperty: "error" };
-const head = (path) => git(path, "rev-parse", "HEAD");
-// A member's settings of Engineering Principles that connect it to `platform`.
-const connect = (platform) => ({ ".engineering-principles.toml": `platform = "${platform}"\nplatformPath = "../platform"\n` });
-
-const usedBy = (seams, jobs = []) => names.filter((name) => ["platform", ...jobs, ...seams.flatMap(({ provider, consumers }) => [provider, ...consumers])].includes(name));
-// The epic `id` over `repos`, with `files` of their own: by default the platform and those that the plan has `seams` or `jobs`
-// for. Each of `jobs` gets a task, by default all of them.
-// `answers` holds what a session gives in place of a plain result, null for a session cut short, and `edit(name, path)`
-// is what a session writes. `during(name)` happens while a review of the plan is at work. The rest of the result is what happened. `sessions` are by name, each with its preset, its
-// model, its whole brief and the text of its revision file. `loops` are by repository, each its input and that text.
-// `trees` is the order in which the worktrees were made, and `finished` and `peak` are of the reviews.
-const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, repos = usedBy(seams, chosen), input, edit, during, files = {}, paired = false } = {}) => {
-  const jobs = chosen ?? repos;
-  const { repo, cleanup } = sandbox("contracts");
-  t.after(cleanup);
-  records.clear();
-  commands.threads = { lost: { threadId: "lost", status: "failed", activeRunId: null } };
-  const paths = Object.fromEntries(repos.map((name) => [name, repo(name, {
-    files: { "t3.json": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...repos.slice(1)) }), ...files[name] },
-  })]));
-  const seen = { paths, bases: Object.fromEntries(repos.map((name) => [name, head(paths[name])])),
-    sessions: new Map(), loops: new Map(), trees: [], finished: [], peak: 0 };
-  const { sessions, loops, trees, finished } = seen;
-  const active = new Set();
-  let readers = 0;
-  T3.step = fakeStep((name, _, body) => name.startsWith("worktree-") ? Effect.ensuring(
-    Effect.andThen(Effect.sync(() => trees.push("+" + name)), body), Effect.sync(() => trees.push("-" + name))) : body);
-  T3.runs = ({ workflow, keyPrefix: key }) => Effect.sync(() => {
-    const repo = key.split("/").at(-1);
-    return loops.has(repo) ? [{ id: repo, workflow, key, status: "completed", endedAt: "now", title: "Built" }] : [];
-  });
-  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
-  const answer = async (name, { brief: message, returns, project, model }) => {
-    assert.ok(!sessions.has(name), name);
-    assert.ok(message.length <= 120_000, name);
-    // A thread that goes on gets no header.
-    let { preset, refs, brief } = /^(?:\[EP: (?<preset>\w+)\]\n(?:\[EP refs: (?<refs>.+)\]\n)?)?(?<brief>[^]*)$/.exec(message).groups;
-    const file = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
-    if (file) brief = readFileSync(file[1], "utf8");
-    sessions.set(name, { preset, model, brief, whole: !file, file: refs, refs: refs && readFileSync(refs, "utf8") });
-    if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
-    during?.(name);
-    if (/^plan-\d-review-1$/.test(name)) return { outcome: "done", value: answers[name] ?? { findings: [] } };
-    if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
-    if (name === "plan-1") {
-      edit?.(name, project);
-      return { outcome: "done", value: {
-        title: "Inventory", shared: "", criteria: ["Items listed"], repos: jobs.map((repo) => ({ repo, task: "build", done: "built" })), seams,
-      } };
-    }
-    assert.ok(!active.has(project), name);
-    active.add(project);
-    if (name.endsWith("-review")) {
-      seen.peak = Math.max(seen.peak, ++readers);
-      assert.equal(active.size, readers);
-      // With `paired` the first review waits for one beside it, which shows whether two run at a time.
-      if (paired && !finished.length && readers === 1) for (let i = 0; i < 5000 && readers < 2; i++) await new Promise((next) => setTimeout(next, 1));
-      readers--;
-      finished.push(name);
-    } else {
-      assert.equal(readers, 0, name);
-      edit?.(name, project);
-      await Promise.resolve();
-    }
-    active.delete(project);
-    if (answers[name] === null) return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
-    const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
-      contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => {
-        const result = row(Number(n), `${name}-item${n}`);
-        if (!/\/(use|fix-consumer)/.test(name)) delete result.gaps;
-        return result;
-      }).reverse(),
-    });
-    assert.equal(validate(returns, value, closed), true, name);
-    return { outcome: "done", value };
-  };
-  // A session asked to mend its commit does that in its thread and gives the same result again.
-  const given = new Map();
-  T3.agent = fakeAgent(async (name, options) => {
-    const [first, mend] = name.split("/laws-");
-    if (mend) edit(name);
-    else given.set(name, await answer(name, options));
-    return given.get(first);
-  });
-  T3.start = fakeStart(async ({ name }, loop) => {
-    assert.equal(name, "review-loop");
-    assert.equal(active.size, 0);
-    const { worktree, parent } = loop;
-    assert.equal(parent.head, head(worktree));
-    loops.set(parent.epic.repo, { ...loop, refs: parent.refs && readFileSync(parent.refs, "utf8") });
-    records.set(`run-results/${parent.epic.repo}`, {
-      disposition: "passed", outcome: "passed", summary: "done", score: 10,
-      worktree, branch: git(worktree, "branch", "--show-current"), head: head(worktree), left: await tree(worktree).run(),
-    });
-    return { runId: parent.epic.repo };
-  });
-  const body = epic.body({ project: paths.platform, task: "List items", worktrees: paths, ...input }, { id });
-  return Object.assign(seen, {
-    run: () => body.run().finally(() => epic.onEnd({}, { id, outcome: "completed" }).run()),
-    brief: (name) => sessions.get(name).brief,
-    seams: () => [...sessions.keys()].filter((name) => name.startsWith("seam-")),
-  });
-};
-const build = async (...args) => {
-  const scene = stage(...args);
-  await scene.run();
-  return scene;
-};
 
 // The sessions commit whatever they find.
 const sweep = (at) => {
@@ -430,6 +307,18 @@ test("a side that fails twice goes to the owner, whose stop ends the epic before
   assert.ok(!sessions.has("seam-1-review") && !loops.size);
   // Nothing was built past the plan, so there is no history to sum up.
   assert.ok(!sessions.has("summary"));
+});
+
+test("an epic that stops after one side failed keeps what the other sides did, and pushes no commit of the failed one", async (t) => {
+  const { run, paths, bases } = stage(t, "halves", {
+    seams: twin, answers: { "seam-1-prices/serve": null, "seam-1-prices/serve-again": null },
+    edit: (name, path) => { if (name === "seam-2-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units"); },
+  });
+  await assert.rejects(run(), /the owner ended the run/);
+  const { disposition, repos } = records.get("run-results/halves");
+  const heads = Object.fromEntries(repos.map(({ repo, head }) => [repo, head]));
+  assert.deepEqual([disposition, heads.stock, heads.prices], ["stopped", head(paths.stock), bases.prices]);
+  assert.notEqual(heads.stock, bases.stock);
 });
 
 test("a side reports each of its seams once, gaps only as a consumer, and a reason for each gap it closes", () => {

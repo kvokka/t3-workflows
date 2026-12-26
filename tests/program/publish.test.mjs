@@ -157,7 +157,7 @@ test("a merge waits while the folder of a submodule that becomes a file has some
   // The merge before this attempt stopped after its switch.
   s.repos[1].head = submoduleGone(api);
   git(api, "branch", "-f", "epic/bbbb", s.repos[1].head);
-  await assert.rejects(s.settle(), /Git would write over part in \S+, and has no copy of it\. Move that folder away and leave an empty one in its place, then resume the run/);
+  await assert.rejects(s.settle(), /Git would write over part in \S+, and has no copy of it\. Move it away and leave an empty folder in its place, then resume the run/);
   assert.deepEqual([readFileSync(join(api, "part/local"), "utf8"), s.published("api")], ["mine", false]);
   rmSync(join(api, "part/local"));
   await s.settle();

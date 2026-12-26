@@ -20,7 +20,7 @@ import { marker } from "./src/github/gh.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
-import { inherit, Inherited, Kept, keptKey, recorder } from "./src/loop/continue.mjs";
+import { inherit, Inherited, Kept, keptKey } from "./src/loop/continue.mjs";
 import { ciPhase, ciState } from "./src/loop/cycle.mjs";
 import { ending } from "./src/loop/end.mjs";
 import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
@@ -117,16 +117,16 @@ export default workflow(
           ? { type: "root" }
           : existingWorktree(setup.worktree, setup.branch);
       const kept = T3.store.entry(keptKey(run.id), Kept);
-      const store = (left) => {
+      const store = () => {
         // Drop whole older cycles, never a revision or a path from the current one.
         while (evidence.length > 1 && evidence.join("\n\n").length > EVIDENCE_LIMIT) evidence.shift();
         return kept.set({
-          task, ...place, at: left, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
+          task, ...place, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
           ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
         });
       };
       // Save the handoff before a session can be cancelled, including the wait for review.
-      const keep = (name, left = at) => step(`keep-${name}`, { returns: S.Number }, Effect.as(store(left), reached));
+      const keep = (name) => step(`keep-${name}`, { returns: S.Number }, Effect.as(store(), reached));
       const logs = ciLogs(run.id);
       // The end of every run: a summary of the whole task, for `thread` and the run's result.
       const end = ending({
@@ -145,7 +145,7 @@ export default workflow(
       let inherited = null;
       const followUps = [...(parent?.followUps ?? [])];
       if (input.continue) {
-        const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue, !!epic));
+        const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue));
         if (read.outcome === "failed") return yield* end(`could not continue ${input.continue}: ${read.reason}`);
         inherited = read.value;
         history.push(...inherited.history);
@@ -172,16 +172,15 @@ export default workflow(
       headline = task.trim().split("\n")[0].replace(/^#+ /, "").slice(0, 70);
 
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, Effect.gen(function* () {
-        // T3 can have stopped between the end of this step and its result. Nothing of the run has touched the checkout since then.
-        const before = Option.getOrNull(yield* kept.get);
-        const found = yield* placeOf(input, before ? { ...before, word: { run: run.id, at: before.at } } : inherited, run.id);
+        // An attempt before this one can have stored the place.
+        const found = yield* placeOf(input, Option.getOrNull(yield* kept.get) ?? inherited, run.id);
         place = locationIn(found);
-        yield* store(found.at);
+        yield* store();
         return found;
       }));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const { at: taken } = placed.value;
-      const setup = { ...placed.value, record: recorder(run.id) };
+      const setup = placed.value;
       place = locationIn(setup);
       at = taken;
       const reading = (effect) => whileThere(asRecorded(run.id, setup, taken), effect);
@@ -213,7 +212,7 @@ export default workflow(
         Effect.gen(function* () {
           const reviewer = role === "reviewer";
           const checkout = { ...setup, at: reviewer ? { head: commit, dirty: 0 } : from, ...(!reviewer && { since }) };
-          const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking }, (effect) => readingFor(run.id, checkout, effect));
+          const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking }, (read) => readingFor(run.id, checkout, read));
           const render = (ciResult) => fill(prompt, {
             ...context, hints, ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
             ...(reviewer && { worktree: readingCopy(run.id, name) }),

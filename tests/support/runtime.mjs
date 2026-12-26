@@ -70,8 +70,10 @@ const answer = (file, args, options) => {
   if (["claude", "codex"].includes(file) && !played(file)) return new Refusal("", "", "ENOENT");
   if (file !== "t3") return;
   const [what, verb, id] = args;
-  if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
-    return { thread: { updatedAt: new Date().toISOString(), ...(given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null }) } };
+  if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args))) {
+    const thread = given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null };
+    return thread instanceof Refusal ? thread : { thread: { updatedAt: new Date().toISOString(), ...thread } };
+  }
   if (what !== "workflow" || verb !== "show") return;
   // A run also looks at itself. T3 has it at work, with the steps of its journal where the test keeps one (`replay`).
   const shown = Object.hasOwn(commands.runs, id) && given(commands.runs, id, args);

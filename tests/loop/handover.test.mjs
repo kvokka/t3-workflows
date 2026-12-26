@@ -13,7 +13,7 @@ after(cleanup);
 process.env.TMPDIR = dir;
 T3.stop = (reason) => Effect.fail(new Error(`stopped: ${reason}`));
 const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { inherit } = await import("../../workflows/src/loop/continue.mjs");
+const { lastWord } = await import("../../workflows/src/runs/checkouts.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { step } = T3, { now } = Date;
 let scenes = 0;
@@ -87,9 +87,60 @@ test("the draft of an earlier coder is still required after a session that faile
   assert.deepEqual(s.sessions, ["coder-1", "coder-2", "coder-2-again", "reviewer-2", "summary"]);
 });
 
+test("a commit of another file between two attempts of a coder hides no draft that is gone", async () => {
+  const s = scene({ acts: {
+    "coder-1": (s) => { put("draft")(s); return { status: "ci" }; },
+    "coder-2": () => ({ outcome: "failed", reason: "the agent could not be started: no seat" }),
+    "coder-2-again": commit,
+  } });
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  const mend = (go) => (name, ...rest) => name === "coder-2-again/checkout" ? Effect.andThen(Effect.sync(() => {
+    T3.step = s.history.step;
+    renameSync(s.at("draft"), join(dir, "draft"));
+    writeFileSync(s.at("guide"), "mended");
+    git(s.project, "add", "guide");
+    git(s.project, "commit", "-qm", "docs: mend");
+  }), go(name, ...rest)) : go(name, ...rest);
+  T3.step = Object.assign(mend(T3.step), { try: T3.step.try });
+  await assert.rejects(s.play(), new RegExp(`Put the files of the run back, then run t3 workflow resume ${s.id}`));
+  renameSync(join(dir, "draft"), s.at("draft"));
+  assert.equal((await s.play()).disposition, "passed");
+  // Their commit of the draft itself takes it over.
+  assert.deepEqual(s.sessions, ["coder-1", "coder-2", "coder-2-again", "reviewer-2", "summary"]);
+});
+
+test("a summary after a coder that nobody could look at starts only once a person has taken their own work away", async () => {
+  const s = scene({ acts: {
+    "coder-1": (s) => { put("draft")(s); return { status: "ci" }; },
+    "coder-2": () => ({ outcome: "failed", reason: "the agent timed out", thread: { threadId: "coder-2" } }),
+  } });
+  commands.threads["coder-2"] = () => refused("no answer");
+  T3.ask = () => Effect.promise(async () => {
+    const updatedAt = new Date(Date.now() - 5000).toISOString();
+    commands.threads["coder-2"] = { threadId: "coder-2", status: "failed", activeRunId: null, updatedAt };
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    commands.runs[s.id] = { run: { runId: s.id, workflow: "review-loop", status: "running", endedAt: null }, steps: [{ name: "coder-2", kind: "agent", status: "failed", threadId: "coder-2" }] };
+    writeFileSync(s.at("personal"), "mine");
+    return { value: { choice: "stop" } };
+  });
+  await assert.rejects(s.play(), new RegExp(`The run ${s.id} was cut short at \\S+, and personal in \\S+ is newer\\. Move your work away, then run t3 workflow resume ${s.id}`));
+  assert.ok(!s.sessions.includes("summary"));
+  rmSync(s.at("personal"));
+  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+  await assert.rejects(s.play(), /stopped: the owner ended the run/);
+  assert.deepEqual(s.sessions, ["coder-1", "coder-2", "summary"]);
+  assert.equal(records.get(`run-results/${s.id}`).left.dirty, 1);
+});
+
+test("what a summary left is the last word on the worktree", async () => {
+  const s = scene({ acts: { summary: put("late") } });
+  await assert.rejects(s.play(), /the tree changed after the gate/);
+  assert.deepEqual(await lastWord(s.project).run(), { run: s.id, at: await tree(s.project).run() });
+});
+
 test("a loop knows the worktree from its setup on, and says who has it while a script or a session works there", async () => {
   const seen = [];
-  const look = (s, name) => seen.push([name, records.get(`review-loop/runs/${s.id}`)]);
+  const look = (s, name) => seen.push([name, records.get(`checkouts${s.project}`)]);
   const s = scene({ ci: "echo made > output; exit 3", acts: { "coder-1": (s) => look(s, "coder-1"), summary: (s) => look(s, "summary") }, input: { ciCycles: 1 } });
   const clean = await tree(s.project).run();
   commands.on = (file, args) => { if (file === "sh" && args.includes("echo made > output; exit 3")) look(s, "ci-1"); };
@@ -104,7 +155,8 @@ test("the loop after two cancelled ones needs what the second one had found", as
   const s = scene();
   const cut = async (run, more) => {
     records.set(`review-loop/runs/${run}`, { task: "Work", base: git(s.project, "rev-parse", "HEAD"), branch: "main", worktree: s.project, common: join(s.project, ".git"),
-      history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 1, ...more });
+      history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 1 });
+    records.set(`checkouts${s.project}`, { run, ...more });
     commands.runs[run] = { run: { runId: run, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-1", kind: "agent", status: "completed", threadId: "coder-1", endedAt: "then" },
       { name: "coder-1/idle", kind: "step", status: "completed" }, { name: "onEnd", kind: "step", status: "completed" }] };
   };
@@ -121,5 +173,5 @@ test("the loop after two cancelled ones needs what the second one had found", as
   T3.step = Object.assign((name, ...rest) => name === "setup" ? Effect.andThen(journalled(name, ...rest), Effect.fail(new Error("cancelled"))) : journalled(name, ...rest), { try: journalled.try });
   await assert.rejects(s.history.run(loop.body({ project: s.project, parent, continue: "first" }, { id: s.id })), /cancelled/);
   commands.runs[s.id] = { run: { runId: s.id, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
-  assert.deepEqual((await inherit(s.id, true).run()).word, { run: s.id, at: await tree(s.project).run() });
+  assert.deepEqual(await lastWord(s.project).run(), { run: s.id, at: await tree(s.project).run() });
 });

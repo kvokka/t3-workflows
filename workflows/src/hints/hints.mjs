@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { FAULT_LINE, RESULT_HEADING } from "../ci/ci.mjs";
 import { exec } from "../engine/exec.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { git, tree } from "../git/tree.mjs";
+import { git, tree, uncommitted } from "../git/tree.mjs";
 import { sharedLaws } from "../project/principles.mjs";
 import { gateIn } from "../project/scripts.mjs";
 
@@ -233,8 +233,9 @@ const relevant = (notes, include) => {
   return notes.filter((n) => keys.has(key(n)));
 };
 
-// Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths.
-const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
+// Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths. `at`: the worktree as the
+// run left it.
+const lookup = (ctx, { error = "", blocking = [] }, at) => Effect.gen(function* () {
   const none = { shown: 0, invalidated: 0, hints: [] };
   const entry = book(ctx.setup.project);
   const before = yield* read(entry);
@@ -246,13 +247,10 @@ const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
   const errors = lines.filter((line) => FAULT_LINE.test(line));
   for (const line of [...(errors.length ? errors.slice(-6) : lines.slice(-4)), ...blocking.slice(0, 8)])
     for (const word of words(line.slice(0, 320))) query.add(word);
-  for (const args of [["diff", "--name-only", "--no-renames", "-z", base, "--"], ["ls-files", "--others", "--exclude-standard", "-z"]]) {
-    const paths = yield* git(worktree, ...args);
-    for (const path of paths.split("\0")) {
-      if (!path) continue;
-      query.add(normalize(path));
-      for (const w of words(path)) query.add(w);
-    }
+  const committed = yield* git(worktree, "diff", "--name-only", "--no-renames", "-z", base, at.head, "--");
+  for (const path of [...committed.split("\0").filter(Boolean), ...uncommitted(at)]) {
+    query.add(normalize(path));
+    for (const w of words(path)) query.add(w);
   }
   const notes = relevant(before.notes, (n) => hits(n, query));
   if (!notes.length) return none;
@@ -390,11 +388,11 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
 export const hintsOf = (ctx) => {
   let first = true;
   let session;
-  // `watched`: as for `planningHints`.
-  const recall = (name, feedback = {}, watched = (effect) => effect) => Effect.gen(function* () {
+  // `watched(read)`: the lookup `read(at)`, with a look at the worktree before and after it (`lookingAt`).
+  const recall = (name, feedback = {}, watched = (read) => Effect.flatMap(tree(ctx.setup.worktree), read)) => Effect.gen(function* () {
     if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.setup.project)));
     first = false;
-    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched(lookup(ctx, feedback)));
+    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched((at) => lookup(ctx, feedback, at)));
     const hints = result.outcome === "done" ? result.value.hints : [];
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     return textOf(hints);

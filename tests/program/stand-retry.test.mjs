@@ -172,6 +172,19 @@ for (const status of ["completed", "cancelled"]) test(`a commit that a person ma
   assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /private/);
 });
 
+test("a commit that a person makes between two looks at the writer's checkout goes to no remote", async (t) => {
+  const s = stand(t);
+  t.after(() => { commands.on = null; });
+  const at = s.milestone(1, { e2e: { write: "Check CSV", run: { mode: "none" } } });
+  s.loops["e2e-write-1"] = () => (s.commit("check", "test"), true);
+  s.before["e2e-write-1/head"] = () => {
+    let looks = 0;
+    commands.on = (file, args) => { if (file === "git" && args.includes("--porcelain=v2") && ++looks === 2) s.commit("private", "mine"); };
+  };
+  await assert.rejects(s.check(at), /at \w+, found milestone/);
+  assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /private/);
+});
+
 test("QA waits for a person who switches a member behind its last look", async (t) => {
   const s = stand(t, { members: ["api"] });
   const at = s.milestone(1, { qa: scenarios }, UP);
@@ -197,5 +210,13 @@ test("a change of a person during a run without a script of the tests waits for 
   commands.on = null;
   rmSync(file);
   s.restart();
+  // The run claims no attempt, which a stop of the server right after that would leave with an unknown outcome.
+  const claims = [];
+  records.set = (key, value) => {
+    if (value?.checks) claims.push(Object.keys(value.checks));
+    Map.prototype.set.call(records, key, value);
+  };
+  t.after(() => { delete records.set; });
   assert.match((await s.check(at)).blocked, /no script `stack-e2e`/);
+  assert.deepEqual(claims, []);
 });

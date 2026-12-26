@@ -13,6 +13,7 @@ const { dir: tmp, repo, cleanup } = sandbox("worktrees");
 after(cleanup);
 const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
+const { lastWord } = await import("../../workflows/src/runs/checkouts.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
 const { removeWorktree, worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 
@@ -242,6 +243,8 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   const branch = "epic/test";
   const path = kept(branch);
   await setUp(epic, path);
+  // From its creation on the store has how the run knows it.
+  assert.deepEqual(await lastWord(path).run(), { run: "test", at: { head, branch, dirty: 0 } });
   const remove = (at = head) => removeWorktree({ path: project, worktree: path, head: at }, branch, "test").run();
   git(path, "switch", "--detach");
   await assert.rejects(remove(), /Cannot confirm ownership/);
@@ -258,6 +261,7 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   assert.ok(existsSync(join(path, "notes")));
   await remove(git(path, "rev-parse", "HEAD"));
   assert.equal(existsSync(path), false);
+  assert.equal(await lastWord(path).run(), null);
   assert.equal((await worktreesIn(project)).length, 1);
   // The mark goes with the checkout: one the owner makes at the same path is theirs.
   git(project, "worktree", "add", path, branch);
@@ -284,6 +288,8 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
     [() => git(nested, "commit", "-q", "--allow-empty", "-m", "docs: mine"), () => git(nested, "reset", "-q", "--hard", "HEAD~")],
     [() => { writeFileSync(join(nested, "notes"), "mine"); git(nested, "stash", "-qu"); }, () => git(nested, "stash", "drop", "-q")],
     [() => { git(nested, "switch", "-qc", "aside"); git(nested, "commit", "-q", "--allow-empty", "-m", "docs: aside"); git(nested, "switch", "-q", "-"); }, () => git(nested, "branch", "-qD", "aside")],
+    [() => { git(nested, "config", "status.showUntrackedFiles", "no"); writeFileSync(join(nested, "notes"), "mine"); }, () => rmSync(join(nested, "notes"))],
+    [() => { git(nested, "commit", "-q", "--allow-empty", "-m", "docs: mine"); git(nested, "tag", "mine"); }, () => { git(nested, "tag", "-d", "mine"); git(nested, "reset", "-q", "--hard", "HEAD~"); }],
     [() => git(nested, "remote", "remove", "origin"), () => { git(nested, "remote", "add", "origin", project); git(nested, "fetch", "-q"); }],
   ]) {
     work();
@@ -291,8 +297,33 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
     assert.ok(existsSync(join(nested, ".git")));
     undo();
   }
+  // A repository without a checkout shows no state, and a copy of one tag has no branch of its remote.
+  const bare = join(path, "built/deps/cache");
+  git(path, "clone", "-q", "--bare", project, bare);
+  await assert.rejects(remove(), /^Error: built\/deps\/cache in \S+ is a repository with work of its own$/);
+  rmSync(bare, { recursive: true });
+  git(nested, "switch", "-q", "--detach");
+  git(nested, "commit", "-q", "--allow-empty", "-m", "chore: release");
+  git(nested, "tag", "v1");
+  git(path, "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", "v1", `file://${nested}`, join(path, "built/deps/tagged"));
+  rmSync(nested, { recursive: true });
   await remove();
   assert.equal(existsSync(path), false);
+});
+
+test("the worktree of an epic stays while the folder of a submodule that nobody fetched has a file", async () => {
+  const { project, kept, epic } = scene("unfetched");
+  const branch = "epic/test";
+  const path = kept(branch);
+  await setUp(epic, path);
+  git(path, "update-index", "--add", "--cacheinfo", `160000,${git(path, "rev-parse", "HEAD")},part`);
+  git(path, "commit", "-qm", "feat: add a part");
+  mkdirSync(join(path, "part"));
+  writeFileSync(join(path, "part/notes"), "mine");
+  assert.equal(git(path, "status", "--porcelain"), "");
+  const remove = () => removeWorktree({ path: project, worktree: path, head: git(path, "rev-parse", "HEAD") }, branch, "test").run();
+  await assert.rejects(remove(), /^Error: The folder of the submodule part in \S+ has files that Git does not show$/);
+  assert.equal(readFileSync(join(path, "part/notes"), "utf8"), "mine");
 });
 
 test("a worktree is made, borrowed and removed only once no other process has those of the repository in hand", async () => {

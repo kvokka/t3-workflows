@@ -10,6 +10,7 @@ import { commonOf, registering } from "../git/registry.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
 import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
+import { forgetWord, noted } from "./checkouts.mjs";
 import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
 
@@ -165,7 +166,7 @@ export const worktreeOf = (repo, branch, base, place, owner) =>
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };
     const created = place === undefined;
     const creator = created ? creatorOf(branch, owner) : owner.lender;
-    yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base);
+    yield* noted(owner.id, path, yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base));
     return { path, base, created, ...(creator && { creator }) };
   });
 
@@ -179,5 +180,5 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
       return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
-    return yield* gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree);
+    return yield* Effect.tap(gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree), () => forgetWord(worktree));
   });

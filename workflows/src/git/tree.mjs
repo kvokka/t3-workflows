@@ -38,12 +38,13 @@ export const hasBranch = (cwd, branch) =>
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
 const DIGEST = 16;
 const partOf = (one) => ({ staged: !/[.?]/.test(one[DIGEST + 1]), path: one.slice(DIGEST + 4) });
+export const uncommitted = ({ work = [] }) => work.map((one) => textOf(partOf(one).path));
 // A path in the status has a byte in each character (`statusIn`), and so has the place of its file here.
 export const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
 // A file can stand where a folder above the path was.
 export const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
 const isRepository = async (path, file) => file?.isDirectory() && !!await statsOf(placeOf(path, ".git"));
-const contentOf = async (path) => {
+export const contentOf = async (path) => {
   const file = await statsOf(path);
   if (!file) return "gone";
   if (file.isSymbolicLink()) return `link ${await readlink(path, "latin1")}`;
@@ -131,15 +132,15 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
 });
 // The uncommitted paths of `at` that the later state `found` has no more, whatever their state, and that no commit has since. `time`: only what
 // somebody took away after that.
-export const vanished = (cwd, found, at, time = -Infinity) => tryPromise(async () => {
+export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
   const there = new Set((found.work ?? []).map((one) => partOf(one).path));
-  const missing = (at.work ?? []).map((one) => partOf(one).path).filter((path) => !there.has(path));
+  const missing = (at.work ?? []).map(partOf).filter(({ path }) => !there.has(path));
   if (missing.length && found.head !== at.head)
     for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, found.head, "--"])).split("\0")) there.add(path);
   const gone = [];
-  for (const path of missing) if (!there.has(path) && await touched(cwd, path, time)) gone.push(textOf(path));
+  for (const { staged, path } of missing) if (!there.has(path) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;
-});
+}));
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can
 // move to an old one and a commit can name any date. A move of HEAD writes its own file or that of the branch. The files that a

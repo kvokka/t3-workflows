@@ -73,7 +73,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       if (gate.outcome === "failed") {
         ci.error = ci.lastCi = ci.feedback = gate.reason;
         at = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));
-        yield* keep(`gate-${round}`, at);
+        yield* keep(`gate-${round}`);
         if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned: gate.reason };
         const next = JSON.stringify(["gate", at.head, at.dirty, gate.reason]);
         if (ci.failure === next) return { outcome: "stalled", at, why: `The gate could not be read twice at ${at.head}` };
@@ -103,7 +103,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.feedback += "\n" + (excerpt.length <= 2000 ? excerpt : excerpt.slice(0, 500) + "\n…\n" + excerpt.slice(-1500));
     }
     // A requested check can take an hour. Even cancellation there must leave the CI result.
-    yield* keep(`ci-${round}`, at);
+    yield* keep(`ci-${round}`);
     const runs = c.checks ?? [];
     if (runs.length) {
       const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at }));
@@ -123,7 +123,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.lastCi += state;
       ci.feedback += state;
     }
-    if (runs.length || changed) yield* keep(`checks-${round}`, at);
+    if (runs.length || changed) yield* keep(`checks-${round}`);
     if (ciRun.code !== 0 || ciRun.timedOut || !ciRun.stable || changed) {
       const returned = ciRun.code !== 0 || ciRun.timedOut
         ? "The full CI is red. Fix its cause before review."

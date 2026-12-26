@@ -78,7 +78,7 @@ test("an attempt stopped in the middle of a merge with a conflict keeps its chec
   assert.throws(() => s.git("merge", program));
   s.write("untracked", "work");
   const [conflicts, conflict] = [s.git("ls-files", "--unmerged"), s.file()];
-  await assert.rejects(home(s.path, program, ["epic/11111111"]).run(), /Resolve.*conflict/);
+  await assert.rejects(home(s.path, program, ["epic/11111111"], "next").run(), /Resolve.*conflict/);
   assert.equal(s.git("ls-files", "--unmerged"), conflicts);
   assert.equal(s.file(), conflict);
   assert.equal(s.git("branch", "--show-current"), "epic/11111111");
@@ -94,7 +94,7 @@ test("staged, unstaged and untracked edits go to a stash that restores them, nam
   s.git("add", "f");
   s.write("f", "one");
   s.write("untracked", "work");
-  await home(s.path, program, ["epic/11111111"]).run();
+  await home(s.path, program, ["epic/11111111"], "next").run();
   assert.equal(s.git("status", "--porcelain", "-uall"), "");
   s.stood(loopOf(one, "loop1"), ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"]);
   s.git("branch", "epic/22222222");
@@ -180,9 +180,10 @@ test("going home refuses a branch it does not know, and shelves an untracked fil
   s.write(".git/info/exclude", "ignored\n");
   s.write("ignored", "local state");
   s.write("new", "unfinished");
-  await assert.rejects(home(s.path, program, ["epic/unrelated"]).run(), /Unexpected branch/);
+  await assert.rejects(home(s.path, program, ["epic/unrelated"], "next").run(), /Unexpected branch/);
   assert.equal(readFileSync(join(s.path, "new"), "utf8"), "unfinished");
-  await home(s.path, program, [built]).run();
+  const at = await home(s.path, program, [built], "next").run();
+  assert.deepEqual(records.get(`checkouts${s.path}`), { run: "next", at });
   assert.equal(s.git("stash", "show", "--include-untracked", "--name-only"), "new");
   assert.equal(readFileSync(join(s.path, "ignored"), "utf8"), "local state");
   assert.equal(s.git("status", "--porcelain", "-uall"), "");
@@ -205,7 +206,7 @@ for (const [what, ignored, own] of [["with a file", false, false], ["that Git ig
       git(join(folder, "folder"), "commit", "-q", "--allow-empty", "-m", "docs: mine");
     }
     const before = [s.git("status", "--porcelain", "-uall"), nested(folder)];
-    const going = () => home(s.path, program, ["epic/11111111"]).run();
+    const going = () => home(s.path, program, ["epic/11111111"], "next").run();
     await assert.rejects(going(), (cause) => /No stash can keep f in \S+ and bring it back/.test(cause.message) && cause.advice === "Move it away");
     assert.deepEqual([s.git("status", "--porcelain", "-uall"), nested(folder)], before);
     assert.equal(readFileSync(join(folder, "folder/local"), "utf8"), "personal");
@@ -221,8 +222,8 @@ test("a file that somebody took out of the work of a cancelled loop waits for th
   s.branch(built, "three");
   s.git("switch", "-q", built);
   for (const file of ["draft", "second"]) s.write(file, "work");
-  s.stood(three, [], { at: await tree(s.path).run() });
-  const taking = () => home(s.path, program, [built], "next", (current) => beforeTaking("next", s.path, current, [three])).run();
+  records.set(`checkouts${s.path}`, { run: "loop3", at: await tree(s.path).run() });
+  const taking = () => home(s.path, program, [built], "next", (current) => beforeTaking("next", s.path, current)).run();
   s.write("second", "mine");
   rmSync(join(s.path, "draft"));
   const said = await taking().then(assert.fail, ({ message }) => message);
@@ -232,7 +233,7 @@ test("a file that somebody took out of the work of a cancelled loop waits for th
   s.write("draft", "work");
   s.git("add", "draft");
   s.git("commit", "-qm", "docs: keep the draft");
-  assert.equal(await beforeTaking("next", s.path, await tree(s.path).run(), [three]).run(), undefined);
+  assert.equal(await beforeTaking("next", s.path, await tree(s.path).run()).run(), undefined);
   s.git("reset", "-q", "--hard", "HEAD~");
   s.write("second", "mine");
   records.set(/set '(accepted\/after-loop3\/\w+)' true$/.exec(await taking().then(assert.fail, ({ message }) => message))[1], true);
@@ -248,7 +249,7 @@ test("a checkout stays on the branch of a build while the folder of a submodule 
   s.git("switch", "-qc", built);
   const next = submoduleGone(s.path);
   s.git("branch", "-f", program, next);
-  const going = () => home(s.path, program, [built]).run();
+  const going = () => home(s.path, program, [built], "next").run();
   await assert.rejects(going(), /Git would write over part in \S+, and has no copy of it/);
   assert.deepEqual([readFileSync(join(s.path, "part/local"), "utf8"), s.git("branch", "--show-current")], ["mine", built]);
   rmSync(join(s.path, "part/local"));

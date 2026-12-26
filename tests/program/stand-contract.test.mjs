@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { standUp, scriptOn, stopStands, addresses } = await import("../../workflows/src/program/stack.mjs");
+const { standUp, ran, stopStands, addresses } = await import("../../workflows/src/program/stack.mjs");
 
 // A product with these stack scripts. `start(id)` brings up the stand of the epic `id`, whose worktree is its own.
 const product = (t, scripts) => {
@@ -47,6 +47,9 @@ const RESOURCES = {
     fi`,
 };
 const resources = (dir, id) => readdirSync(dir).filter((file) => file.startsWith(`${id}.`));
+
+// The project's script of the tests, run on the stand.
+const tested = (stand) => ran(stand, "stack-e2e", JSON.parse(readFileSync(join(stand.cwd, "t3.json"), "utf8")).scripts.find(({ name }) => name === "stack-e2e").command).run();
 
 test("a start repeated after a lost reply finds its resource again, and the stand's login stays out of the journal and the log", async (t) => {
   const { dir, start } = product(t, RESOURCES);
@@ -88,7 +91,7 @@ test("an unavailable log directory neither skips the cleanup nor makes a success
   assert.match(await stopStands("partial").run(), /Could not save .*stack-down/);
   assert.ok(!records.has("stands/partial/partial"));
   assert.deepEqual(resources(dir, "partial"), []);
-  assert.equal((await scriptOn(ready.stand, "stack-e2e").run()).code, 0);
+  assert.equal((await tested(ready.stand)).code, 0);
 });
 
 test("a stop repeated after a crash before its record was deleted ends clean and leaves another stand up", async (t) => {
@@ -100,7 +103,7 @@ test("a stop repeated after a crash before its record was deleted ends clean and
   records.set("stands/cancelled/cancelled", saved);
   await stopStands("cancelled").run();
   assert.ok(!records.has("stands/cancelled/cancelled"));
-  assert.equal((await scriptOn(ready.stand, "stack-e2e").run()).code, 0);
+  assert.equal((await tested(ready.stand)).code, 0);
 });
 
 test("the stack scripts get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows", async (t) => {
@@ -112,7 +115,7 @@ test("the stack scripts get the stand's own variables and none of the server's, 
   const { stand } = await start("bare");
   // What it prints goes to a file and to the journal, neither of which may hold the token.
   for (const end of ["out", "log"]) assert.match(readFileSync(printedBy(dir, "bare", `stack-build.${end}`), "utf8"), /\[secret\]\n$/);
-  const failed = await scriptOn(stand, "stack-e2e").run();
+  const failed = await tested(stand);
   assert.equal(failed.said, "exited 3: Command failed (3)");
   await stopStands("bare").run();
   const own = ["HOME", "PATH", "STAND_EVIDENCE", "STAND_ID", "STAND_REPO_PLATFORM", "STAND_STATE"];
@@ -127,7 +130,7 @@ test("the stack scripts get the stand's own variables and none of the server's, 
 test("a line without a newline stays whole in the private file and bounded in the journal, and a file that cannot be replaced leaves it readable elsewhere", async (t) => {
   const { dir, start } = product(t, { "stack-up": "true", "stack-down": "true", "stack-e2e": "head -c 1000000 /dev/zero | tr '\\0' x; printf end >&2" });
   const { stand } = await start("ready");
-  const result = await scriptOn(stand, "stack-e2e").run();
+  const result = await tested(stand);
   assert.equal(result.tail, "x".repeat(2997) + "end");
   assert.equal(result.said, `exited 0: ${result.tail}`);
   assert.equal(statSync(printedBy(dir, "ready", "stack-e2e.out")).size, 1000000);
@@ -135,7 +138,7 @@ test("a line without a newline stays whole in the private file and bounded in th
   assert.equal(readFileSync(log, "utf8"), "end");
   rmSync(log);
   mkdirSync(log);
-  const unsaved = await scriptOn(stand, "stack-e2e").run();
+  const unsaved = await tested(stand);
   assert.equal(unsaved.code, 0);
   assert.equal(readFileSync(/Could not save .*stack-e2e.log.*Inspect (.*)\./.exec(unsaved.tail)[1], "utf8"), "end");
 });

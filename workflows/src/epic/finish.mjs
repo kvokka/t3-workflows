@@ -11,8 +11,9 @@ import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls } from "../github/pulls.mjs";
+import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { asRecorded, onBranch } from "../runs/ownership.mjs";
+import { asLeftOn, onBranch } from "../runs/ownership.mjs";
 import { loopPassed } from "../runs/results.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { removeWorktree } from "../runs/worktrees.mjs";
@@ -34,10 +35,12 @@ export const finishOf = (ctx, disposition, outcome) =>
     const repos = [];
     // The worktree of a repository as the run left it, undefined where nobody can tell: while planning, or after a session of a seam that failed.
     const leftIn = (repo) => {
-      if (last[repo]) return { ...last[repo].left, branch };
-      if (!plan || ctx.unknown.has(repo)) return undefined;
+      if (last[repo]) return last[repo].left;
+      if (!plan) return undefined;
+      if (ctx.left.has(repo)) return ctx.left.get(repo);
       return { branch, head: ctx.heads?.[repo] ?? (repo === PLATFORM ? ctx.planned : places[repo].base), dirty: 0 };
     };
+    const known = {}; // the worktrees by the look at the end
     const checkout = (repo, head) => onBranch({ ...treeOf(ctx, repo), base: places[repo].base, clean: disposition === "passed" }, head);
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
@@ -46,11 +49,11 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (plan && !tasked.has(repo)) head = repo === PLATFORM ? ctx.planned : place.base;
       else if (reviewed) head = result.head;
       else if (disposition !== "passed")
-        head = yield* step(`end-tree-${repo}`, { returns: S.String }, Effect.gen(function* () {
+        ({ head } = known[repo] = yield* step(`end-tree-${repo}`, { returns: Tree }, Effect.gen(function* () {
           const left = leftIn(repo);
-          const at = left && (yield* asRecorded(run.id, treeOf(ctx, repo), left));
-          return (yield* checkout(repo, at?.head)).head;
-        }));
+          const at = left && (yield* asLeftOn(run.id, treeOf(ctx, repo), left));
+          return yield* checkout(repo, at?.head);
+        })));
       if (!head) return yield* Effect.fail(new Error(`No accepted commit for ${repo}`));
       repos.push({
         repo,
@@ -88,7 +91,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (plan && log.length > 1) {
       // What the run knows of the platform by now, undefined where a loop could not say how it left that.
       const platform = repos.find((r) => r.repo === PLATFORM);
-      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : leftIn(PLATFORM));
+      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : leftIn(PLATFORM) && (known[PLATFORM] ?? leftIn(PLATFORM)));
       const summed = yield* oneShot(run.id, "summary", {
         ...(at && { checkout: { ...treeOf(ctx, PLATFORM), at } }),
         project: input.project,

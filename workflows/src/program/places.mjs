@@ -1,6 +1,6 @@
 // The program's branches and the worktrees its milestones are built in.
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { beforeStash, intendedIn } from "../git/obstacles.mjs";
+import { beforeStash } from "../git/obstacles.mjs";
 import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
@@ -10,6 +10,7 @@ import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
+import { noted } from "../runs/checkouts.mjs";
 import { asLeft, onBranch, verifyMade, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
@@ -24,9 +25,6 @@ export const shelve = (path, { branch, dirty }) =>
     if (!dirty) return;
     if (yield* git(path, "ls-files", "--unmerged"))
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
-    // Such a file stays in the folder, and the stash takes it as an untracked one.
-    const intended = yield* tryPromise(() => intendedIn(path));
-    if (intended.length) yield* git(path, "rm", "--cached", "--quiet", "--", ...intended);
     yield* gitAfter(() => beforeStash(path), path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
@@ -35,14 +33,14 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
     const current = yield* tree(path);
+    yield* check(current);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
         return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
-      yield* check(current);
       yield* shelve(path, current);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
-    return yield* switchTo(path, branch, current.branch, branch);
+    return yield* Effect.tap(switchTo(path, branch, current.branch, branch), (at) => noted(id, path, at));
   });
 
 export const checkMap = ({ project }, head, setup) => tryPromise(async () => {
@@ -91,7 +89,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     for (const [name, { path, base: head }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];
-      const current = yield* home(places[name], branch, builds.map(branchOf), id, (left) => beforeTaking(id, places[name], left, builds));
+      const current = yield* home(places[name], branch, builds.map(branchOf), id, (left) => beforeTaking(id, places[name], left));
       if (current.head !== head) return yield* Effect.fail(movedOn(branch, path, head, current.head, id));
       yield* asMade(name, () => gateIn(places[name], head, true));
     }

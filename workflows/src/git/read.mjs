@@ -39,8 +39,8 @@ export const git = async (cwd, args, absent, under = []) => {
 };
 // What a command of Git prints, with each byte as a character: a file name can be no text. `input`: what it reads, in the same form.
 // `most`: the last exit code that is no failure.
-export const bytesOf = async (cwd, args, { file = "git", input, most = 0 } = {}) => {
-  const running = execute(file, args, { cwd, encoding: "latin1", timeout: 600_000, maxBuffer: 256 << 20 });
+export const bytesOf = async (cwd, args, { env, input, most = 0 } = {}) => {
+  const running = execute("git", args, { cwd, env, encoding: "latin1", timeout: 600_000, maxBuffer: 256 << 20 });
   if (input !== undefined) running.child.stdin.on("error", () => {}).end(input, "latin1"); // its exit code says why it read no more
   const ended = running.catch((cause) => { if (!(cause.code > 0 && cause.code <= most)) throw cause; return cause; });
   return (await failing(ended, "latin1")).stdout;

@@ -219,7 +219,7 @@ test("a script of a stand that has to wait for its turn begins only where each r
   }
 });
 
-test("tests whose script could not be read run once somebody has mended that, on the same stand", async (t) => {
+test("tests that a change right after their claim kept from starting run once somebody has taken it back, on the same stand", async (t) => {
   const s = stand(t);
   const at = s.milestone(1, { e2e: { write: "", run: { mode: "all" } } }, { ...UP, "stack-e2e": "echo ran >> ../ran" });
   const file = join(s.root, "t3.json"), text = readFileSync(file, "utf8");
@@ -228,7 +228,7 @@ test("tests whose script could not be read run once somebody has mended that, on
     Map.prototype.set.call(records, key, value);
     if (Object.values(value?.checks ?? {}).some((check) => !check.result)) writeFileSync(file, "{");
   };
-  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run1/);
+  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /shop changed while a script waited for its turn\. Move your work away, then run t3 workflow resume run1/);
   writeFileSync(file, text);
   s.restart();
   assert.equal((await s.check(at)).failed, false);

@@ -62,7 +62,7 @@ export const printed = (stand, name) =>
 // The stdout of stack-up holds logins and stays out of both the result and the live output.
 // `seen`: the id of the run with each repository as it has just seen it (`standTrees`), which has to stand so still once the
 // script has its turn. A stop needs none.
-const ran = (stand, name, command, prints, seen) =>
+export const ran = (stand, name, command, prints, seen) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
@@ -83,14 +83,6 @@ export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "s
 // The start of a shell line that runs a command as the stand does: in its environment and no other. So a start that
 // fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
-// The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs, at the
-// commit that the platform has by then: the loop that writes the end-to-end tests may write the script that runs them.
-// `seen`: as `ran` takes it.
-export const scriptOn = (stand, name, args = [], prints, output = name, seen) =>
-  Effect.flatMap(Effect.mapError(scriptsOf(stand.cwd, seen ? headsOf(seen.trees)[PLATFORM] : stand.head), (cause) => Object.assign(cause, { unstarted: true })), (scripts) => {
-    const command = scripts.find((s) => s.name === name)?.command;
-    return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, seen) : Effect.succeed(null);
-  });
 
 // A test can change the stand before T3 journals the step. Claim the attempt before spawning
 // its shell and keep its verified outcome with the stand until teardown. Tests that never began give the claim back.
@@ -98,6 +90,11 @@ export const scriptOn = (stand, name, args = [], prints, output = name, seen) =>
 export const runE2E = (runId, stand, name, names, output, verify) =>
   live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
     const trees = yield* verify;
+    // At the commit that the platform has by now: the loop that writes the tests may write the script that runs them. Without one nothing
+    // touches the stand, and a later attempt may look for one again.
+    const script = (yield* whileThere(verify, scriptsOf(stand.cwd, headsOf(trees)[PLATFORM]))).find((s) => s.name === "stack-e2e");
+    if (!script) return null;
+    const command = [script.command, ...names.map(quoted)].join(" ");
     const input = JSON.stringify([Object.entries(headsOf(trees)).sort(), names]);
     const entry = standOf(`${runId}/${stand.env.STAND_ID}`);
     const unknown = `Unknown outcome of ${name}. Cancel ${runId} and replan the milestone on a fresh stand.`;
@@ -121,10 +118,8 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
       const current = Option.getOrNull(held);
       return current ? { ...current, checks: Object.fromEntries(Object.entries(current.checks ?? {}).filter(([check]) => check !== name)) } : undefined;
     });
-    const result = yield* unlessMoved(verify, Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, { run: runId, trees }), (cause) =>
+    const result = yield* unlessMoved(verify, Effect.catch(ran(stand, output, command, prints, { run: runId, trees }), (cause) =>
       cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause)));
-    // Without a script nothing has touched the stand, and a later attempt may look for one again.
-    if (result === null) return yield* Effect.andThen(forget, Effect.as(verify, null));
     // Whatever they changed, no later attempt can tell what the tests said.
     yield* Effect.mapError(verify, (cause) => new Error(`${(cause.cause ?? cause).message}. ${unknown}`, { cause }));
     yield* record(result);

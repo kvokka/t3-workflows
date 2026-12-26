@@ -131,11 +131,13 @@ test("the loop after a cancelled one takes what its orphaned CI left, by the end
   const log = join(ciLogs("old"), "ci-1-x", "ci.log");
   mkdirSync(dirname(log), { recursive: true });
   records.set("review-loop/runs/old", { task: "Paint", base: git(cwd, "rev-parse", "HEAD"), branch: "main", worktree: cwd, common: join(cwd, ".git"), history: [], gaps: [],
-    evidence: [], feedback: "", answers: [], round: 1, at: await tree(cwd).run(), writer: "ci-1" });
+    evidence: [], feedback: "", answers: [], round: 1 });
+  const word = { run: "old", at: await tree(cwd).run(), writer: "ci-1" };
+  records.set(`checkouts${cwd}`, word);
   commands.runs.old = { run: { runId: "old", workflow: "review-loop", status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status: "completed" }] };
   let next, inherited;
   await testCrash(cwd, async () => {
-    inherited = await inherit("old", true).run();
+    inherited = await inherit("old").run();
     next = await placeOf({ project: cwd, parent: { branch: "main", epic: {} } }, inherited, "next").run().catch((cause) => cause);
     appendFileSync(order, "retry\n");
   }, { script: `${hold}; echo made > late`, log });
@@ -144,6 +146,7 @@ test("the loop after a cancelled one takes what its orphaned CI left, by the end
   await delay(20);
   writeFileSync(join(cwd, "late"), "mine");
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
+  records.set(`checkouts${cwd}`, word);
   await assert.rejects(placeOf({ project: cwd, parent: { branch: "main", epic: {} } }, inherited, "after").run(), /late in \S+ is newer/);
 });
 

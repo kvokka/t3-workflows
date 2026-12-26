@@ -4,7 +4,8 @@ import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, asRecorded, changedAfter, noted, onBranch, whileThere } from "../runs/ownership.mjs";
+import { noted } from "../runs/checkouts.mjs";
+import { asLeft, asRecorded, changedAfter, lookingAt, onBranch, whileThere } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, leftAfter, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -46,11 +47,11 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
   if (since?.commits) return yield* asLeft(runId, onBranch({ ...place, left: from, rebase: since.ran, base: from.head, mended: true }), WHY);
   return yield* since?.ran ? asLeft(runId, onBranch({ ...place, left: from, rebase: true }, from.head), WHY) : asRecorded(runId, place, from, WHY);
 });
-// `effect` reads files of that worktree before the session starts, such as for its brief.
-export const readingFor = (runId, checkout, effect) => whileThere(found(runId, checkout), effect);
+// `read(at)` reads files of that worktree before the session starts, such as for its brief.
+export const readingFor = (runId, checkout, read) => lookingAt(found(runId, checkout), read);
 const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(checkout, now, name)) : found(runId, checkout), id);
+  const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(runId, checkout.worktree, now, name)) : found(runId, checkout), id);
   const seen = yield* step(`${name}/checkout`, { returns: Schema.String, retry: READ_RETRY }, look);
   if (seen === id || begun.has(name)) return;
   // The run can have paused after the look and before T3 started the session.
@@ -61,7 +62,7 @@ const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
 const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Tree)) });
-const leftBy = (runId, name, { project, worktree, branch, creator, record, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.tap(Effect.gen(function* () {
+const leftBy = (runId, name, { project, worktree, branch, creator, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.tap(Effect.gen(function* () {
   // T3 can have stopped between this look and its result. Nothing of the run has changed the worktrees since then.
   const seen = Option.getOrNull(yield* leftAfter(runId, name, Left).get);
   if (seen) {
@@ -89,7 +90,8 @@ const leftBy = (runId, name, { project, worktree, branch, creator, record, at, s
   if (!change) return left;
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
-}), (left) => Effect.andThen(leftAfter(runId, name, Left).set(left), noted({ record }, left))));
+  // Somebody can cancel the run in between, and the clean-up deletes the second word. The next run needs the first one.
+}), (left) => Effect.andThen(noted(runId, worktree, left), leftAfter(runId, name, Left).set(left))));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.

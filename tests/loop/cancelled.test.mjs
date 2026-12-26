@@ -45,7 +45,7 @@ const play = async (probe) => {
   });
   // What the loop `next` finds when somebody cancels this one now.
   s.next = async () => {
-    const [claims, threads] = [records.get(`worktrees${project}`), commands.threads];
+    const [claims, word, threads] = [records.get(`worktrees${project}`), records.get(`checkouts${project}`), commands.threads];
     commands.runs = { [id]: { run: { runId: id, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [
       ...[...new Set([...history.journal.keys(), ...history.sessions])].map((name) => ({ name, endedAt: history.ended.get(name) ?? null,
         status: history.journal.has(name) ? "completed" : "cancelled", result: shown(history.journal.get(name)), ...(history.sessions.has(name) ? { kind: "agent", threadId: name } : { kind: "step" }) })),
@@ -53,9 +53,10 @@ const play = async (probe) => {
     // Its sessions ended a moment ago, or right now where `s.ended` says nothing else.
     commands.threads = Object.fromEntries([...history.sessions].map((name) => [name, { threadId: name, status: "completed", activeRunId: null, ...(s.ended && { updatedAt: s.ended }) }]));
     try {
-      return (await placeOf({ project, parent: { branch: "main", epic: {} } }, await inherit(id, true).run(), "next").run()).at;
+      return (await placeOf({ project, parent: { branch: "main", epic: {} } }, await inherit(id).run(), "next").run()).at;
     } finally {
       records.set(`worktrees${project}`, claims);
+      records.set(`checkouts${project}`, word);
       Object.assign(commands, { threads, runs: {} });
     }
   };

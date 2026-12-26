@@ -191,7 +191,7 @@ const accepted = async (t, type) => {
     }, heads).run();
   }
   const last = Object.fromEntries(Object.keys(paths).map((repo) =>
-    [repo, { result: { disposition: "passed", head: heads[repo], ...(repo === "api" && { comparison }) } }]));
+    [repo, { left: { branch, head: heads[repo], dirty: 0 }, result: { disposition: "passed", head: heads[repo], ...(repo === "api" && { comparison }) } }]));
   const epic = { ...ctx, planned: bases.platform, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
     repos: places, plan: { title: "build", seams: [], repos: Object.keys(paths).map((repo) => ({ repo, task: "build", done: "built" })) } };
   hub.pulls.shop = hub.request("shop", heads.platform);
@@ -397,10 +397,11 @@ for (const borrowed of [false, true]) {
     const head = commit(places.api.path);
     const platform = borrowed ? commit(project) : places.platform.base;
     const plan = { title: "build", seams: [], repos: [{ repo: "api", task: "build", done: "built" }] };
-    const last = { api: { result: { disposition: "passed", head } } };
+    const passed = (head) => ({ left: { branch, head, dirty: 0 }, result: { disposition: "passed", head } });
+    const last = { api: passed(head) };
     if (borrowed) {
-      last.platform = { result: { disposition: "passed", head: platform } };
-      last.unchanged = { result: { disposition: "passed", head: places.unchanged.base } };
+      last.platform = passed(platform);
+      last.unchanged = passed(places.unchanged.base);
       // Without a pull request for `unchanged`, the cycle breaks and `api` must precede the platform.
       plan.repos.unshift({ repo: "unchanged", task: "audit", done: "checked" }, { repo: "platform", task: "gate", done: "checked" });
       plan.seams.push({ provider: "unchanged", consumers: ["api"] }, { provider: "api", consumers: ["platform"] },
@@ -451,14 +452,14 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
   const last = Object.fromEntries(tasks.map((repo) => [repo, { outcome: "stopped", left: { branch, head: heads[repo], dirty: 0 } }]));
   const ctx = {
     input: { project: at.paths.platform }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: heads.platform, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, unknown: new Set(), plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
+    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, left: new Map(), plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
   };
   return { ...at, branch, heads, end: (disposition, more) => at.run(finishOf({ ...ctx, ...more }, disposition, "reviewed")) };
 };
 
 test("a red gate on the architect's commit, which no loop checked, fails the epic and leaves both pull requests in draft", async (t) => {
-  const { end, heads, hub, journal } = ending(t, { gate: '{"scripts":[{"name":"ci","command":"exit 42"}]}' });
-  await end("passed", { last: { api: { result: { disposition: "passed", head: heads.api } } } });
+  const { branch, end, heads, hub, journal } = ending(t, { gate: '{"scripts":[{"name":"ci","command":"exit 42"}]}' });
+  await end("passed", { last: { api: { left: { branch, head: heads.api, dirty: 0 }, result: { disposition: "passed", head: heads.api } } } });
   assert.equal(records.get("run-results/e1").disposition, "failed");
   assert.match(hub.reports.at(-1), /platform at \S+ failed CI \(exit 42\)/);
   assert.ok(hub.pulls.shop.isDraft && hub.pulls.api.isDraft);
@@ -475,7 +476,7 @@ test("a pull request of a failed epic that cannot be made is a publication failu
 
 test("an epic pushes no commit that nobody can tell from one of a person, after a session of an interface that failed", async (t) => {
   const { end, hub, heads, pushed } = ending(t, { tasks: ["api", "platform"] });
-  await end("stopped", { last: {}, unknown: new Set(["api"]), heads });
+  await end("stopped", { last: {}, left: new Map([["api", undefined]]), heads });
   assert.deepEqual([pushed("shop").length, pushed("api")], [1, []]);
   assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-push-api/s);
 });

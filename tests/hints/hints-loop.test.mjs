@@ -134,3 +134,24 @@ test("a file that somebody had there during a lookup chooses no hint, neither fo
     T3.step = step;
   }
 });
+
+test("a file that somebody had there between the two looks of a lookup chooses no hint", async (t) => {
+  assert.equal((await learn(session("before"), [report])).accepted, 1);
+  const history = replay();
+  t.after(() => { commands.on = null; });
+  play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) }, history);
+  let there = 0;
+  beforeStep("hints-coder-1", () => { there = 1; });
+  // It comes right after the first look, and has gone before the second one.
+  commands.on = (file, args) => {
+    if (!there || file !== "git") return;
+    const looks = args.includes("--porcelain=v2");
+    if (looks && there === 1) there = 2;
+    else if (!looks && there === 2) { there = 3; write("integration", "mine"); }
+    else if (looks && there === 3) { there = 0; rmSync(join(project, "integration")); }
+  };
+  await history.run(loop.body({ project, task: "Paint a square" }, { id: "between" }));
+  assert.equal(there, 0);
+  assert.doesNotMatch(briefs["coder-1"], /Use the acceptance task for integration filters/);
+  await loop.onEnd({ project }, { id: "between", outcome: "completed" }).run();
+});

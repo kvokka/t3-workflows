@@ -2,15 +2,16 @@
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
-import { childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
+import { lastWord, noted } from "../runs/checkouts.mjs";
+import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
 const S = Schema;
 
@@ -72,6 +73,16 @@ export const endEpics = (ids) =>
       yield* drainChildren(id);
     }
   });
+// One of the epics `branches` left uncommitted work in the checkout `cwd`, and somebody has gone to the branch `branch` there since. The new
+// epic would miss that work.
+const movedOff = (self, cwd, branch, branches) => Effect.gen(function* () {
+  const { run, at } = (yield* lastWord(cwd)) ?? {};
+  if (!at?.dirty || !branches.includes(at.branch)) return;
+  const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at, current: yield* tree(cwd) });
+  if (yes) return;
+  return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths in ${cwd} on ${at.branch}, and that is on ${branch ?? "no branch"} now. ` +
+    `Switch it back with that work, then run t3 workflow resume ${self}. If the new epic can go on without it, first run ${command}`)));
+});
 // The work those epics of one issue, newest first, left in the repositories of `project`, by repository; null
 // when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
 // own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
@@ -84,15 +95,21 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
     for (const path of new Set(Object.values(places))) {
       for (const { path: cwd, branch } of yield* worktrees(path)) {
         const i = branches.indexOf(branch);
-        if (i < 0) continue;
+        if (i < 0) {
+          yield* movedOff(self, cwd, branch, branches);
+          continue;
+        }
         yield* verifyTree(path, cwd);
         yield* claim(cwd, { id: self });
         const owned = yield* madeFor(cwd, `epic/${ids[i]}`);
         const current = yield* tree(cwd);
         if (current.branch !== branch)
           return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
-        if (owned) yield* Effect.andThen(beforeTaking(self, cwd, current, epics), shelve(cwd, current));
-        else if (current.dirty) return yield* Effect.fail(new Error(
+        yield* beforeTaking(self, cwd, current);
+        if (owned) {
+          yield* shelve(cwd, current);
+          yield* noted(self, cwd, yield* tree(cwd));
+        } else if (current.dirty) return yield* Effect.fail(new Error(
           `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n` +
           (yield* git(cwd, ...STATUS, "--porcelain")),
         ));

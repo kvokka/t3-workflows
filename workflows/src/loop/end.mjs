@@ -5,7 +5,8 @@ import { loopSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { inspectPair, pairText } from "../evidence/comparison.mjs";
-import { Tree, tree } from "../git/tree.mjs";
+import { Tree } from "../git/tree.mjs";
+import { lastWord, takenOver } from "../runs/checkouts.mjs";
 import { asRecorded } from "../runs/ownership.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { SUMMARY_TIMEOUT } from "../sessions/limits.mjs";
@@ -16,7 +17,6 @@ import { lastReview } from "./history.mjs";
 import { LoopResult, SummaryResult } from "./schemas.mjs";
 
 const { stop } = T3;
-const S = Schema;
 
 const rounds = (id, history, previous, continued) => {
   if (!continued) return history.join("\n\n") || "(none)";
@@ -46,15 +46,19 @@ const directReport = ({ parent, continue: continued }, id, history, { coded, rev
 export const ending = ({ input, run, settings, prompts, workspaceOf, history, answers, state }) =>
   (reason, setup, approved, counts) =>
     Effect.gen(function* () {
-      const { at: left, task, program, headline, lastCi, feedback, score, summarized } = state();
+      const { at: known, task, program, headline, lastCi, feedback, score, summarized } = state();
+      // A session can have ended without a result while nobody could tell what it left. By now it has stopped.
+      const { branch: _, ...anywhere } = setup ?? {};
+      const behind = Effect.flatMap(lastWord(setup?.worktree), (word) => takenOver(run.id, anywhere, word));
+      const left = known ?? (setup && (yield* step("left-behind", { returns: Tree, retry: READ_RETRY }, behind)));
       const reviewedHead = approved?.ciRun.head;
       const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
-      let recorded = left; // the checkout as the run last saw it, undefined where nobody can tell
+      let recorded = left; // the checkout as the run last saw it, undefined where the summary could not say how it left that
       let checkpoint;
       if (setup && !direct && history.length === (summarized?.through ?? 0)) summary = summarized?.text ?? null;
       else if (setup && !direct) {
-        const head = reviewedHead ?? left?.head ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
+        const head = reviewedHead ?? left.head;
         const render = (ci) => fill(prompts.summary, {
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,
           ...setup, head, task, program,
@@ -68,18 +72,18 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           ...sessionOf(settings, "summarizer"), refs: input.parent?.refs,
           title: `${headline} · summary`,
           // What it changes is the work of that session, and what comes later waits for whoever made it.
-          ...(left && { checkout: { ...setup, at: left } }),
+          checkout: { ...setup, at: left },
           timeout: SUMMARY_TIMEOUT,
           returns: SummaryResult,
           brief: render(lastCi),
           compact: () => render(feedback),
         }));
         summary = summed.outcome === "done" ? summed.value.summary : `(no summary: ${summed.notice})`;
-        if (left) recorded = summed.left;
+        recorded = summed.left;
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
       const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY },
-        recorded ? asRecorded(run.id, setup, recorded) : tree(setup.worktree)) : null;
+        recorded ? asRecorded(run.id, setup, recorded) : behind) : null;
       const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
       const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));

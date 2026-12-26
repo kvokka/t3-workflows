@@ -191,7 +191,7 @@ export const lastWordOf = (id, busy = Effect.void) => Effect.gen(function* () {
   const thread = shown.code === 0 ? parsed("t3 thread show", shown.stdout).thread : null;
   if (idle(thread, id)) return thread.updatedAt;
   if (thread) yield* busy;
-  return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
+  return yield* Effect.fail(Object.assign(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`), { unread: !thread }));
 });
 export const confirmStop = (id) => Effect.asVoid(lastWordOf(id));
 // The end of the session `name` of the run `id`. T3 has the end of its step, and `over`, the last word of its thread, which
@@ -212,7 +212,15 @@ const cancelling = (id) => T3.store.entry(`cancellation/${id}`, S.Literals(["dra
 // delete that thread later.
 const proofsOf = (name) => {
   const [, first, again, n] = /^(.*?)(-again(?:-(\d+))?)?$/.exec(name);
-  return [...["idle", "ended", "left", "stopped"].map((kind) => `${name}/${kind}`), `${first}/attempt-${again ? Number(n ?? 1) + 1 : 1}/stopped`];
+  return [...["idle", "ended", "unfinished", "left", "stopped"].map((kind) => `${name}/${kind}`), `${first}/attempt-${again ? Number(n ?? 1) + 1 : 1}/stopped`];
+};
+// When such a step had seen the session `name` stop, or the clean-up of its run; undefined for never. The first ones give the last word of
+// the thread.
+export const proofOfStop = (steps, name) => {
+  const completed = steps.filter((s) => s.status === "completed");
+  const seen = proofsOf(name).map((proof) => completed.find((s) => s.name === proof)).find(Boolean);
+  const said = typeof seen?.result === "string" && seen.result.replaceAll('"', "");
+  return said && !Number.isNaN(Date.parse(said)) ? said : (seen ?? completed.find((s) => s.name === "onEnd"))?.endedAt;
 };
 const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   const agents = steps.filter((s) => s.kind === "agent");
@@ -221,7 +229,10 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   const completed = new Set(steps.filter((s) => s.status === "completed").map((s) => s.name));
   const unchecked = agents.filter((s) => (s.status === "completed" ? cancelled : s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail))) &&
     !proofsOf(s.name).some((proof) => completed.has(proof)));
-  for (const id of new Set(unchecked.map((s) => s.threadId))) yield* confirmStop(id);
+  // The clean-up of a cancelled run has seen each session stop, and somebody can have deleted a thread since then.
+  const cleaned = cancelled && completed.has("onEnd");
+  for (const id of new Set(unchecked.map((s) => s.threadId)))
+    yield* Effect.catch(confirmStop(id), (cause) => id && cleaned && cause.unread ? Effect.void : Effect.fail(cause));
   return true;
 });
 
@@ -268,7 +279,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const [prefix, schema] of [[scripts(id), Script], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
+  for (const [prefix, schema] of [[scripts(id), S.Unknown], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);

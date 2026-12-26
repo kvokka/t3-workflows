@@ -6,9 +6,10 @@ import { runLink } from "../engine/links.mjs";
 import { forPerson } from "../engine/step.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
-import { goneAfter, Kept, keptKey } from "../loop/continue.mjs";
+import { Kept, keptKey } from "../loop/continue.mjs";
 import { handoff } from "../loop/history.mjs";
 import { PLATFORM } from "../project/platform.mjs";
+import { takenAway } from "../runs/checkouts.mjs";
 import { afterRun, ancestor } from "../runs/ownership.mjs";
 import { acceptanceOf, LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
 import { branchOf, tagOf } from "./keys.mjs";
@@ -36,15 +37,12 @@ const standLoops = (builds) => Effect.gen(function* () {
 
 // The loops of one of these builds.
 const loopsIn = (build) => !build.id ? Effect.succeed([]) : build.workflow === LOOP ? Effect.succeed([build]) : startedRuns(LOOP, `${build.id}/`);
-// Before the uncommitted work of `builds` in the worktree `path` goes to a stash. A part of it that somebody took out there would be missing
-// without a word, while the report of its loop still has it. `builds`: newest first. `current`: the state of the worktree.
-export const beforeTaking = (self, path, current, builds) => Effect.gen(function* () {
+// Before all uncommitted work in the worktree `path` goes to a stash. A part of it that somebody took out there would be missing
+// without a word, while the report of its session still has it. `current`: the state of the worktree.
+export const beforeTaking = (self, path, current) => Effect.gen(function* () {
   // An attempt before this one can have made the stash already.
   if ((yield* git(path, "stash", "list", "--format=%gs")).split("\n").some((line) => line.endsWith(`: left on ${current.branch}`))) return;
-  const own = builds.filter((build) => branchOf(build) === current.branch);
-  const loops = [...(yield* standLoops(own))]; // they come after the build
-  for (const build of own) loops.push(...(yield* loopsIn(build)));
-  const gone = yield* goneAfter(path, current, loops.map(({ id }) => id));
+  const gone = yield* takenAway(path, current);
   if (!gone) return;
   const { yes, command } = yield* acceptanceOf(afterRun(gone.run), path, { left: gone.at, current });
   if (yes) return;

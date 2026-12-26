@@ -10,7 +10,7 @@ import { commands, git } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("obstacles");
 after(cleanup);
-const { beforeMerge, beforeMove, beforeStash } = await import("../../workflows/src/git/obstacles.mjs");
+const { beforeMerge, beforeMove, beforeRemoval, beforeStash } = await import("../../workflows/src/git/obstacles.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { shelve } = await import("../../workflows/src/program/places.mjs");
 const FILES = { file: "base", other: "base", "folder/one": "base", "folder/two": "base" };
@@ -44,6 +44,7 @@ const KEPT = {
   "a file at the old name of a renamed one, which Git ignores": ({ at, run, ignore }) => { run("mv", "file", "renamed"); put(at("file")); ignore("file"); },
   "a file that Git ignores beside an edit": ({ at, ignore }) => { put(at("folder/one")); put(at("folder/local")); ignore("folder/local"); },
   "names that are no text or have a quote and a new line": ({ at }) => { put(latin(at, "folder/")); put(at('folder/a "b"\nc\\d')); },
+  "a file that the index only means to have and that is gone": ({ at, run }) => { put(at("new")); run("add", "-N", "new"); rmSync(at("new")); put(at("file")); },
   "a deletion of a staged edit": ({ at, run }) => { put(at("file")); run("add", "file"); rmSync(at("file")); },
   "a submodule that is gone from the index and the folder": (s) => { addPart(s); s.run("rm", "-q", "part"); },
   "a submodule that is gone from the folder, beside a new file": (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); put(s.at("new")); },
@@ -53,6 +54,7 @@ const KEPT = {
 const move = (name) => ({ path, at }) => renameSync(at(name), join(dir, `away-${path.split("-").at(-1)}`));
 const advised = ({ message, advice }) => execFileSync("sh", ["-ec", /(?:run|Run) (git .*?)(?: to get it back, or .*)?$/.exec(advice)?.[1] ?? assert.fail(message)], { stdio: "pipe" });
 const empty = (s, cause) => { move("part")(s); mkdirSync(s.at("part")); advised(cause); };
+const committed = (advice) => ({ run }, cause) => { assert.equal(cause.advice, advice); run("add", "-A"); run("commit", "-qm", "chore: by the advice"); };
 const LOST = {
   "a folder in the place of a file": ["file", ({ at }) => { rmSync(at("file")); mkdirSync(at("file")); put(at("file/part")); }, move("file")],
   "a folder that Git ignores in the place of a file": ["file", ({ at, ignore }) => { rmSync(at("file")); mkdirSync(at("file/deep"), { recursive: true }); put(at("file/deep/local")); ignore("file/deep/"); }, move("file")],
@@ -68,7 +70,7 @@ const LOST = {
     rmSync(at("file")); mkdirSync(at("file/deep"), { recursive: true }); ignore("file/deep/");
     git(at("file/deep"), "init", "-q"); put(at("file/deep/work")); git(at("file/deep"), "add", "."); git(at("file/deep"), "commit", "-qm", "work");
   }, move("file")],
-  "a repository of its own": ["part/", ({ at }) => { mkdirSync(at("part")); git(at("part"), "init", "-q"); put(at("part/work")); }, move("part")],
+  "a repository of its own": ["part", ({ at }) => { mkdirSync(at("part")); git(at("part"), "init", "-q"); put(at("part/work")); }, move("part")],
   "a new file that is staged and gone from the folder": ["new", ({ at, run }) => { put(at("new")); run("add", "new"); rmSync(at("new")); }, (_, cause) => advised(cause)],
   "a renamed file that is gone from the folder": ["it's new", ({ at, run }) => { run("mv", "file", "it's new"); rmSync(at("it's new")); }, (_, cause) => advised(cause)],
   "a file that a filter cuts": ["new", (s) => { attribute(s, "new filter=trim"); s.run("config", "filter.trim.clean", "sed /local/d"); put(s.at("new"), "mine\nlocal\n"); }, move("new")],
@@ -79,7 +81,15 @@ const LOST = {
   "an edit in a submodule": ["part", (s) => { addPart(s); put(s.at("part/work")); }, empty],
   "a new commit of a submodule in the index": ["part", (s) => { addPart(s); git(s.at("part"), "commit", "-q", "--allow-empty", "-m", "feat: more"); s.run("add", "part"); }, empty],
   "a new submodule": ["part", (s) => { s.run("-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part"); }, empty],
-  "a submodule that is gone from the folder alone": ["part", (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); }, (s, cause) => { mkdirSync(s.at("part")); advised(cause); }],
+  "a submodule that is gone from the folder alone": ["part", (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); }, committed("Commit its removal")],
+  "a submodule that is gone from the index alone": ["part", (s) => { addPart(s); s.run("rm", "-q", "--cached", "part"); rmSync(s.at("part"), { recursive: true }); }, committed("Commit its removal")],
+  "a file in a repository of its own that the index has": ["folder", ({ at, run }) => { put(at("folder/new")); run("add", "folder/new"); rmSync(at("folder/new")); git(at("folder"), "init", "-q"); put(at("folder/work")); }, (s) => { move("folder")(s); s.run("restore", "."); }],
+  "a file in the place of the folder of a staged new file that is gone": ["folder", ({ at, run }) => { put(at("folder/new")); run("add", "folder/new"); rmSync(at("folder"), { recursive: true }); put(at("folder")); }, (s, cause) => { move("folder")(s); s.run("restore", "."); assert.match(cause.message, /in the place of/); }],
+  "a staged link in the place of a folder": ["folder", ({ at, run }) => { renameSync(at("folder"), at("moved")); symlinkSync("moved", at("folder")); run("add", "-A"); }, committed("Commit it")],
+  "a file whose smudge filter changes it alone": ["new", (s) => { attribute(s, "new filter=loud"); s.run("config", "filter.loud.smudge", "tr a-z A-Z"); put(s.at("new")); }, move("new")],
+  "a file with the ends of lines of this system where an attribute wants others": ["new", (s) => { attribute(s, "new text eol=crlf"); put(s.at("new"), "mine\n"); }, move("new")],
+  "a new rule for the ends of lines beside an edit": [".gitattributes", ({ at }) => { put(at(".gitattributes"), "file text eol=crlf\n"); put(at("file"), "mine\r\n"); }, committed("Commit it")],
+  "a file that Git ignores at the place of one that the index only means to have": ["folder", ({ at, run, ignore }) => { rmSync(at("folder"), { recursive: true }); put(at("folder")); run("rm", "-rq", "--cached", "folder"); run("add", "-N", "folder"); ignore("folder"); }, move("folder")],
   "a file in the place of a submodule": ["part", (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); put(s.at("part")); }, empty],
 };
 const stateOf = async (path) => ({ ...await tree(path).run(), files: filesOf(path) });
@@ -135,6 +145,32 @@ test("a stash takes a file that the index only means to have, as an untracked on
   s.run("stash", "apply", "-q", "--index");
   assert.deepEqual([s.run("status", "--porcelain"), readFileSync(s.at("it's [new]"), "utf8")], ['?? "it\'s [new]"', "mine"]);
 });
+
+test("a credential in the name of a file stays out of the error and its advice", async (t) => {
+  const s = checkout();
+  process.env.NPM_TOKEN = "synthetic-name";
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  put(s.at(process.env.NPM_TOKEN));
+  s.run("add", ".");
+  rmSync(s.at(process.env.NPM_TOKEN));
+  const { message, advice } = await beforeStash(s.path).then(assert.fail, (cause) => cause);
+  assert.match(message + advice, /\[secret\]/);
+  assert.doesNotMatch(message + advice, /synthetic-name/);
+});
+
+// Git shows no edit of such a file. A stash writes over the first kind, and the removal of a worktree takes both.
+for (const [flag, check] of [["assume-unchanged", beforeStash], ["assume-unchanged", beforeRemoval], ["skip-worktree", beforeRemoval], ["assume-unchanged", (path) => beforeMove(path, "next")], ["skip-worktree", (path) => beforeMerge(path, "next")]])
+  test(`an edit that ${flag} hides waits for a person before Git writes over it or deletes it`, async () => {
+    const s = branched(({ at }) => put(at("file"), "theirs"));
+    s.run("update-index", `--${flag}`, "file", "other");
+    await check(s.path);
+    put(s.at("file"));
+    assert.equal(s.run("status", "--porcelain"), "");
+    const cause = await check(s.path).then(assert.fail, (cause) => cause);
+    assert.match(cause.message, /^Git was told to show no change of file in \S+, and it has one$/);
+    execFileSync("sh", ["-ec", /^Run (git .*) and look at that change$/.exec(cause.advice)[1]]);
+    assert.equal(s.run("status", "--porcelain"), "M file");
+  });
 
 test("a folder that comes to the place of a file while the stash waits for its turn stays", async () => {
   const s = checkout();
@@ -238,3 +274,29 @@ test("a merge and a switch go on beside files that Git ignores elsewhere, with a
   merge(fresh);
   assert.equal(readFileSync(fresh.at("part/local"), "utf8"), "mine");
 });
+
+// A person can let Git move the submodules along. It then writes over what they ignore.
+for (const [what, next] of [["a commit with a file at its place", (s) => { put(s.at("part/ignored"), "theirs"); git(s.at("part"), "add", "-f", "ignored"); git(s.at("part"), "commit", "-qm", "feat: take it"); s.run("add", "part"); }],
+  ["no submodule any more", (s) => { s.run("rm", "-q", "part"); }]])
+  test(`a switch to ${what} waits for a file that a submodule ignores where Git moves submodules along`, async () => {
+    const s = checkout();
+    addPart(s);
+    s.run("switch", "-qc", "next");
+    next(s);
+    s.run("commit", "-qm", "feat: next");
+    s.run("switch", "-q", "main");
+    s.run("-c", "protocol.file.allow=always", "submodule", "-q", "update", "--init");
+    put(s.at("part/ignored"));
+    assert.equal((await tree(s.path).run()).dirty, 0);
+    await beforeMove(s.path, "next");
+    s.run("config", "submodule.recurse", "true");
+    if (what.startsWith("a commit")) {
+      await assert.rejects(beforeMove(s.path, "next"), (cause) => cause.message === `Git would write over ignored in ${s.at("part")}, and has no copy of it` && cause.advice === "Move it away");
+      swtch(s);
+      assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "theirs");
+    } else {
+      await beforeMove(s.path, "next");
+      swtch(s);
+      assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "mine");
+    }
+  });

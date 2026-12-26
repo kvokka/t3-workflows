@@ -1,16 +1,17 @@
 // The full CI of a project and the checks its coders request: run outside the sessions, into a log, under the project's
 // budget of time; and what a session is shown of that log.
-import { mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript, traceOf } from "../engine/exec.mjs";
+import { exec, runScript } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { optional, STATUS } from "../git/read.mjs";
+import { STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, afterThis, asLeft, asRecorded, noted, onBranch, stillHere } from "../runs/ownership.mjs";
+import { noted } from "../runs/checkouts.mjs";
+import { afterScript, afterThis, asLeft, asRecorded, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -33,17 +34,6 @@ export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Ma
 const folderOf = (logs, name) => tryPromise(async () => {
   await mkdir(logs, { recursive: true, mode: 0o700 });
   return mkdtemp(join(logs, `${name}-`));
-});
-// The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
-// nobody can tell. Each attempt of it has a folder.
-export const scriptEnd = (logs, name) => Effect.gen(function* () {
-  const all = (yield* tryPromise(() => readdir(logs).catch(optional))) ?? [];
-  const ends = [];
-  for (const folder of all.filter((folder) => folder.slice(0, folder.lastIndexOf("-")) === name)) {
-    const { begun, ended } = yield* traceOf(join(logs, folder, name.startsWith("ci-") ? "ci.log" : "check.log"));
-    if (begun) ends.push(ended ?? null);
-  }
-  return ends.includes(null) ? null : ends.length ? Math.max(...ends) : undefined;
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
@@ -106,8 +96,9 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
   return {
     start,
-    starting: (log) => Effect.andThen(starting(log, start), noted(setup, start, name)),
-    ended: (log, left) => Effect.andThen(ended(log, left), noted(setup, left)),
+    starting: (log) => Effect.andThen(starting(log, start), noted(run, setup.worktree, start, name)),
+    // Somebody can cancel the run in between, and the clean-up deletes the second word. The next run needs the first one.
+    ended: (log, left) => Effect.andThen(noted(run, setup.worktree, left), ended(log, left)),
   };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI

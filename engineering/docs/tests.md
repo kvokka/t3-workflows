@@ -84,6 +84,7 @@ Use invented data such as `o/shop`. Never skip a test for a missing option or pr
 | `commands.mjs` | Delivers a comment to `github-comment` and records what the command did |
 | `stand.mjs` | Prepares a program's milestone with stack scripts and QA |
 | `program.mjs` | Runs a program of one repository up to its first merged milestone |
+| `seams.mjs` | Runs an epic whose repositories share interfaces |
 | `person.mjs` | Takes one run through all its steps. A person changes the checkout before each of them (`disturbEach`), or the server stops after each (`stopEach`) |
 
 These parts of `runtime.mjs` help in most tests:

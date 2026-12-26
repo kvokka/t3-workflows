@@ -137,22 +137,25 @@ checkout or for a place in CI. After that wait, the run compares the checkout wi
 repository. `stillHere` in `runs/ownership.mjs` also checks who made the worktree. A shell that waits without its server ends
 at its turn.
 
-The result of a loop has the state for the next one, whatever ended it. A cancelled loop has no result. For this reason, a loop
-also keeps the state in the store, beside its words, from its setup on. The step that looks at the checkout right before a session or
-a script adds the name of that `writer`. The step that finds what it left takes the name out again. Both write to the store before T3
-has their result, so a cancellation between two steps loses nothing. The journal can't give this state, since `t3 workflow show` cuts
-a result after 8,000 characters.
+A run can end in any step, and the next one goes on in the same checkout. For this reason, the store has one record for each checkout, its
+last word (`runs/checkouts.mjs`). It gives the run, the state that this run knew last, and the `writer`: the session or script that has had the
+checkout since then. The look right before a session or a script adds the writer. The look at what it left takes that out
+again. A run also writes the record when it makes, borrows, or takes over a checkout, and after a stash. All this happens before T3 has the
+result of the step, so a cancellation between two steps loses nothing. The journal can't give this state, since
+`t3 workflow show` cuts a result after 8,000 characters.
 
-`afterLoop` in `loop/continue.mjs` reads this record. It first waits until no script of that loop has the lock of the checkout any more:
+`takenOver` compares the checkout with this record. It first waits until no script has the lock of the checkout any more:
 
 | The record has | Whoever goes on needs |
 | --- | --- |
 | No writer, or one that never began | The state in the record, without any change |
-| A writer that began | No change after the end of that writer, as `afterCut` in `runs/ownership.mjs` finds it. Background work of a session counts as a later change, since its note went with the clean-up of the loop |
+| A writer that began | No change after the end of that writer, as `afterCut` in `runs/ownership.mjs` finds it. Background work of a session counts as a later change, since its note went with the clean-up of its run |
+| Another branch than the run needs, since a session switched | The branch, once a person has switched back. They decide which commits come along. The run needs its base below the head there, and the uncommitted work (`asLeftOn`) |
 
-The next loop of an epic checks this in its setup. The run that waited for the loop checks it right after its end, by `leftByLoop`. An
-epic or a program could otherwise push the commit of a person as a draft. An epic also compares each worktree again before it takes a
-commit for its result. A failed session of an interface leaves a doubt about the commits there, and the epic doesn't push them.
+The next loop of an epic does this in its setup. The run that waited for a loop does it right after the end of that one, by `leftByChild`.
+Otherwise an epic or a program could push the commit of a person as a draft. If nobody could tell what a failed coder
+had left, the loop also does it before its summary. Before an epic takes a commit for its result, it compares each worktree again. A failed session of an interface leaves a
+doubt about the commits there, and the epic doesn't push them. It does push those of the other sides.
 
 The steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
@@ -247,7 +250,8 @@ Steps also read files of a checkout. Somebody can change one of them right befor
 the rest of the run, even if they took the change back. For this reason, the CI command, the budgets, and the commands of a stand
 come from the commit that the run knows. A step also needs the working files for the pages of the plugin and for the choice of
 hints. `whileThere` looks at the checkout after such a read. If it finds another state than the run left, the run pauses for the person.
-`unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself.
+`unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
+The search for hints takes the changed paths from there, since a second look at the files could name others.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -263,20 +267,29 @@ path and the work for a person, and the run pauses until then.
 | Before | What waits for a person |
 | --- | --- |
 | `git stash push` of uncommitted work (`shelve` in `program/places.mjs`) | Whatever Git ignores in the place of a tracked file or folder. Also what the stash doesn't take or can't bring back, see below |
-| `git switch` and a fast-forward | Whatever Git has no copy of where they write. They refuse a file themselves, but not what lies in the folder of a submodule that becomes a file |
+| `git switch` and a fast-forward | Whatever Git has no copy of where they write. They refuse a file themselves, but not what lies in the folder of a submodule that becomes a file. With `submodule.recurse`, they also write over what a submodule ignores |
 | `git merge` of a new plan into the branch of a milestone (`program/build.mjs`) | The same, by the tree that `git merge-tree` gives. A real merge doesn't keep to `--no-overwrite-ignore` |
-| `git worktree remove` after an epic (`runs/worktrees.mjs`) | Another repository with work that none of its remotes had. The worktree then stays, and the report names it. All other files that Git ignores go |
+| `git worktree remove` after an epic (`runs/worktrees.mjs`) | Another repository with work that none of its remotes had, and each one without a checkout, since it can't show that. Also files in the folder of a submodule that nobody has fetched. The worktree then stays, and the report names it. All other files that Git ignores go |
 
 A stash can't bring back these:
 
-- Another repository, and a submodule with any change but its removal
+- Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone
 - A folder in the place of a file that the index still has, and a link in the place of a folder
 - A new file that the index has and the folder no longer
-- A file whose content changes on the way into Git and back, by a filter or an attribute for line ends
+- A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy.
+  An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
 
-A run also takes work over after a cancellation. Somebody can have taken out a file that a loop had left there, while the report of
-that loop still has it. `beforeTaking` in `program/left.mjs` compares with the record of the loop, and the run waits for that file. Other
-changes of a person go into the stash with the rest.
+Each of these commands also waits for an edit that `git update-index --assume-unchanged` or `--skip-worktree` hides from the status, where it
+wouldn't keep that.
+
+A stash fails with a file that `git add --intent-to-add` put into the index. The check takes it out, and the stash has it as an untracked file.
+Out of the index and still in the folder, a file comes back as well, though `git stash apply --index` then ends with the error
+`already exists, no checkout`.
+
+A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
+that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
+Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch while
+it had uncommitted work.
 
 ### Worktrees of one repository
 
@@ -410,7 +423,8 @@ workflows never delete a value marked *stays*.
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
 | `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began and the issue in its input | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
-| `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over. Also the last state of the checkout that the loop knew, and the session or script at work there since then | Stays |
+| `checkouts<path>` | `runs` | The last word on a checkout. A run gives the state that it knew last there, and who has had the checkout since then | Until an epic removes the worktree |
+| `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
 | `review-loop/receipt/<run>` | `hints` | The last write of hints, to recognize a repeated one | Until the run ends |
 | `review-loop/last-sweep` | `hints` | The time of the last search for expired hints | Stays |

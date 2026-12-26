@@ -244,7 +244,7 @@ for (const place of ["part", "t3.json"]) test(`a drop waits on the milestone's b
     return false;
   };
   const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
-  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /No stash can keep (?:part\/|t3\.json) in \S+ and bring it back, since .*\. Move it away, then resume the run/);
+  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /No stash can keep (?:part|t3\.json) in \S+ and bring it back, since .*\. Move it away, then resume the run/);
   assert.equal(s.git("branch", "--show-current"), at.stored.branch);
   assert.equal(readFileSync(join(part, "pending"), "utf8"), "work");
   renameSync(part, join(s.dir, "moved"));
