@@ -25,7 +25,12 @@ const { step } = T3;
 T3.step = fakeStep((name, opts, body) => {
   if (name === "inherit") return Effect.succeed({ outcome: "done", value: prior });
   if (name.startsWith("handoff/")) return Effect.succeed(true);
-  if (name === "setup") return Effect.succeed({ outcome: "done", value: { ...setup, at: { branch: "main", head: git(project, "rev-parse", "HEAD"), dirty: 0 } } });
+  if (name === "setup") {
+    const at = { branch: "main", head: git(project, "rev-parse", "HEAD"), dirty: 0 };
+    const { project: _, ...place } = setup;
+    records.set(`review-loop/runs/${current}`, { ...place, at, task: "", history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 0 });
+    return Effect.succeed({ outcome: "done", value: { ...setup, at } });
+  }
   return step(name, opts, body);
 });
 T3.subject = () => Effect.void;
@@ -36,12 +41,13 @@ const { board, declare } = await import("../../workflows/src/loop/board.mjs");
 const gaps = gapsOf([{ number: 3, provider: "api", consumers: ["web"], sides: new Map([["web", { gaps: ["unit", "quantity"] }]]) }], "web");
 const epic = { id: "trial", working: ["web", "api"], repo: "web", platform: "/work/platform", gaps };
 const parent = { tag: "milestone", run: "parent", key: "child", branch: "main" };
-let briefs, models;
+let briefs, models, current; // `current`: the run at work
 beforeEach(() => {
   records.clear();
   keepSettings("parent");
 });
 const run = (id, input, move = false) => {
+  current = id;
   briefs = {};
   models = {};
   T3.agent = fakeAgent((name, { brief, model, returns }) => {

@@ -6,7 +6,7 @@ import { tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { branchOf } from "../program/keys.mjs";
-import { leftOf } from "../program/left.mjs";
+import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
 import { claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
@@ -91,7 +91,7 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
         const current = yield* tree(cwd);
         if (current.branch !== branch)
           return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
-        if (owned) yield* shelve(cwd, current);
+        if (owned) yield* Effect.andThen(beforeTaking(self, cwd, current, epics), shelve(cwd, current));
         else if (current.dirty) return yield* Effect.fail(new Error(
           `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n` +
           (yield* git(cwd, ...STATUS, "--porcelain")),

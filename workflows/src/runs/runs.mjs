@@ -9,6 +9,7 @@ import { forPeople, parsed } from "../engine/secrets.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
 import { removeDetached } from "../git/snapshot.mjs";
+import { Tree } from "../git/tree.mjs";
 import { forgetSettings, unendedRuns } from "../settings/run.mjs";
 
 const S = Schema;
@@ -207,30 +208,43 @@ export const endOfSession = (id, name, over) => Effect.gen(function* () {
 });
 
 const cancelling = (id) => T3.store.entry(`cancellation/${id}`, S.Literals(["draining", "idle"]));
+// The steps that end once the thread of the session `name` has nothing at work (sessions/brief.mjs, sessions/persist.mjs). Somebody can
+// delete that thread later.
+const proofsOf = (name) => {
+  const [, first, again, n] = /^(.*?)(-again(?:-(\d+))?)?$/.exec(name);
+  return [...["idle", "ended", "left", "stopped"].map((kind) => `${name}/${kind}`), `${first}/attempt-${again ? Number(n ?? 1) + 1 : 1}/stopped`];
+};
 const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   const agents = steps.filter((s) => s.kind === "agent");
   if (agents.some((s) => s.status === "running")) return false;
   // Cancellation can cut the body off between a submitted result and its idle check.
   const completed = new Set(steps.filter((s) => s.status === "completed").map((s) => s.name));
-  const unchecked = agents.filter((s) => s.status === "completed"
-    ? cancelled && !completed.has(`${s.name}/idle`)
-    : s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail)));
+  const unchecked = agents.filter((s) => (s.status === "completed" ? cancelled : s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail))) &&
+    !proofsOf(s.name).some((proof) => completed.has(proof)));
   for (const id of new Set(unchecked.map((s) => s.threadId))) yield* confirmStop(id);
   return true;
 });
 
 // A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Its trace lies
-// beside its log (`traceOf`). So the step says right before the shell where that log goes (`starting`). An attempt whose shell
-// still waits can begin its script later, so all of them stay. `begun`: the log of the last script that has.
+// beside its log (`traceOf`). So the step says right before the shell where that log goes and how the checkout stands (`starting`), and
+// right after it how the script left that (`ended`). An attempt whose shell still waits can begin its script later, so all of them stay.
+// `begun`: the log of the last script that has. `at`: the checkout by the last of these words, and `over` where that came after a script.
 const scripts = (id) => `scripts/${id}/`;
-const Logs = S.Array(S.String);
+const Script = S.Struct({ logs: S.Array(S.String), at: S.optional(Tree), over: S.optional(S.Boolean) });
 export const scriptOf = (id, name) => Effect.gen(function* () {
-  const entry = T3.store.entry(scripts(id) + name, Logs);
-  const logs = Option.getOrNull(yield* entry.get) ?? [];
+  const entry = T3.store.entry(scripts(id) + name, Script);
+  const { logs, at, over } = Option.getOrNull(yield* entry.get) ?? { logs: [] };
   let begun;
   for (const log of logs) if ((yield* traceOf(log)).begun) begun = log;
-  return { begun, starting: (log) => entry.set([...logs, log]) };
+  return {
+    begun, at, over,
+    starting: (log, at) => entry.set({ logs: [...logs, log], at }),
+    ended: (log, at) => entry.set({ logs: [...logs, log], at, over: true }),
+  };
 });
+// The checkouts as the look after the session `name` found them, from before T3 has the result of that look. A second one compares.
+const lefts = (id) => `left/${id}/`;
+export const leftAfter = (id, name, schema) => T3.store.entry(lefts(id) + name, schema);
 
 // What the setup of a program found when it began to make its branches: their commits and the map of the repositories. An attempt
 // after a pause compares with it.
@@ -254,7 +268,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const [prefix, schema] of [[scripts(id), Logs], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
+  for (const [prefix, schema] of [[scripts(id), Script], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);

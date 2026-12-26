@@ -2,42 +2,26 @@
 
 A session with a compacted context goes on from here. This page gives the newest state alone.
 
-## Cycle 9, implementer turn
+## Cycle 10, implementer turn
 
-The [latest review](reviews/8.md) left three findings open. Each one holds, so the review file has no objection.
+The [latest review](reviews/9.md) left three findings open. Each one holds, so the review file has no objection.
 
 ### Done
 
 | Finding | What holds now |
 | --- | --- |
-| 44 | A request for a comment has a random word and its place in the text. The store keeps the address from the first look that finds the comment. A command goes by the order in which runs said something first, so no copy and no late comment makes an older start the newest one |
-| 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
-| 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
+| 47 | Before a stash, a run looks at what stands in the place of each tracked file. It waits for a person where Git would delete something or couldn't restore it, and names the path |
+| 48 | The commands of a stand come from the commit of the milestone. The working file has to match it before and after the read. The end-to-end tests run by the commit that their repair left |
+| 49 | A loop puts the state of its checkout into the store right before each session and script, and again after it. The next loop reads this record and no result that T3 has cut |
 
-Independent reviews in ten rounds found the same mistakes elsewhere:
-
-- A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
-- A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
-- A program took a commit by a person for its start after a pause in its setup, and one in a member for the work of its
-  architect. It took a file of its own CI for the work of a person.
-- A worktree that somebody moved, deleted, or replaced ended the run in some steps. Some advice couldn't work.
-- An edit during the review ended a loop as not passed, and an epic that waited for its start took over the branch of a person.
-- The text of a comment, the order on GitHub, and the store each gave another order once replies got lost.
-- Other programs, the parser of JSON, and a build with a dead worker could show a credential. A build that lost its shell
-  too left one on the disk.
-
-A test covers each fix. Fixes for one place after another still left gaps between the steps. For this reason, a step now compares
-the checkout with the state that the run recorded last. The tests `loop/anytime`, `epic/result`,
-`program/anytime`, and `program/stand-anytime` change the checkout before each step of a run.
-
-At first, this also asked a person about changes that the run itself had made. The tests `loop/stopped`, `epic/result`, and
-`program/stopped` stop the server after each step, and the run has to go on without a person. One function now gives the evidence
-for who made a change, after a session, a script, and a cancelled loop. The [decisions](../docs/decisions.md) have the limits
-that no run can lift. The records of comments in the store have a new form. No release had the old one, so nothing reads it.
+The search for the same mistakes elsewhere found one more. A real merge of Git writes over ignored files despite
+`--no-overwrite-ignore`, so the merge of a new plan looks first too.
 
 ### Next
 
-The reviewer turn. Nothing of the implementer turn remains open, and the [evidence](evidence.md) belongs to this cycle.
+1. Take in the independent reviews of the three fixes.
+2. Repeat the live scenarios at the last commit that changes `workflows/`, and write the [evidence](evidence.md).
+3. Measure the check, stop the servers, and hand over to the reviewer.
 
 ### To tell the owner
 

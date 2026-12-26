@@ -7,6 +7,7 @@ import { t3Path } from "../engine/files.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
+import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
 import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
@@ -47,7 +48,8 @@ export const switchTo = (path, branch, from, creator) => Effect.gen(function* ()
       ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore "$1"
       rmdir "$pending"
     fi
-  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path);
+  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`) });
+  if (result.refusal) return yield* Effect.fail(result.refusal);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
   return yield* onBranch({ worktree: path, branch, clean: true });
 });
@@ -177,5 +179,5 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
       return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
-    return yield* gitRegistering({}, worktree, path, "worktree", "remove", worktree);
+    return yield* gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree);
   });

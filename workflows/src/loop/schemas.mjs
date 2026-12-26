@@ -91,6 +91,7 @@ export const ReviewResult = S.Struct({
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
+export const locationIn = (setup) => Object.fromEntries(Object.keys(locationFields).map((name) => [name, setup[name]]));
 // `at`: the worktree as the run takes it over.
 export const Setup = S.Struct({ ...locationFields, project: S.String, creator: S.optional(S.String), at: Tree });
 

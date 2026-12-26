@@ -7,6 +7,7 @@ import { fakeGitHub } from "./github.mjs";
 import { mapOf, provenTo, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { checkOf } = await import("../../workflows/src/program/stand.mjs");
 const { settle } = await import("../../workflows/src/program/merge.mjs");
 const { MAP } = await import("../../workflows/src/project/platform.mjs");
@@ -62,15 +63,17 @@ export const stand = (t, { members = [] } = {}) => {
   T3.step = Object.assign(around(T3.step), { try: around(T3.step.try) });
   const runs = [];
   T3.runs = ({ workflow }) => Effect.succeed(runs.filter((r) => r.workflow === workflow).reverse());
-  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
+  T3.start = fakeStart(async ({ name: workflow }, input, { key }) => {
     const id = key.split("/").at(-1);
     assert.ok(s.loops[id], `unexpected run ${id}`);
     s.started[id] = input;
     const result = s.loops[id]();
     const at = { branch: s.git("branch", "--show-current"), head: s.git("rev-parse", "HEAD") };
+    const { status = "completed", ...fields } = typeof result === "object" ? result : {};
     records.set(`run-results/${id}`, { disposition: result ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report of ${id}`,
-      worktree: input.worktree, ...at, ...(!s.git("status", "--porcelain") && { left: { ...at, dirty: 0 } }), ...(typeof result === "object" && result) });
-    runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "then" });
+      worktree: input.worktree, ...at, left: await tree(root).run(), ...fields });
+    runs.push({ id, key, workflow, title: id, status, endedAt: "then" });
+    commands.runs[id] = { run: { runId: id, workflow, status, endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
     return { runId: id };
   });
   T3.agent = history.agent((name, { brief }) => {

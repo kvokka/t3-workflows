@@ -128,7 +128,7 @@ test("what somebody leaves in the checkout while a coder or CI waits for its slo
       await assert.rejects(meanwhile(pool, nth, change, () => run(id, { ci: "exit 1", ciCycles: 2 }, () => {
         swept();
         return {};
-      })), pool === "project-ci" ? /Expected a clean main .*found/ : new RegExp(`Expected a clean main .*found .*Move your work away, then run t3 workflow resume ${id}`), id);
+      })), pool === "project-ci" ? /Expected a clean main .*found/ : new RegExp(`Expected a clean main .*found .*Move your work away(?: and switch back to main)?, then run t3 workflow resume ${id}`), id);
       assert.deepEqual(calls, before, id);
       assert.equal(git(project, "log", "--all", "--format=%s", "--grep=sweep"), "", id);
       back();
@@ -218,7 +218,7 @@ test("a loop pauses at its setup where somebody switched the worktree that its p
   provenTo(project, parent.lender);
   for (const how of [["-qc", "personal"], ["-q", "--detach"]]) {
     git(project, "switch", ...how);
-    await assert.rejects(h.run(loop.body({ project, parent, task: "Work" }, { id: "child" })), /Expected a clean main in .*Move your work away, then run t3 workflow resume child/);
+    await assert.rejects(h.run(loop.body({ project, parent, task: "Work" }, { id: "child" })), /Expected a clean main in .*Move your work away and switch back to main, then run t3 workflow resume child/);
     assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false, false]);
   }
 });
@@ -246,9 +246,40 @@ test("a loop pauses where somebody changed a file that it reads right after its 
     renameSync(project, `${project}.away`);
   });
   const away = () => h.run(loop.body({ project, task: "Work" }, { id: "away" }));
-  await assert.rejects(away(), /Missing worktree .*\. Put it back there, then run t3 workflow resume away$/);
+  await assert.rejects(away(), /The folder \S+ is gone\. Put it back there, then resume the run$/);
   mkdirSync(project);
   await assert.rejects(away(), /is no Git repository\. Put the one of the run back, then run t3 workflow resume away$/);
+});
+
+test("a loop keeps nothing of an edit or a commit that somebody takes back while it reads the CI command and the budgets", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; commands.on = null; });
+  const { beforeStep, replay } = await import("../support/runtime.mjs");
+  const others = JSON.stringify({ scripts: [{ name: "ci", command: "echo personal" }] });
+  code = () => ({});
+  const head = git(project, "rev-parse", "HEAD");
+  for (const [name, file, body] of [["ci-command", "t3.json", others], ["budgets", "mise.toml", "[env]\nCI_BUDGET_SECONDS = 1\n"], ["gate-1", "t3.json", others]]) for (const commits of [false, true]) {
+    records.clear();
+    const h = replay();
+    beforeStep(name, () => {
+      write(project, file, body);
+      if (commits) {
+        git(project, "add", file);
+        git(project, "commit", "-qm", "docs: mine");
+      }
+      // The run looks at the checkout right after it has read the file.
+      commands.on = (command, args) => {
+        if (command !== "git" || !args.includes("--porcelain=v2")) return;
+        commands.on = null;
+        git(project, "reset", "-q", "--hard", head);
+        git(project, "clean", "-qfd");
+      };
+    });
+    await h.run(loop.body({ project, task: "Work" }, { id: `glimpse-${name}` }));
+    assert.doesNotMatch(JSON.stringify([...h.journal.values()]), /personal|ci: 1\b/, name);
+    assert.equal(git(project, "rev-parse", "HEAD"), head);
+    T3.step = step;
+  }
 });
 
 test("a loop pauses at its setup where the worktree that its parent lent is gone or belongs to another repository, and later where it goes", async (t) => {

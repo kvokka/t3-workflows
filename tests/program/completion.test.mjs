@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { forgetLooks } from "../support/records.mjs";
 import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
@@ -61,14 +62,13 @@ const product = () => {
   const places = { platform, service };
   const at = (ref) => Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", ref)]));
   const p = { dir, platform, service, reviews: [], setup: { bases: at("main"), worktree: platform, places, repos: { service } }, heads: () => at(branch) };
-  for (const path of [platform, service]) {
-    git(path, "switch", "-qc", branch);
-    provenTo(path, branch);
-  }
+  for (const path of [platform, service]) git(path, "switch", "-qc", branch);
+  for (const path of [platform, service]) provenTo(path, branch);
   commit(service, { [address.file]: "\n\ntest('export', verifyExport);\n" });
   p.checks = (repo) => readFileSync(join(dir, "o", `${repo}.ci`), "utf8").trim().split("\n").length;
   p.plans = (goal, ...answers) => {
     Object.assign(p, { briefs: [], reviewed: [], sessions: [], landed: undefined, notice: undefined });
+    forgetLooks();
     Object.assign(p.setup, { planning: p.heads(), heads: p.heads() });
     T3.agent = fakeAgent((name, { brief, model, thread }) => {
       p.sessions.push({ name, brief, model, thread });
@@ -126,7 +126,7 @@ test("a member's checkout that is off the program's branch or not clean waits fo
   assert.equal(p.briefs.length, 0);
   git(p.service, "stash", "-qu");
   git(p.service, "switch", "-q", "main");
-  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*, found main .*Move your work away, then run t3 workflow resume test$/);
+  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*, found main .*Move your work away and switch back to program\/p, then run t3 workflow resume test$/);
   assert.equal(p.briefs.length, 0);
   git(p.service, "switch", "-q", branch);
   assert.ok((await p.plans(text, done)).done);

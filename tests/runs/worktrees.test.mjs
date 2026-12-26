@@ -266,6 +266,35 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   assert.equal(git(path, "branch", "--show-current"), branch);
 });
 
+test("the worktree of an epic stays while a repository that Git ignores there has work of its own, and a copy of a remote doesn't keep it", async () => {
+  const { project, kept, epic } = scene("nested");
+  const branch = "epic/test";
+  const path = kept(branch);
+  await setUp(epic, path);
+  writeFileSync(join(path, ".gitignore"), "attempts\nready\nbuilt/\n");
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-qm", "chore: ignore the build");
+  const head = git(path, "rev-parse", "HEAD");
+  const remove = () => removeWorktree({ path: project, worktree: path, head }, branch, "test").run();
+  const nested = join(path, "built/deps/lib");
+  git(path, "clone", "-q", project, nested);
+  // Each kind of work, and the way to give it up.
+  for (const [work, undo] of [
+    [() => writeFileSync(join(nested, "notes"), "mine"), () => rmSync(join(nested, "notes"))],
+    [() => git(nested, "commit", "-q", "--allow-empty", "-m", "docs: mine"), () => git(nested, "reset", "-q", "--hard", "HEAD~")],
+    [() => { writeFileSync(join(nested, "notes"), "mine"); git(nested, "stash", "-qu"); }, () => git(nested, "stash", "drop", "-q")],
+    [() => { git(nested, "switch", "-qc", "aside"); git(nested, "commit", "-q", "--allow-empty", "-m", "docs: aside"); git(nested, "switch", "-q", "-"); }, () => git(nested, "branch", "-qD", "aside")],
+    [() => git(nested, "remote", "remove", "origin"), () => { git(nested, "remote", "add", "origin", project); git(nested, "fetch", "-q"); }],
+  ]) {
+    work();
+    await assert.rejects(remove(), /^Error: built\/deps\/lib in \S+ is a repository with work of its own$/);
+    assert.ok(existsSync(join(nested, ".git")));
+    undo();
+  }
+  await remove();
+  assert.equal(existsSync(path), false);
+});
+
 test("a worktree is made, borrowed and removed only once no other process has those of the repository in hand", async () => {
   const { project, head, kept } = scene("held");
   const place = { path: project, worktree: kept("epic/held"), head };

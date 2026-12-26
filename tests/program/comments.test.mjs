@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { forgetLooks } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, records, refused, replay, threadShow } from "../support/runtime.mjs";
 
@@ -37,6 +38,7 @@ const done = { done: true, note: "Export complete", coverage: [{ criterion: "Rep
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 const { step: plain } = T3;
 const checking = (step) => fakeStep((name, options, body) => {
+  if (name === "stands") return step(name, options, Effect.succeed(true));
   if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: { log: "checked" } }));
   // No checkout holds the played commits.
   if (name.endsWith("/copy")) return step(name, options, Effect.succeed("/copy"));
@@ -71,6 +73,7 @@ const talk = (said) => {
 const numbered = (count) => Array.from({ length: count }, (_, i) => `instruction #${i + 1}.`);
 // A milestone planned: `turns` are what the sessions give, in order, each a result or a function that makes it.
 const plan = (turns, more = {}, setup = {}) => {
+  forgetLooks();
   T3.agent = fakeAgent((name, { brief }) => {
     briefs.set(name, brief);
     const turn = turns.shift();

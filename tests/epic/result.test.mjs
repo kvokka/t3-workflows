@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { disturbEach, personal, stopEach } from "../support/person.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { beforeStep, fakeStart, git, records, replay } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
@@ -69,9 +69,10 @@ const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commi
     loops.push({ ...input, wave });
     const runId = key.replaceAll("/", "-");
     runs.push({ id: runId, workflow: name, key, title: "build", status, endedAt: "now" });
+    commands.runs[runId] = { run: { runId: runId, workflow: name, status, endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
     records.set(`run-results/${runId}`, {
       disposition: "passed", outcome: "checked", head: head(input.worktree), branch: `epic/${id}`, worktree: input.worktree,
-      score: 9, summary: `latest ${repo}`, ...fields,
+      score: 9, summary: `latest ${repo}`, left: await tree(input.worktree).run(), ...fields,
     });
     return { runId };
   });
@@ -302,12 +303,56 @@ test("a member that somebody moves away while the epic plans pauses it until the
   assert.equal(result().disposition, "passed");
 });
 
+for (const choice of ["stop", "go on"]) test(`a commit that somebody makes after the loop of an epic was cancelled waits for them, and the owner's word ${choice} takes none of it`, async (t) => {
+  let own;
+  const { api, briefs, run, result } = stage(t, "cut", { loop: ({ path }) => {
+    own = commit(path, "feature");
+    return { status: "cancelled" };
+  } });
+  T3.ask = () => Effect.sync(() => {
+    if (head(api) === own) git(api, "commit", "--allow-empty", "-qm", "docs: mine");
+    return { value: { choice } };
+  });
+  const said = await run().then(assert.fail, ({ message }) => message);
+  assert.match(said, new RegExp(`Expected a clean epic/cut in \\S+api at ${own}, found .*Move your work away, then run t3 workflow resume cut$`));
+  assert.deepEqual([briefs.has("summary"), result()], [false, undefined]);
+  git(api, "reset", "-q", "--soft", own);
+  T3.ask = () => Effect.succeed({ value: { choice } });
+  await run().catch(({ message }) => assert.match(message, /owner ended/));
+  assert.deepEqual([result().disposition, headsOf(result()).api], [choice === "stop" ? "stopped" : "failed", own]);
+});
+
+test("a commit that somebody makes before the epic has looked at what a cancelled loop left waits for them", async (t) => {
+  const { api, run, result } = stage(t, "early", { ask: { choice: "stop" }, loop: ({ path }) => (commit(path, "feature"), { status: "cancelled" }) });
+  const { step } = T3;
+  beforeStep("loop/build/api/left", () => {
+    T3.step = step;
+    git(api, "commit", "--allow-empty", "-qm", "docs: mine");
+  });
+  await assert.rejects(run(), /Expected a clean epic\/early in \S+api at \w+, found .*Move your work away/);
+  git(api, "reset", "-q", "--soft", "HEAD~");
+  await assert.rejects(run(), /owner ended/);
+  assert.equal(headsOf(result()).api, head(api));
+});
+
+test("a platform whose loop ended on another branch gets more rounds once a person has switched back", async (t) => {
+  const { platform, loops, run, result } = stage(t, "side", { jobs: ["platform"], ask: { choice: "more" }, loop: ({ path }) => {
+    if (loops.length) return void commit(path, "feature");
+    git(path, "switch", "-qc", "side");
+    return { status: "stopped", disposition: "stopped", branch: "side", left: { branch: "side", head: head(path), dirty: 0 } };
+  } });
+  await assert.rejects(run(), /found side.*Move your work away and switch back to epic\/side, then run t3 workflow resume side$/);
+  git(platform, "switch", "-q", "epic/side");
+  await run();
+  assert.deepEqual([loops.length, result().disposition], [2, "passed"]);
+});
+
 test("a loop that ended on another branch goes to the owner once a person has switched back", async (t) => {
   const { api, run, result } = stage(t, "wrong", { ask: { choice: "stop" }, loop: ({ path }) => {
     git(path, "switch", "-qc", "side");
     return { status: "stopped", disposition: "stopped", branch: "side", left: { branch: "side", head: head(path), dirty: 0 } };
   } });
-  await assert.rejects(run(), /Expected epic\/wrong in \S+api .*found side/);
+  await assert.rejects(run(), /Expected a clean epic\/wrong in \S+api .*found side.*Move your work away and switch back to epic\/wrong/);
   git(api, "switch", "-q", "epic/wrong");
   await assert.rejects(run(), /owner ended/);
   assert.equal(result().disposition, "stopped");

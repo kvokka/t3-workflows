@@ -14,7 +14,7 @@ export const onceReady = (run, { worktree, head, creator }, branch, effect) => {
 export const finalCI = ({ repo, worktree, head, creator }, branch, ci, run, prints) =>
   Effect.gen(function* () {
     return yield* ciOf("final", {
-      ci, prints, head, run: run.id, setup: { worktree, branch, creator }, budgets: yield* budgetsOf(worktree), logs: join(ciLogs(run.id), repo),
+      ci, prints, head, run: run.id, setup: { worktree, branch, creator }, budgets: yield* budgetsOf(worktree, head), logs: join(ciLogs(run.id), repo),
     });
   });
 

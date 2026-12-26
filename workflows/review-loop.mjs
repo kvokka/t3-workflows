@@ -25,7 +25,7 @@ import { ciPhase, ciState } from "./src/loop/cycle.mjs";
 import { ending } from "./src/loop/end.mjs";
 import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
 import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
-import { coderResult, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
+import { coderResult, locationIn, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
 import { placeOf } from "./src/loop/setup.mjs";
 import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
@@ -34,7 +34,7 @@ import { checkReaders } from "./src/project/reader.mjs";
 import { asRecorded, awaitHandoff, release, whileThere } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
-import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
+import { attempt, commitsOf, privateHandoff, readingFor, takeOver } from "./src/sessions/brief.mjs";
 import { weighing } from "./src/sessions/findings.mjs";
 import { CODER_TIMEOUT, existingWorktree, LOOP_QUIET, SESSION_TIMEOUT } from "./src/sessions/limits.mjs";
 import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
@@ -105,6 +105,7 @@ export default workflow(
       let program = "";
       let begun = parent?.begun;
       let headline = "(no task)";
+      let place; // where the run works, as `keep` stores it: a continuation is given the rest anew
       let at; // the worktree as the run left it
 
       if (parent) yield* tags([parent.tag]);
@@ -115,22 +116,17 @@ export default workflow(
         setup.worktree === setup.project
           ? { type: "root" }
           : existingWorktree(setup.worktree, setup.branch);
-      // Save the handoff before a session can be cancelled, including the wait for review.
-      const keep = (name, left = at) => {
+      const kept = T3.store.entry(keptKey(run.id), Kept);
+      const store = (left) => {
         // Drop whole older cycles, never a revision or a path from the current one.
         while (evidence.length > 1 && evidence.join("\n\n").length > EVIDENCE_LIMIT) evidence.shift();
-        return step(
-          `keep-${name}`,
-          { returns: S.Number },
-          Effect.map(
-            T3.store.entry(keptKey(run.id), Kept).set({
-              task, ...place, at: left, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
-              ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
-            }),
-            () => reached,
-          ),
-        );
+        return kept.set({
+          task, ...place, at: left, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
+          ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
+        });
       };
+      // Save the handoff before a session can be cancelled, including the wait for review.
+      const keep = (name, left = at) => step(`keep-${name}`, { returns: S.Number }, Effect.as(store(left), reached));
       const logs = ciLogs(run.id);
       // The end of every run: a summary of the whole task, for `thread` and the run's result.
       const end = ending({
@@ -175,22 +171,29 @@ export default workflow(
       if (!task.trim()) return yield* end(`the input has no "task"`);
       headline = task.trim().split("\n")[0].replace(/^#+ /, "").slice(0, 70);
 
-      const placed = yield* step.try("setup", { returns: Setup, asks: true }, placeOf(input, inherited, run.id));
+      const placed = yield* step.try("setup", { returns: Setup, asks: true }, Effect.gen(function* () {
+        // T3 can have stopped between the end of this step and its result. Nothing of the run has touched the checkout since then.
+        const before = Option.getOrNull(yield* kept.get);
+        const found = yield* placeOf(input, before ? { ...before, word: { run: run.id, at: before.at } } : inherited, run.id);
+        place = locationIn(found);
+        yield* store(found.at);
+        return found;
+      }));
       if (placed.outcome === "failed") return yield* end(placed.reason);
-      const { project: _, creator: __, at: taken, ...place } = placed.value; // what `keep` stores: a continuation is given the rest anew
+      const { at: taken } = placed.value;
       const setup = { ...placed.value, record: recorder(run.id) };
+      place = locationIn(setup);
       at = taken;
-      yield* keep("setup");
       const reading = (effect) => whileThere(asRecorded(run.id, setup, taken), effect);
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
-        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree)));
+        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree, taken.head)));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       ci.command = ciCommand.value;
-      const budgetRead = yield* step.try("budgets", { returns: Budgets, asks: true }, reading(budgetsOf(setup.worktree)));
+      const budgetRead = yield* step.try("budgets", { returns: Budgets, asks: true }, reading(budgetsOf(setup.worktree, taken.head)));
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
       const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
@@ -205,17 +208,19 @@ export default workflow(
       const workspace = workspaceOf(setup);
       const { recall, recordBrief, learn } = hintsOf({ input, run, setup, task });
       let blocking = [];
-      const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, since, commit }) =>
+      // `from`: the worktree as the first attempt of a coder got it.
+      const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, since, commit, from }) =>
         Effect.gen(function* () {
           const reviewer = role === "reviewer";
-          const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking });
+          const checkout = { ...setup, at: reviewer ? { head: commit, dirty: 0 } : from, ...(!reviewer && { since }) };
+          const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking }, (effect) => readingFor(run.id, checkout, effect));
           const render = (ciResult) => fill(prompt, {
             ...context, hints, ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
             ...(reviewer && { worktree: readingCopy(run.id, name) }),
           }) + more;
           const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            checkout: { ...setup, at: reviewer ? { head: commit, dirty: 0 } : at, ...(!reviewer && { since }) },
+            checkout,
             ...(reviewer ? { reads: { repo: setup.worktree, commit } } : { next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
@@ -313,10 +318,11 @@ export default workflow(
         // lasts 5 minutes; Codex costs double past 272k of context). So carrying the thread across CI costs more than
         // a new session, which also starts from a compact context.
         // Even short suites stay outside sessions because coders repeatedly ran everything when given discretion.
+        const from = at;
         const coded = yield* persist(
           `coder-${round}`,
           (name, more, correction, since) => session({
-            name, more, correction, since, role: "coder", title: `coder r${round}`, timeout: CODER_TIMEOUT,
+            name, more, correction, since, from, role: "coder", title: `coder r${round}`, timeout: CODER_TIMEOUT,
             returns: coderResult(epic && { ...epic, gaps }, board), prompt: prompts.coder,
             context: { ...told(round, board), client: prompts[client].trim(), returned },
           }),

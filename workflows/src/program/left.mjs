@@ -3,13 +3,14 @@
 // build that takes it over.
 import { plainKey } from "../engine/keys.mjs";
 import { runLink } from "../engine/links.mjs";
+import { forPerson } from "../engine/step.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
-import { Kept, keptKey } from "../loop/continue.mjs";
+import { goneAfter, Kept, keptKey } from "../loop/continue.mjs";
 import { handoff } from "../loop/history.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor } from "../runs/ownership.mjs";
-import { LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
+import { afterRun, ancestor } from "../runs/ownership.mjs";
+import { acceptanceOf, LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
 import { branchOf, tagOf } from "./keys.mjs";
 import { recover } from "./publish.mjs";
 
@@ -31,6 +32,25 @@ const standLoops = (builds) => Effect.gen(function* () {
     }
   }
   return found;
+});
+
+// The loops of one of these builds.
+const loopsIn = (build) => !build.id ? Effect.succeed([]) : build.workflow === LOOP ? Effect.succeed([build]) : startedRuns(LOOP, `${build.id}/`);
+// Before the uncommitted work of `builds` in the worktree `path` goes to a stash. A part of it that somebody took out there would be missing
+// without a word, while the report of its loop still has it. `builds`: newest first. `current`: the state of the worktree.
+export const beforeTaking = (self, path, current, builds) => Effect.gen(function* () {
+  // An attempt before this one can have made the stash already.
+  if ((yield* git(path, "stash", "list", "--format=%gs")).split("\n").some((line) => line.endsWith(`: left on ${current.branch}`))) return;
+  const own = builds.filter((build) => branchOf(build) === current.branch);
+  const loops = [...(yield* standLoops(own))]; // they come after the build
+  for (const build of own) loops.push(...(yield* loopsIn(build)));
+  const gone = yield* goneAfter(path, current, loops.map(({ id }) => id));
+  if (!gone) return;
+  const { yes, command } = yield* acceptanceOf(afterRun(gone.run), path, { left: gone.at, current });
+  if (yes) return;
+  const [first, ...more] = gone.paths;
+  return yield* Effect.fail(forPerson(new Error(`${first}${more.length ? ` and ${more.length} more` : ""} in ${path} is gone, which the run ${gone.run} had left there without a commit. ` +
+    `Put it back, then run t3 workflow resume ${self}. If the work can go on without it, first run ${command}`)));
 });
 
 // What `epics`, the runs that built it (epics, or review loops of the only repository), newest first, left in the
@@ -76,7 +96,7 @@ export const leftOf = (places, branch, epics, run, step) =>
         const answers = Option.getOrNull(yield* planAnswersOf(epic.id).get);
         if (answers) planning.unshift(answers);
       }
-      for (const loop of epic.workflow === LOOP ? [epic] : yield* startedRuns(LOOP, `${epic.id}/`)) {
+      for (const loop of yield* loopsIn(epic)) {
         const repo = epic.workflow === LOOP ? PLATFORM : loop.key.split("/").at(-1);
         loops.push({ id: loop.id, repo });
       }
@@ -104,6 +124,6 @@ export const leftOf = (places, branch, epics, run, step) =>
         answers.size && `Owner answers, oldest first\n<answers>\n${[...answers].reverse().join("\n\n")}\n</answers>`,
         `Full history in T3, newest first\n${links.join("\n")}`,
       ].filter(Boolean).join("\n\n"));
-    const common = `## The work already begun\n\n${work}\n\nFor missing details only, see step \`${step}\` in \`t3 workflow show ${run} --json\`.`;
+    const common = `## The work already begun\n\n${work}\n\nFor missing details only, see step \`${step}\` in \`t3 workflow show ${run} --json\`. T3 cuts it after 8,000 characters.`;
     return { common, repos: Object.fromEntries(found), ...(planning.length && { planAnswers: planning.join("\n") }) };
   });

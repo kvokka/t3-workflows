@@ -386,7 +386,7 @@ export const replay = () => {
   });
   T3.step = fakeStep(once);
   const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
-  return { agent, journal, sessions, ended, run: (body) => { seen.clear(); return body.run(); } };
+  return { agent, journal, sessions, ended, step: T3.step, run: (body) => { seen.clear(); return body.run(); } };
 };
 
 export const records = new Map();

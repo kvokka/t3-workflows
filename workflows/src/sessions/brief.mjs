@@ -5,7 +5,7 @@ import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { asLeft, asRecorded, changedAfter, noted, onBranch, whileThere } from "../runs/ownership.mjs";
-import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
+import { acceptanceOf, busyAfter, endOfSession, lastWordOf, leftAfter, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
 
@@ -46,6 +46,8 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
   if (since?.commits) return yield* asLeft(runId, onBranch({ ...place, left: from, rebase: since.ran, base: from.head, mended: true }), WHY);
   return yield* since?.ran ? asLeft(runId, onBranch({ ...place, left: from, rebase: true }, from.head), WHY) : asRecorded(runId, place, from, WHY);
 });
+// `effect` reads files of that worktree before the session starts, such as for its brief.
+export const readingFor = (runId, checkout, effect) => whileThere(found(runId, checkout), effect);
 const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
   const look = Effect.as(writes ? Effect.tap(found(runId, checkout), (now) => noted(checkout, now, name)) : found(runId, checkout), id);
@@ -60,14 +62,21 @@ const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
 const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Tree)) });
 const leftBy = (runId, name, { project, worktree, branch, creator, record, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.tap(Effect.gen(function* () {
+  // T3 can have stopped between this look and its result. Nothing of the run has changed the worktrees since then.
+  const seen = Option.getOrNull(yield* leftAfter(runId, name, Left).get);
+  if (seen) {
+    const now = yield* asRecorded(runId, { project, worktree, creator }, seen, WHY);
+    const others = yield* Effect.all(Object.entries(seen.beside ?? {}).map(([path, at]) => asRecorded(runId, { worktree: path, creator }, at, WHY)));
+    return { ...now, ...(seen.beside && { beside: Object.fromEntries(Object.keys(seen.beside).map((path, i) => [path, others[i]])) }) };
+  }
   const left = yield* asLeft(runId, onBranch({ project, worktree, creator }));
   if (beside.length) {
     const others = yield* Effect.all(beside.map((path) => asLeft(runId, onBranch({ worktree: path, creator }))));
     left.beside = Object.fromEntries(beside.map((path, i) => [path, others[i]]));
   }
-  const seen = Date.now();
+  const looked = Date.now();
   const end = yield* endOfSession(runId, name, over);
-  if (seen <= end + SOON) return left;
+  if (looked <= end + SOON) return left;
   const { yes, command } = yield* acceptanceOf(runId, worktree, left);
   if (yes) return left;
   // After the look, so that a change during it is late as well.
@@ -80,7 +89,7 @@ const leftBy = (runId, name, { project, worktree, branch, creator, record, at, s
   if (!change) return left;
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
-}), (left) => noted({ record }, left)));
+}), (left) => Effect.andThen(leftAfter(runId, name, Left).set(left), noted({ record }, left))));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.

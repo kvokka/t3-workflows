@@ -8,6 +8,7 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, validate } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { default: epic } = await import("../../workflows/epic.mjs");
 const { sideResult, seamReview } = await import("../../workflows/src/epic/schema.mjs");
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
@@ -108,7 +109,7 @@ const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, repos =
     else given.set(name, await answer(name, options));
     return given.get(first);
   });
-  T3.start = fakeStart(({ name }, loop) => {
+  T3.start = fakeStart(async ({ name }, loop) => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     const { worktree, parent } = loop;
@@ -116,7 +117,7 @@ const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, repos =
     loops.set(parent.epic.repo, { ...loop, refs: parent.refs && readFileSync(parent.refs, "utf8") });
     records.set(`run-results/${parent.epic.repo}`, {
       disposition: "passed", outcome: "passed", summary: "done", score: 10,
-      worktree, branch: git(worktree, "branch", "--show-current"), head: head(worktree),
+      worktree, branch: git(worktree, "branch", "--show-current"), head: head(worktree), left: await tree(worktree).run(),
     });
     return { runId: parent.epic.repo };
   });
@@ -150,7 +151,7 @@ test("no session of a seam starts in a checkout that somebody else has changed s
       if (name.startsWith("seam-")) sweep(path);
     } });
     const said = await scene.run().then(assert.fail, ({ message }) => message);
-    assert.match(said, new RegExp(`^Expected a clean epic/${id} in .*${repo} at .*found ${found}.*Move your work away, then run t3 workflow resume ${id}$`), id);
+    assert.match(said, new RegExp(`^Expected a clean epic/${id} in .*${repo} at .*found ${found}.*Move your work away(?: and switch back to epic/${id})?, then run t3 workflow resume ${id}$`), id);
     assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths[repo], "log", "--all", "--format=%s", "--grep=sweep")], [before, 0, ""], id);
   }
 });

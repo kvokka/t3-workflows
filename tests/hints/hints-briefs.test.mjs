@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { commit, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
+import { forgetLooks } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
@@ -62,6 +63,7 @@ const planners = () => {
 };
 const planning = { run, settings, refs: {}, branch, headline: "Orders" };
 const milestone = async (loop) => {
+  forgetLooks();
   planners();
   const head = git(project, "rev-parse", "HEAD");
   const result = await architect({
@@ -72,6 +74,7 @@ const milestone = async (loop) => {
   return { hints: section("milestone-1"), result };
 };
 const epic = async () => {
+  forgetLooks();
   planners();
   const platform = { path: project, base: git(project, "rev-parse", "HEAD") };
   const log = [];

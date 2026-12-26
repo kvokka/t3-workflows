@@ -28,7 +28,7 @@ const coders = {
   "coder-2": (at) => { git(at("."), "add", "."); git(at("."), "commit", "-qm", "feat: work"); },
 };
 const LEFT = { "coder-1/left": "draft", "ci-1": "report", "check-1-1": "seen" };
-// Plays a loop to its end. After each step from the first word that it keeps, `probe(name, s)` looks at what a next loop would do.
+// Plays a loop to its end. After each step from its setup on, `probe(name, s)` looks at what a next loop would do.
 let scenes = 0;
 const play = async (probe) => {
   T3.step = step;
@@ -61,7 +61,7 @@ const play = async (probe) => {
   };
   let open = false;
   const watch = (go) => (name, ...rest) => Effect.flatMap(go(name, ...rest), (value) => Effect.as(Effect.promise(async () => {
-    open ||= name === "keep-setup";
+    open ||= name === "setup";
     if (!open || name.includes("/out-")) return;
     seen.push(name);
     await probe(name, s);

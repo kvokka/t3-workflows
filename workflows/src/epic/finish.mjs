@@ -12,7 +12,7 @@ import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls } from "../github/pulls.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { asRecorded, onBranch } from "../runs/ownership.mjs";
 import { loopPassed } from "../runs/results.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { removeWorktree } from "../runs/worktrees.mjs";
@@ -32,6 +32,12 @@ export const finishOf = (ctx, disposition, outcome) =>
     const { input, run, settings, refs, id, branch, task, headline, issue, lacking, prompts, log, places, last, tickets, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
+    // The worktree of a repository as the run left it, undefined where nobody can tell: while planning, or after a session of a seam that failed.
+    const leftIn = (repo) => {
+      if (last[repo]) return { ...last[repo].left, branch };
+      if (!plan || ctx.unknown.has(repo)) return undefined;
+      return { branch, head: ctx.heads?.[repo] ?? (repo === PLATFORM ? ctx.planned : places[repo].base), dirty: 0 };
+    };
     const checkout = (repo, head) => onBranch({ ...treeOf(ctx, repo), base: places[repo].base, clean: disposition === "passed" }, head);
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
@@ -40,8 +46,11 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (plan && !tasked.has(repo)) head = repo === PLATFORM ? ctx.planned : place.base;
       else if (reviewed) head = result.head;
       else if (disposition !== "passed")
-        head = yield* step(`end-tree-${repo}`, { returns: S.String },
-          Effect.map(checkout(repo, result?.head), (at) => at.head));
+        head = yield* step(`end-tree-${repo}`, { returns: S.String }, Effect.gen(function* () {
+          const left = leftIn(repo);
+          const at = left && (yield* asRecorded(run.id, treeOf(ctx, repo), left));
+          return (yield* checkout(repo, at?.head)).head;
+        }));
       if (!head) return yield* Effect.fail(new Error(`No accepted commit for ${repo}`));
       repos.push({
         repo,
@@ -79,7 +88,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (plan && log.length > 1) {
       // What the run knows of the platform by now, undefined where a loop could not say how it left that.
       const platform = repos.find((r) => r.repo === PLATFORM);
-      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : last[PLATFORM]?.result?.left);
+      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : leftIn(PLATFORM));
       const summed = yield* oneShot(run.id, "summary", {
         ...(at && { checkout: { ...treeOf(ctx, PLATFORM), at } }),
         project: input.project,
@@ -122,6 +131,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
           yield* checkout(name, repo.head);
+          if (tasked.has(name) && !leftIn(name)) return yield* Effect.fail(new Error(`Nobody can tell which commits in ${repo.worktree} are of the last session. Check them and push ${branch} yourself`));
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === PLATFORM && publish.some((r) => r.head !== places[r.repo].base)))
             yield* pushCommit(repo.worktree, branch, repo.head, name === PLATFORM ? null : publish[0]);
@@ -201,14 +211,14 @@ export const finishOf = (ctx, disposition, outcome) =>
         Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, brief, rest, issue }))),
     );
     // The worktrees the run made itself go once the work passed and is whole on GitHub: a build folder in each is
-    // what fills a disk. git refuses one with changes it does not hold, and that one stays.
+    // what fills a disk. One with changes, or with another repository that has work of its own, stays.
     const landed = ready && repos.every((r) => r.pull || r.head === places[r.repo].base);
-    const gone = new Set(); // the repositories whose worktree is removed
+    const gone = new Map(); // what became of the worktree of a repository
     if (landed) {
       for (const r of repos) {
         if (!places[r.repo].created) continue;
         const removed = yield* step.try(`worktree-${r.repo}/remove`, { returns: S.String }, removeWorktree(r, branch, run.id));
-        if (removed.outcome === "done") gone.add(r.repo);
+        gone.set(r.repo, removed.outcome === "done" ? "worktree removed" : `${r.worktree}, which stays: ${removed.reason}`);
       }
     }
     if (!input.parent) yield* notify(
@@ -216,7 +226,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       input.thread,
       run.id,
       `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
-        bullets(repos.map((r) => `${r.repo}: ${gone.has(r.repo) ? "worktree removed" : r.worktree}`)) +
+        bullets(repos.map((r) => `${r.repo}: ${gone.get(r.repo) ?? r.worktree}`)) +
         `\n\n${summary ?? ""}` +
         repos.filter((r) => !r.pull && r.comparison).map((r) => `\n\n${pairText(r.comparison)}`).join(""),
     );

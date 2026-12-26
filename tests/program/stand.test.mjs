@@ -239,8 +239,8 @@ test("every script of a stand is that of the milestone's commit, also after some
   const s = stand(t, { members: ["api"] });
   const ran = join(s.dir, "ran"), file = join(s.root, "t3.json");
   const say = (who) => Object.fromEntries(["build", "up", "e2e", "down"].map((name) => [`stack-${name}`, `echo ${who}-${name} >> '${ran}'`]));
-  // Somebody edits it right before the step reads it, or right after that.
-  for (const [i, [moment, kind]] of [["before", "stack"], ["after", "stack"], ["before", "e2e"]].entries()) {
+  // Somebody edits it right before the step reads it, or right after that. They can take it back at the next look of the run, which then sees nothing.
+  for (const [i, [moment, kind, back]] of [["before", "stack"], ["after", "stack"], ["before", "e2e"], ["before", "stack", true], ["before", "e2e", true]].entries()) {
     const n = i + 1, step = `${kind}-${n}-1`;
     const at = s.milestone(n, { e2e: { write: "", run: { mode: "all" } } }, say(`committed-${n}`));
     const committed = readFileSync(file, "utf8");
@@ -249,17 +249,28 @@ test("every script of a stand is that of the milestone's commit, also after some
     s.before = { [step]: () => { looks = 1; } };
     // The member comes last in a look, and then the run reads the scripts. The next look at the platform follows that.
     const [path, look] = moment === "before" ? [s.repos.api, 1] : [s.root, 2];
+    let edited = false;
     commands.on = (command, args, { cwd } = {}) => {
-      if (looks && command === "git" && args.includes("--porcelain=v2") && cwd === path && looks++ === look) writeFileSync(file, committed.replaceAll("committed-", "personal-"));
+      if (!looks || command !== "git" || !args.includes("--porcelain=v2")) return;
+      if (edited && back) {
+        looks = 0;
+        writeFileSync(file, committed);
+      } else if (cwd === path && looks++ === look) {
+        edited = true;
+        writeFileSync(file, committed.replaceAll("committed-", "personal-"));
+      }
     };
-    await assert.rejects(s.check(at), /Expected a clean milestone\/p-m\d in \S+shop at \w+, found .* with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run\d/, `${moment} ${step}`);
+    // T3 makes a second attempt of a read by itself.
+    if (back) await s.check(at).then(() => {}, ({ message }) => assert.match(message, /Working files differ/));
+    else await assert.rejects(s.check(at), /Expected a clean milestone\/p-m\d in \S+shop at \w+, found .* with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run\d/, `${moment} ${step}`);
     commands.on = null;
     s.before = {};
-    assert.ok(!s.journal.has(step), `${moment} ${step}`);
+    assert.ok(back || !s.journal.has(step), `${moment} ${step}`);
     assert.doesNotMatch(readFileSync(ran, "utf8"), /personal/);
     s.git("restore", "t3.json");
     s.restart();
     assert.equal((await s.check(at)).failed, false);
+    assert.ok(edited);
     await stopStands(`run${n}`).run();
     assert.equal(readFileSync(ran, "utf8"), ["build", "up", "e2e", "down"].map((name) => `committed-${n}-${name}\n`).join(""));
   }

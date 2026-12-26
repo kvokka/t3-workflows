@@ -129,7 +129,8 @@ export default workflow(
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // What the phases share, each taking what it needs. The repositories join it once their map is read, the plan
       // once it is approved.
-      const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo };
+      const unknown = new Set(); // the repositories where nobody can tell what the last session left
+      const ctx = { unknown, input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo };
 
       if (lacking) return yield* end(lacking);
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY, asks: true }, configOf(input.project, input.base, parent?.heads, run.id));

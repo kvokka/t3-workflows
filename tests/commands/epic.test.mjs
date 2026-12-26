@@ -110,13 +110,26 @@ for (const ignored of [false, true]) test(`a resume of an ended epic waits while
   mkdirSync(file);
   writeFileSync(join(file, "local"), "personal");
   writeFileSync(git(api, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), ignored ? "kept/\n" : "");
-  await assert.rejects(on("/t3 resume"), /No stash can keep kept in \S+epic-e1 and bring it back\..* Move it away, then resume the run/);
+  await assert.rejects(on("/t3 resume"), /No stash can keep kept in \S+epic-e1 and bring it back, since .*\. Move it away, then resume the run/);
   assert.equal(readFileSync(join(file, "local"), "utf8"), "personal");
   assert.deepEqual([git(api, "stash", "list"), startedWith()], ["", undefined]);
   renameSync(file, moved);
   await on("/t3 resume");
   assertBegun(startedWith().begun);
   assert.equal(readFileSync(join(moved, "local"), "utf8"), "personal");
+});
+
+test("a resume of an ended epic waits for a file that somebody took out of its worktree since", async () => {
+  const api = await left();
+  const at = { head: git(api, "rev-parse", "HEAD"), branch: "epic/e1", dirty: 1, work: ["0123456789abcdef ?? open"] };
+  stage.runs.push(run("review-loop", "looped", { key: "e1/build/api", by: "e1", endedAt: "then", status: "completed" }));
+  const seed = { "review-loop/runs/looped": { task: "part", base: at.head, branch: "epic/e1", worktree: api, common: join(apiRepo, ".git"), history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 1, at } };
+  rmSync(join(api, "open"));
+  await assert.rejects(on("/t3 resume", { seed }), /^Error: open in \S+ is gone, which the run looped had left there without a commit\. Put it back, then run t3 workflow resume/);
+  assert.equal(startedWith(), undefined);
+  writeFileSync(join(api, "open"), "not committed");
+  await on("/t3 resume", { seed });
+  assertBegun(startedWith().begun);
 });
 
 test("the answers of its planning go on to the new epic and stay private", async () => {

@@ -129,6 +129,20 @@ test("a loop goes on also once somebody deleted the thread of a coder that the r
   await assert.rejects(goOn(), /Agent stop unconfirmed/);
 });
 
+test("a loop goes on also once somebody deleted the threads of failed sessions that the run had seen stop, whichever look saw it", async () => {
+  commands.threads.first = commands.threads.second = () => refused("no such thread");
+  const failed = [["coder-1", "first"], ["coder-1-again", "second"], ["coder-1-again-2", "second"]];
+  const steps = failed.map(([name, threadId]) => ({ name, kind: "agent", status: "failed", threadId }));
+  for (const proofs of [["coder-1/attempt-1/stopped", "coder-1/attempt-2/stopped", "coder-1/attempt-3/stopped"], ["coder-1/left", "coder-1-again/ended", "coder-1-again-2/stopped"]]) {
+    cancelled([...steps, ...proofs.map((name) => ({ ...script, name, status: "completed" }))], at, null);
+    assert.deepEqual(await goOn(), at);
+    for (const missing of proofs) {
+      cancelled([...steps, ...proofs.filter((name) => name !== missing).map((name) => ({ ...script, name, status: "completed" }))], at, null);
+      await assert.rejects(goOn(), /Agent stop unconfirmed/, missing);
+    }
+  }
+});
+
 test("a thread that is still at work after the loop was cancelled keeps the next one from the worktree", async () => {
   commands.threads.writer = { threadId: "writer", status: "running", activeRunId: "turn" };
   cancelled([{ name: "coder-2", kind: "agent", status: "failed", threadId: "writer" }]);

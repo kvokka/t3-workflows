@@ -88,7 +88,7 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const changed = left && !(known && ((mended && current.head !== left.head) || current.dirty === left.dirty));
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
-      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, "Move your work away", {
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, elsewhere ? `Move your work away and switch back to ${branch}` : "Move your work away", {
       ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, left, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
@@ -98,14 +98,15 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
 // `effect` finds the checkout as the run `id` left it (`onBranch`). Another state there is of somebody else, whom `advice` of the error
 // tells what to do. What the run had left uncommitted (`work`) can be gone for good, by an edit or a deletion. So the person can
 // also let the run go on with what is there now, and the effect then gives that. `because`: what would happen otherwise.
+// `holder`: whose word of a person counts, where that is not the run `id` alone.
 const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
-export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause) => Effect.gen(function* () {
+export const asLeft = (id, effect, because = "", holder = id) => Effect.catch(effect, (cause) => Effect.gen(function* () {
   if (!cause.advice) return yield* Effect.fail(cause);
   const { worktree, left, current, gone } = cause.work ?? {};
-  const { yes, command } = current ? yield* acceptanceOf(id, worktree, { left, current }) : {}; // for the loss of that work alone
+  const { yes, command } = current ? yield* acceptanceOf(holder, worktree, { left, current }) : {}; // for the loss of that work alone
   if (yes) return current;
   return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${cause.lost ? "" : because}${gone ? "Put the files of the run back" : cause.advice}, then run t3 workflow resume ${id}` +
-    (command ? `. If ${gone ? "the run can go on without them" : "all of it belongs to the run"}, first run ${command}` : ""))));
+    (command ? `. If ${gone ? "the run can go on without them" : "all of it belongs to the run"}, first run ${command}` : ""), { cause })));
 }));
 
 // The checkout is as the run `id` recorded it last, `at`. Every step that relies on it begins with this, and then goes on with what
@@ -167,12 +168,14 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
 
+// Whose word of a person counts for what the ended run `id` left. The clean-up of that run can come after this word, and more than one run
+// can go on there.
+export const afterRun = (id) => `after-${id}`;
 // The same for the checkout `found` that the run `self` takes over from the run `id`, which was cut short. `at`: as that one last
 // knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
   if (isDeepStrictEqual(found, at)) return;
-  // The clean-up of that run can come after this word, so it has a place of its own.
-  const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, { left: at, current: found });
+  const { yes, command } = yield* acceptanceOf(afterRun(id), worktree, { left: at, current: found });
   if (yes) return;
   const change = end !== null ? yield* changedAfter(worktree, found, at, end)
     : lacks(found, at) ? gone(`in ${worktree}`)

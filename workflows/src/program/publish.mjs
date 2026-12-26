@@ -1,9 +1,10 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { beforeMove } from "../git/obstacles.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { tipOf } from "../git/source.mjs";
-import { git, hasBranch } from "../git/tree.mjs";
+import { git, gitAfter, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor, claim, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
@@ -74,7 +75,7 @@ const advance = (path, branch, self, tip, local) =>
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* onBranch({ worktree: cwd, branch, clean: true }, local);
-      yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
+      yield* gitAfter(() => beforeMove(cwd, tip), cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
   });
 

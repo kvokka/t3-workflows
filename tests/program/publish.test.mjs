@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, signedBody, signedIssue } from "../support/records.mjs";
-import { GATE, mapOf, provenTo, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, provenTo, sandbox, submoduleGone } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { settle } = await import("../../workflows/src/program/merge.mjs");
@@ -148,6 +148,20 @@ test("a hook that leaves an edit at the switch stops the merge there, and one at
   await assert.rejects(s.settle(), /1 uncommitted paths/);
   assert.equal(git(api, "rev-parse", branch), s.heads.api);
   assert.ok(!s.published("platform"));
+});
+
+test("a merge waits while the folder of a submodule that becomes a file has something in it, and takes the milestone once that has moved", async () => {
+  const s = await shop();
+  const { api } = s.paths;
+  git(api, "switch", "-q", branch);
+  // The merge before this attempt stopped after its switch.
+  s.repos[1].head = submoduleGone(api);
+  git(api, "branch", "-f", "epic/bbbb", s.repos[1].head);
+  await assert.rejects(s.settle(), /Git would write over part in \S+, and has no copy of it\. Move that folder away and leave an empty one in its place, then resume the run/);
+  assert.deepEqual([readFileSync(join(api, "part/local"), "utf8"), s.published("api")], ["mine", false]);
+  rmSync(join(api, "part/local"));
+  await s.settle();
+  assert.deepEqual([readFileSync(join(api, "part"), "utf8"), s.published("api")], ["theirs", true]);
 });
 
 test("a worktree replaced while the one before it is switched stays on its branch", async () => {

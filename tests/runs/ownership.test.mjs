@@ -127,29 +127,18 @@ test("a continuation takes over the place of the run it goes on from, and no oth
   await assert.rejects(place("wrong", { base: "HEAD" }, previous), /does not descend/);
 });
 
-test("a loop that goes on gets the worktree as the run before it left it, or the end of the writer that was cut short there", async () => {
+test("a loop that goes on gets the last word of the run before it on the worktree, which its result has or else the store", async () => {
   const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: ["w"] };
-  const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at };
-  const coder = { ...agent, name: "coder-1" };
-  // The scripts left no trace here, so none of them has begun (tests/loop/continue.test.mjs has the others).
-  for (const [by, steps, known] of [
-    [undefined, [], true], ["coder-1", [], true], ["coder-1", [{ ...coder, threadId: null }], true], ["coder-1", [coder], false], ["summary", [{ ...agent, name: "summary" }], false],
-    ["ci-1", [{ name: "ci-1", kind: "step", status: "failed" }], true], ["check-1-1", [{ name: "check-1-1", kind: "step", status: "failed" }], true],
-  ]) {
-    records.set(keptKey("cut"), { ...kept, ...(by && { writer: by }) });
-    runs.cut = { ...cancelled([]), steps: [...steps, cleanup("completed")] };
-    writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: now };
-    const { left, cut } = await inherit("cut", true).run();
-    assert.deepEqual([left, cut], known ? [at, undefined] : [undefined, { run: "cut", at, end: Date.parse(now) + 5000 }], `${by} ${steps.length}`);
-  }
-  // An ended loop says it in its result. Without that, its last writer counts.
-  records.set(keptKey("cut"), { ...kept, writer: "coder-1" });
-  runs.cut = { ...cancelled([]), steps: [coder, cleanup("completed")] };
-  for (const left of [at, undefined]) {
-    records.set("run-results/cut", { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null, ...(left && { left }) });
-    const taken = await inherit("cut", true).run();
-    assert.deepEqual([taken.left, taken.cut?.run], left ? [left, undefined] : [undefined, "cut"]);
-  }
+  const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at, writer: "coder-2" };
+  records.set(keptKey("cut"), kept);
+  runs.cut = cancelled([cleanup("completed")]);
+  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at, writer: "coder-2" });
+  assert.equal((await inherit("cut").run()).word, undefined);
+  const result = { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null };
+  records.set("run-results/cut", { ...result, left: { ...at, dirty: 0 } });
+  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at: { ...at, dirty: 0, work: ["w"] } });
+  records.set("run-results/cut", result); // the loop could not say it
+  assert.deepEqual((await inherit("cut", true).run()).word, { run: "cut", at, writer: "coder-2" });
 });
 
 test("an uncommitted edit of the owner stops a loop and an epic before they touch the checkout", async () => {
@@ -240,7 +229,7 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   runs.loop = cancelled([cleanup("completed")]);
   lend("feature", "more");
   // The next loop finds the worktree as the one before left it, or as somebody has changed it since.
-  const goOn = (left) => place("more", { parent: { ...parent, epic } }, { ...checkpoint, left });
+  const goOn = (at) => place("more", { parent: { ...parent, epic } }, { ...checkpoint, word: { run: "loop", ...(at && { at }) } });
   const left = await tree(worktree).run();
   assert.deepEqual([left.head, left.dirty], [checkpoint.at.head, 1]);
   await assert.rejects(goOn(checkpoint.at), /Expected a clean epic\/feature in .* at .* with 1 uncommitted paths/);
@@ -250,8 +239,8 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   writeFileSync(file, "unfinished lamp");
   await assert.rejects(goOn(left), /with 1 uncommitted paths, changed since\./);
   writeFileSync(file, "unfinished loop");
-  // A cancelled loop could not say it.
-  await goOn();
+  // Without a word of the loop, a person has to say whose work that is.
+  await assert.rejects(goOn(), /^Error: The run loop was cut short, and nobody can tell its work in \S+ from that of somebody else\./);
   assert.equal(readFileSync(file, "utf8"), "unfinished loop");
   assert.deepEqual(owners(), ["program", "feature", "more"]);
   await release("more").run();

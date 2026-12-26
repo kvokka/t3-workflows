@@ -43,18 +43,23 @@ const commitGate = (source) => {
 };
 const gateOf = (source) => {
   commitGate(source);
-  return ciOfProject(worktree).run();
+  return ciOfProject(worktree, head()).run();
 };
 const ciWith = (ci) => ciOf(1, { ...options, ci }).run();
 
-test("the budgets of a loop come from the mise.toml of its checkout, and one that cannot be read is an error", async () => {
-  assert.deepEqual(await budgetsOf(worktree).run(), { ci: 300, test: 20 });
-  write("mise.toml", '[env]\nCI_BUDGET_SECONDS = "900"\nTEST_BUDGET_SECONDS = { default = 5 }\n');
-  assert.deepEqual(await budgetsOf(worktree).run(), { ci: 900, test: 5 });
-  write("mise.toml", '[env]\nCI_BUDGET_SECONDS = "soon"\n');
-  await assert.rejects(budgetsOf(worktree).run(), /CI_BUDGET_SECONDS must be a positive.*mise\.toml/);
-  write("mise.toml", "[env\n");
-  await assert.rejects(budgetsOf(worktree).run(), /mise\.toml does not parse/);
+test("the budgets of a loop come from the mise.toml of its commit, and one that cannot be read is an error", async () => {
+  const budgets = (text) => {
+    if (text) {
+      write("mise.toml", text);
+      git("add", "mise.toml");
+      git("commit", "-qm", "test: set budgets");
+    }
+    return budgetsOf(worktree, head()).run();
+  };
+  assert.deepEqual(await budgets(), { ci: 300, test: 20 });
+  assert.deepEqual(await budgets('[env]\nCI_BUDGET_SECONDS = "900"\nTEST_BUDGET_SECONDS = { default = 5 }\n'), { ci: 900, test: 5 });
+  await assert.rejects(budgets('[env]\nCI_BUDGET_SECONDS = "soon"\n'), /CI_BUDGET_SECONDS must be a positive.*mise\.toml/);
+  await assert.rejects(budgets("[env\n"), /mise\.toml does not parse/);
 });
 
 test("the gate of a project is its one committed script named ci, with a command and no run on worktree creation", async () => {

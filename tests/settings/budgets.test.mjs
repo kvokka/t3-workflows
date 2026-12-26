@@ -1,26 +1,21 @@
 // The time budgets of a project, from the environment of the server and `[env]` of its mise.toml, as mise reads them.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import "../support/runtime.mjs";
+import { git } from "../support/runtime.mjs";
 
-const { dir, cleanup } = sandbox("budgets");
+const { repo, cleanup } = sandbox("budgets");
 after(cleanup);
-const { budgetsIn } = await import("../../workflows/src/project/budgets.mjs");
+const { budgetsFrom, budgetsIn } = await import("../../workflows/src/project/budgets.mjs");
 
-const project = join(dir, "shop");
-mkdirSync(project);
 // The budgets with these lines in mise.toml (none without lines) and these variables in the environment.
 const budgets = async (lines, env = {}) => {
-  const file = join(project, "mise.toml");
-  if (lines) writeFileSync(file, lines.join("\n"));
   Object.assign(process.env, env);
   try {
-    return await budgetsIn(project);
+    return budgetsFrom(lines?.join("\n"), "/o/shop");
   } finally {
-    rmSync(file, { force: true });
     for (const name of Object.keys(env)) delete process.env[name];
   }
 };
@@ -58,4 +53,11 @@ test("anything but a positive whole number of seconds is an error that names the
 
 test("a mise.toml that does not parse is an error, not a project without budgets", async () => {
   await assert.rejects(budgets(["[env", "CI_BUDGET_SECONDS = 900"]), /mise\.toml does not parse/);
+});
+
+test("the budgets are those of a commit, whatever the working file says", async () => {
+  const project = repo("shop", { files: { "mise.toml": "[env]\nCI_BUDGET_SECONDS = 900\n" } });
+  const head = git(project, "rev-parse", "HEAD");
+  writeFileSync(join(project, "mise.toml"), "[env]\nCI_BUDGET_SECONDS = 1\n");
+  assert.deepEqual(await budgetsIn(project, head), { ci: 900, test: 20 });
 });

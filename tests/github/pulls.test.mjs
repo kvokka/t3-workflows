@@ -448,9 +448,10 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
     commit(path);
   }
   const heads = Object.fromEntries(Object.keys(places).map((repo) => [repo, git(at.paths[repo], "rev-parse", "HEAD")]));
+  const last = Object.fromEntries(tasks.map((repo) => [repo, { outcome: "stopped", left: { branch, head: heads[repo], dirty: 0 } }]));
   const ctx = {
     input: { project: at.paths.platform }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: heads.platform, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last: {}, plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
+    prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, unknown: new Set(), plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
   };
   return { ...at, branch, heads, end: (disposition, more) => at.run(finishOf({ ...ctx, ...more }, disposition, "reviewed")) };
 };
@@ -470,6 +471,13 @@ test("a pull request of a failed epic that cannot be made is a publication failu
   await end("failed");
   assert.deepEqual(hub.reports.at(-1).match(/^\d+\. .*$/gm), [`1. \`platform\`: ${hub.pulls.shop.url}`]);
   assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-pull-api/s);
+});
+
+test("an epic pushes no commit that nobody can tell from one of a person, after a session of an interface that failed", async (t) => {
+  const { end, hub, heads, pushed } = ending(t, { tasks: ["api", "platform"] });
+  await end("stopped", { last: {}, unknown: new Set(["api"]), heads });
+  assert.deepEqual([pushed("shop").length, pushed("api")], [1, []]);
+  assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-push-api/s);
 });
 
 test("a failed epic pushes no draft from another branch, and none of a member when the platform's commit was not published", async (t) => {

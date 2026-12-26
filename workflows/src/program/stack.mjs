@@ -100,6 +100,7 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
     const trees = yield* verify;
     const input = JSON.stringify([Object.entries(headsOf(trees)).sort(), names]);
     const entry = standOf(`${runId}/${stand.env.STAND_ID}`);
+    const unknown = `Unknown outcome of ${name}. Cancel ${runId} and replan the milestone on a fresh stand.`;
     const record = (result) => T3.store.transaction(Effect.gen(function* () {
       const current = Option.getOrNull(yield* entry.get);
       const prior = current?.checks?.[name];
@@ -108,7 +109,7 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
         return yield* Effect.fail(new Error(`Cannot verify the stand, revisions or selection for ${name}. Cancel ${runId} and replan the milestone.`));
       if (prior && result === undefined) {
         if (prior.result === undefined)
-          return yield* Effect.fail(new Error(`Unknown outcome of ${name}. Cancel ${runId} and replan the milestone on a fresh stand.`));
+          return yield* Effect.fail(new Error(unknown));
         return prior;
       }
       const check = result === undefined ? { input } : { input, result };
@@ -122,7 +123,10 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
     });
     const result = yield* unlessMoved(verify, Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, { run: runId, trees }), (cause) =>
       cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause)));
-    yield* verify;
+    // Without a script nothing has touched the stand, and a later attempt may look for one again.
+    if (result === null) return yield* Effect.andThen(forget, Effect.as(verify, null));
+    // Whatever they changed, no later attempt can tell what the tests said.
+    yield* Effect.mapError(verify, (cause) => new Error(`${(cause.cause ?? cause).message}. ${unknown}`, { cause }));
     yield* record(result);
     return result;
   }));

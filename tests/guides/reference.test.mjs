@@ -73,8 +73,8 @@ test("the examples of a project's files are read as the guide says", async (t) =
   const head = git(api, "rev-parse", "HEAD");
   assert.deepEqual((await membersAt(shop, "HEAD", { required: true })).members, { api: { path: api, repository: "octocat/shop-api" } });
   assert.equal(await connectedTo(api, head, shop), true);
-  assert.deepEqual(await budgetsIn(shop), { ci: 600, test: 30 });
-  assert.deepEqual(await budgetsIn(api), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
+  assert.deepEqual(await budgetsIn(shop, "HEAD"), { ci: 600, test: 30 });
+  assert.deepEqual(await budgetsIn(api, "HEAD"), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
     [name === "CI_BUDGET_SECONDS" ? "ci" : "test", Number(value)])));
   assert.deepEqual(namesIn(trusted, "example"), ["octocat"]);
   const scripts = ["connect", "product", "first-run", "stand"].flatMap((name) => examples(guide(name), "json"));

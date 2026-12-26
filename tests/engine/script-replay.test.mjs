@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { gitRegistering } = await import("../../workflows/src/git/tree.mjs");
+const { gitRegistering, tree } = await import("../../workflows/src/git/tree.mjs");
+const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
+const { inherit } = await import("../../workflows/src/loop/continue.mjs");
 const { runScript } = await import("../../workflows/src/engine/exec.mjs");
 const { madeFor, onBranch } = await import("../../workflows/src/runs/ownership.mjs");
 const { prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
@@ -122,6 +124,27 @@ test("after a cancellation the next run gets the checkout only once the orphaned
     appendFileSync(order, "retry\n");
   }, { script: `${hold}; touch late`, log: join(tmp, "old.log") });
   assert.match(next, /1 uncommitted paths/);
+});
+
+test("the loop after a cancelled one takes what its orphaned CI left, by the end that this has once it has gone", async () => {
+  const cwd = project("orphan");
+  const log = join(ciLogs("old"), "ci-1-x", "ci.log");
+  mkdirSync(dirname(log), { recursive: true });
+  records.set("review-loop/runs/old", { task: "Paint", base: git(cwd, "rev-parse", "HEAD"), branch: "main", worktree: cwd, common: join(cwd, ".git"), history: [], gaps: [],
+    evidence: [], feedback: "", answers: [], round: 1, at: await tree(cwd).run(), writer: "ci-1" });
+  commands.runs.old = { run: { runId: "old", workflow: "review-loop", status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status: "completed" }] };
+  let next, inherited;
+  await testCrash(cwd, async () => {
+    inherited = await inherit("old", true).run();
+    next = await placeOf({ project: cwd, parent: { branch: "main", epic: {} } }, inherited, "next").run().catch((cause) => cause);
+    appendFileSync(order, "retry\n");
+  }, { script: `${hold}; echo made > late`, log });
+  assert.equal(next.at?.dirty, 1, next.message);
+  // What comes after its end belongs to somebody else.
+  await delay(20);
+  writeFileSync(join(cwd, "late"), "mine");
+  for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
+  await assert.rejects(placeOf({ project: cwd, parent: { branch: "main", epic: {} } }, inherited, "after").run(), /late in \S+ is newer/);
 });
 
 test("while the old CI still runs, one other checkout starts at once and a third waits, though it holds its own checkout's lock", async () => {

@@ -9,24 +9,27 @@ import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
+import { bytesOf, changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
 
 const failed = (cwd, message) => Effect.andThen(tryPromise(() => whereThere(cwd)), Effect.fail(new Error(message)));
-const under = (before, worktree, cwd, args) => {
+const under = (before, worktree, cwd, args, check) => {
   const [file, ...line] = [...before, "git", ...args];
-  return Effect.flatMap(exec(file, line, cwd, undefined, worktree), (r) =>
-    r.code === 0 ? Effect.succeed(r.stdout.trim()) : failed(cwd, forPeople(`git ${args.join(" ")}: ${r.out.trim()}`)),
+  return Effect.flatMap(exec(file, line, cwd, undefined, worktree, { check }), (r) =>
+    r.refusal ? Effect.fail(r.refusal) : r.code === 0 ? Effect.succeed(r.stdout.trim()) : failed(cwd, forPeople(`git ${args.join(" ")}: ${r.out.trim()}`)),
   );
 };
 // Git can create or remove a different checkout than the one it runs in.
 const gitFor = (worktree, cwd, ...args) => under([], worktree, cwd, args);
-// The same for a command that changes the registrations of the linked worktrees or reads them (`registering`).
-export const gitRegistering = (options, worktree, cwd, ...args) =>
-  Effect.flatMap(tryPromise(() => commonOf(cwd)), (common) => under(registering(common, options), worktree, cwd, args));
+// The same for a command that changes the registrations of the linked worktrees or reads them (`registering`). `check`: as below.
+export const gitRegistering = ({ check, ...options }, worktree, cwd, ...args) =>
+  Effect.flatMap(tryPromise(() => commonOf(cwd)), (common) => under(registering(common, options), worktree, cwd, args, check));
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
+// A command that can delete work. `check()` looks at the checkout right before it, once nothing else works there, and throws where the
+// command may not begin (obstacles.mjs).
+export const gitAfter = (check, cwd, ...args) => under([], cwd, cwd, args, check);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 // `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest, the two
@@ -63,7 +66,7 @@ const treeOf = async (cwd, status) => {
   return dirty ? { ...state, work: work.sort() } : state;
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
-export const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
+const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, { encoding: "latin1" }), (r) =>
   r.code === 0 ? Effect.succeed(r.stdout) : failed(cwd, `git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
 // For the `check` of a script of the run `id` that had to wait: whether the checkout is still as the run saw it.
@@ -125,6 +128,17 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
     }
     return false;
   });
+});
+// The uncommitted paths of `at` that the later state `found` has no more, whatever their state, and that no commit has since. `time`: only what
+// somebody took away after that.
+export const vanished = (cwd, found, at, time = -Infinity) => tryPromise(async () => {
+  const there = new Set((found.work ?? []).map((one) => partOf(one).path));
+  const missing = (at.work ?? []).map((one) => partOf(one).path).filter((path) => !there.has(path));
+  if (missing.length && found.head !== at.head)
+    for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, found.head, "--"])).split("\0")) there.add(path);
+  const gone = [];
+  for (const path of missing) if (!there.has(path) && await touched(cwd, path, time)) gone.push(textOf(path));
+  return gone;
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can

@@ -6,7 +6,8 @@ import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
-import { git, tree } from "../git/tree.mjs";
+import { beforeMove } from "../git/obstacles.mjs";
+import { git, gitAfter, tree } from "../git/tree.mjs";
 import { fitsMarker, gh, originOf } from "../github/gh.mjs";
 import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
@@ -99,7 +100,7 @@ const mergeOf = (input, setup, branch, epic) =>
       yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
-      if (!accepted) yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
+      if (!accepted) yield* gitAfter(() => beforeMove(path, head), path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;

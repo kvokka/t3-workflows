@@ -83,7 +83,7 @@ a hook on the server refuses the commits. You learn this at the first push of th
 ## Change the time limits
 
 A run stops the CI at its limit and counts it as failed. Agents learn both limits and never raise them.
-Write yours into `mise.toml` in the root of the repository and commit the file. A run reads the values from the file itself,
+Write yours into `mise.toml` in the root of the repository and commit the file. A run reads the values from the commit it starts at,
 so your project doesn't need mise.
 
 ```toml

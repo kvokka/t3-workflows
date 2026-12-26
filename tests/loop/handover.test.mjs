@@ -1,0 +1,125 @@
+// What a loop has seen of its worktree once stays required. T3 can lose the result of the step that saw it, and a person can take a file away
+// before the step runs again. A session can fail, and the next one goes on.
+import assert from "node:assert/strict";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, afterEach, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
+import { GATE, sandbox } from "../support/repos.mjs";
+import { commands, git, records, refused, replay } from "../support/runtime.mjs";
+
+const { dir, repo, cleanup } = sandbox("handover");
+after(cleanup);
+process.env.TMPDIR = dir;
+T3.stop = (reason) => Effect.fail(new Error(`stopped: ${reason}`));
+const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { inherit } = await import("../../workflows/src/loop/continue.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { step } = T3, { now } = Date;
+let scenes = 0;
+afterEach(() => { Object.assign(commands, { on: null, threads: {}, runs: {} }); Date.now = now; });
+
+// A loop whose sessions do what `acts` says by their names. The played T3 has it as the run `id`.
+const scene = ({ acts = {}, ci = "true", checks, input = {} } = {}) => {
+  T3.step = step;
+  records.clear();
+  const id = `hand${++scenes}`, history = replay();
+  const project = repo(`shop-${scenes}`, { files: { "t3.json": GATE } });
+  const s = { id, history, project, at: (name) => join(project, name), sessions: [] };
+  T3.agent = history.agent((name) => {
+    s.sessions.push(name);
+    const said = acts[name]?.(s);
+    if (said?.outcome) return said;
+    return { outcome: "done", thread: { threadId: name }, value: name.startsWith("reviewer") ? { score: 9, findings: [], review: "good", observations: [] }
+      : name === "summary" ? { summary: "done" } : { status: "done", report: "done", observations: [], ...(checks && name === "coder-1" && { checks }), ...said } };
+  });
+  s.play = () => history.run(loop.body({ project, task: "Work", ci, ...input }, { id }));
+  return s;
+};
+const put = (name) => ({ at }) => { writeFileSync(at(name), "work"); };
+const commit = ({ project }) => { git(project, "add", "."); git(project, "commit", "-qm", "feat: work"); };
+
+for (const [name, file, options] of [
+  ["coder-1/left", "draft", { acts: { "coder-1": put("draft"), "coder-2": commit } }],
+  ["ci-1", "output", { ci: 'test -e "$HOME/ran" || { touch "$HOME/ran"; echo made > output; }', acts: { "coder-2": commit } }],
+  ["check-1-1", "output", { checks: [{ command: "echo made > output", why: "try" }], acts: { "coder-2": commit } }],
+  ["summary/left", "late", { acts: { summary: put("late") } }],
+]) test(`a file that the loop saw at ${name} is required once more after T3 lost that result, though somebody took it away`, async () => {
+  rmSync(join(dir, "ran"), { force: true });
+  const s = scene(options);
+  const lose = (go) => (at, ...rest) => Effect.flatMap(go(at, ...rest), (value) => at === name ? Effect.sync(() => {
+    s.history.journal.delete(at);
+    throw new Error("the server stopped");
+  }) : Effect.succeed(value));
+  T3.step = Object.assign(lose(T3.step), { try: lose(T3.step.try) });
+  await assert.rejects(s.play(), /the server stopped/);
+  await setTimeout(20); // the clock of a file system ticks every few milliseconds
+  renameSync(s.at(file), join(dir, file));
+  Date.now = () => now() + 60_000;
+  T3.step = s.history.step;
+  await assert.rejects(s.play(), new RegExp(`Put the files of the run back, then run t3 workflow resume ${s.id}`));
+  renameSync(join(dir, file), s.at(file));
+  const said = await s.play().then(({ disposition }) => disposition, ({ message }) => message);
+  assert.match(said, name === "summary/left" ? /the tree changed after the gate/ : /^passed$/);
+});
+
+test("the draft of an earlier coder is still required after a session that failed and that nobody could look at", async () => {
+  const s = scene({ acts: {
+    "coder-1": (s) => { put("draft")(s); return { status: "ci" }; },
+    "coder-2": () => ({ outcome: "failed", reason: "the agent timed out", thread: { threadId: "coder-2" } }),
+    "coder-2-again": commit,
+  } });
+  let lost = true;
+  commands.threads["coder-2"] = () => lost ? refused("no answer") : { threadId: "coder-2", status: "failed", activeRunId: null, updatedAt: new Date(Date.now() - 6000).toISOString() };
+  T3.ask = () => Effect.sync(() => {
+    lost = false;
+    renameSync(s.at("draft"), join(dir, "draft"));
+    return { value: { choice: "again" } };
+  });
+  await assert.rejects(s.play(), /The session coder-2 ended at \S+, and a part of the work that the run had left uncommitted in \S+ before is gone or changed/);
+  assert.deepEqual(s.sessions, ["coder-1", "coder-2"]);
+  renameSync(join(dir, "draft"), s.at("draft"));
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } }); // T3 gives the same answer again
+  // The file has a new time by that, so the person also says that it is the one of the run.
+  const { message } = await s.play().then(assert.fail, (cause) => cause);
+  records.set(/draft in \S+ is newer.* first run t3 workflow store set '(accepted\/[^']+)' true$/.exec(message)[1], true);
+  assert.equal((await s.play()).disposition, "passed");
+  assert.deepEqual(s.sessions, ["coder-1", "coder-2", "coder-2-again", "reviewer-2", "summary"]);
+});
+
+test("a loop knows the worktree from its setup on, and says who has it while a script or a session works there", async () => {
+  const seen = [];
+  const look = (s, name) => seen.push([name, records.get(`review-loop/runs/${s.id}`)]);
+  const s = scene({ ci: "echo made > output; exit 3", acts: { "coder-1": (s) => look(s, "coder-1"), summary: (s) => look(s, "summary") }, input: { ciCycles: 1 } });
+  const clean = await tree(s.project).run();
+  commands.on = (file, args) => { if (file === "sh" && args.includes("echo made > output; exit 3")) look(s, "ci-1"); };
+  await assert.rejects(s.play(), /CI limit reached/);
+  const dirty = await tree(s.project).run();
+  assert.equal(dirty.dirty, 1);
+  assert.deepEqual(seen.map(([name, { at, writer }]) => [name, writer, at]), [["coder-1", "coder-1", clean], ["ci-1", "ci-1", clean], ["summary", "summary", dirty]]);
+});
+
+test("the loop after two cancelled ones needs what the second one had found", async () => {
+  // The first one stopped after its session, before it had looked at the draft. The second one found it, and somebody cancelled that too.
+  const s = scene();
+  const cut = async (run, more) => {
+    records.set(`review-loop/runs/${run}`, { task: "Work", base: git(s.project, "rev-parse", "HEAD"), branch: "main", worktree: s.project, common: join(s.project, ".git"),
+      history: [], gaps: [], evidence: [], feedback: "", answers: [], round: 1, ...more });
+    commands.runs[run] = { run: { runId: run, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "coder-1", kind: "agent", status: "completed", threadId: "coder-1", endedAt: "then" },
+      { name: "coder-1/idle", kind: "step", status: "completed" }, { name: "onEnd", kind: "step", status: "completed" }] };
+  };
+  const { keepSettings } = await import("../support/records.mjs");
+  await cut("first", { at: await tree(s.project).run(), writer: "coder-1" });
+  put("draft")(s);
+  records.set(`worktrees${s.project}`, ["epic"]);
+  records.set("children/review-loop/job", { parent: "epic", id: s.id, workflow: "review-loop", key: "job" });
+  commands.runs.epic = { run: { endedAt: null, status: "waiting" }, steps: [] };
+  keepSettings("epic");
+  const parent = { run: "epic", key: "job", tag: "m1", branch: "main", epic: { id: "e", repo: "platform", working: ["platform"], platform: s.project, gaps: [] } };
+  // T3 has no result of the setup.
+  const { step: journalled } = T3;
+  T3.step = Object.assign((name, ...rest) => name === "setup" ? Effect.andThen(journalled(name, ...rest), Effect.fail(new Error("cancelled"))) : journalled(name, ...rest), { try: journalled.try });
+  await assert.rejects(s.history.run(loop.body({ project: s.project, parent, continue: "first" }, { id: s.id })), /cancelled/);
+  commands.runs[s.id] = { run: { runId: s.id, workflow: "review-loop", status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
+  assert.deepEqual((await inherit(s.id, true).run()).word, { run: s.id, at: await tree(s.project).run() });
+});

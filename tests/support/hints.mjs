@@ -28,8 +28,9 @@ const withdraw = (id) => ({ kind: "withdraw", id, evidence: "This filter skips t
 
 const { step } = T3;
 const journal = new Map();
-const record = (name, options, body) => Effect.tap(step(name, options, body), (row) => Effect.sync(() => {
-  if (row?.outcome) journal.set(name, row.outcome === "failed" ? row : row.value === null ? null : fromText(row.value));
+const record = (name, options, body) => Effect.tap(step(name, options, body), (said) => Effect.sync(() => {
+  const row = typeof said === "string" && said.startsWith("outcome: ") ? fromText(said) : said; // of a step that can ask a person
+  if (row?.outcome) journal.set(name, row.outcome === "failed" ? row : typeof row.value === "string" ? fromText(row.value) : row.value);
 }));
 
 let project, other;

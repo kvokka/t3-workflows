@@ -7,11 +7,12 @@ import { forPeople } from "../engine/secrets.mjs";
 
 // The error of Node has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
 const execute = promisify(execFile);
-const run = (file, args, options) => execute(file, args, options).catch(({ code, signal, message, stdout = "", stderr = "" }) => {
+const failing = (running, encoding) => running.catch(({ code, signal, message, stdout = "", stderr = "" }) => {
   const said = stderr.trim() || stdout.trim().slice(-2000);
-  const told = (text) => forPeople(options.encoding === "latin1" ? textOf(text) : text);
+  const told = (text) => forPeople(encoding === "latin1" ? textOf(text) : text);
   throw Object.assign(new Error(told(stderr.trim() ? message : `${message.trim()}\n${said}`.trim())), { code, signal, stderr: told(said) });
 });
+const run = (file, args, options) => failing(execute(file, args, options));
 // Whoever moved the folder of a repository can put it back, so a run waits for them with this advice (engine/step.mjs).
 export const whereThere = (cwd) => stat(cwd).catch((cause) => {
   throw cause.code === "ENOENT" ? Object.assign(new Error(`The folder ${cwd} is gone`), { forPerson: true, advice: "Put it back there" }) : cause;
@@ -36,8 +37,15 @@ export const git = async (cwd, args, absent, under = []) => {
     throw new Error(`git ${args[0]} in ${cwd}: ${said || cause.message}`, { cause });
   }
 };
-// The status of `TREE_STATUS`, with each byte as a character: a file name can be no text.
-export const statusIn = async (cwd) => (await run("git", TREE_STATUS, { cwd, encoding: "latin1", timeout: 60_000, maxBuffer: 64 << 20 })).stdout;
+// What a command of Git prints, with each byte as a character: a file name can be no text. `input`: what it reads, in the same form.
+// `most`: the last exit code that is no failure.
+export const bytesOf = async (cwd, args, { file = "git", input, most = 0 } = {}) => {
+  const running = execute(file, args, { cwd, encoding: "latin1", timeout: 600_000, maxBuffer: 256 << 20 });
+  if (input !== undefined) running.child.stdin.on("error", () => {}).end(input, "latin1"); // its exit code says why it read no more
+  const ended = running.catch((cause) => { if (!(cause.code > 0 && cause.code <= most)) throw cause; return cause; });
+  return (await failing(ended, "latin1")).stdout;
+};
+export const statusIn = (cwd) => bytesOf(cwd, TREE_STATUS);
 const line = async (...args) => (await git(...args))?.trim() ?? null;
 
 // For a catch: a file that may be absent reads as undefined.

@@ -17,6 +17,7 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
 });
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { default: epic } = await import("../../workflows/epic.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
@@ -214,16 +215,16 @@ test("a history past the plan gets a summary, whose failure is told without the 
 // The waves of the epic `trial`, whose plan stands at the platform's HEAD, over `members` by their checkouts. `end(n)`
 // says how the n-th loop started ends; `started` holds their inputs.
 const wavesOf = async ({ platform }, members, end, ctx) => {
-  git(platform, "switch", "-qc", "epic/trial");
+  for (const path of new Set([platform, ...Object.values(members)])) git(path, "switch", "-qc", "epic/trial");
   const started = [], runs = [];
   T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
-  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
+  T3.start = fakeStart(async ({ name: workflow }, input, { key }) => {
     started.push(input);
     const runId = `attempt-${started.length}`;
     const { status, result } = end(started.length, input, runId);
     runs.push({ id: runId, workflow, key, title: "Build", status, endedAt: "then" });
     if (result) records.set(`run-results/${runId}`, {
-      worktree: input.worktree, branch: "epic/trial", head: git(input.worktree, "rev-parse", "HEAD"), score: null, summary: null, ...result,
+      worktree: input.worktree, branch: "epic/trial", head: git(input.worktree, "rev-parse", "HEAD"), left: await tree(input.worktree).run(), score: null, summary: null, ...result,
     });
     return { runId };
   });
@@ -248,7 +249,7 @@ test("a loop whose setup failed starts again from its task, and one that kept a 
     if (n !== 2) return { status: "stopped", result: { disposition: "stopped", outcome: "setup failed" } };
     records.set(keptKey(runId), {
       task: input.task, begun: input.parent.begun, base: input.base, worktree: api, common: join(api, ".git"), branch: "epic/trial",
-      history: [], evidence: [], feedback: "", gaps: [], answers: [], round: 1,
+      history: [], evidence: [], feedback: "", gaps: [], answers: [], round: 1, at: { head: git(api, "rev-parse", "HEAD"), branch: "epic/trial", dirty: 0 },
     });
     return { status: "stopped" };
   }, {
@@ -297,7 +298,7 @@ for (const [change, act, says] of [
   ["breaks the map in", (_, repo, map) => commit(map, "engineering/platform.toml", mapOf("api", "web")), /Expected program\/shop at the planned platform \w+, found \w+\. Move that branch back, then run t3 workflow resume child$/],
   ["moves", (path, repo) => git(repo, "worktree", "move", path, `${path}.away`), /Missing worktree \S+api-lent\. Put it back there, then run t3 workflow resume child$/],
   ["moves and replaces", (path, repo) => (git(repo, "worktree", "move", path, `${path}.away`), mkdirSync(path)), /api-lent is no Git repository\. Put the one of the run back, then run t3 workflow resume child$/],
-  ["switches", (path) => git(path, "switch", "-qc", "personal"), /Expected a clean program\/shop in \S+api-lent .*, found personal .*Move your work away, then run t3 workflow resume child$/],
+  ["switches", (path) => git(path, "switch", "-qc", "personal"), /Expected a clean program\/shop in \S+api-lent .*, found personal .*Move your work away(?: and switch back to program\/shop)?, then run t3 workflow resume child$/],
 ]) test(`an epic that waits for its start pauses where somebody ${change} a worktree that its program lends`, async (t) => {
   const { keepSettings } = await import("../support/records.mjs");
   const { provenTo } = await import("../support/repos.mjs");

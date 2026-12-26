@@ -2,7 +2,8 @@
 // over.
 import { scriptEnd } from "../ci/ci.mjs";
 import { ciLogs } from "../engine/files.mjs";
-import { Tree } from "../git/tree.mjs";
+import { Tree, vanished } from "../git/tree.mjs";
+import { afterCut, afterRun, asLeft, onBranch, privateDir } from "../runs/ownership.mjs";
 import { endOfSession, lastWordOf, LOOP, readResult, settled, showRun, SOON } from "../runs/runs.mjs";
 import { Gaps } from "./board.mjs";
 import { locationFields, LoopResult } from "./schemas.mjs";
@@ -33,25 +34,21 @@ export const recorder = (runId) => (at, writer) => Effect.asVoid(T3.store.entry(
   const { writer: _, ...word } = kept.value;
   return { ...word, at, ...(writer && { writer }) };
 }));
+// What tells the work of the ended loop `run` in its checkout from a later change. `at`: the state it knew last, if it knew one. `writer`: the
+// session or script that has had the checkout since then.
+const Word = S.Struct({ run: S.String, at: S.optional(Tree), writer: S.optional(S.String) });
 // What a run takes over from the run it continues.
 const { at: _, writer: __, ...inherited } = keptFields;
 export const Inherited = S.Struct({
   ...inherited,
   ended: S.String, // how that run ended
-  left: S.optional(Tree), // the worktree as that run left it, where nothing of it was at work any more
-  // Where it could not say that, what tells its work there from a later change (`afterCut`).
-  cut: S.optional(S.Struct({ run: S.String, at: S.optional(Tree), end: S.NullOr(S.Number) })),
+  word: S.optional(Word), // for a run that takes over its uncommitted work too
 });
 
-// The end of the session or script `name` of an ended run, in milliseconds: undefined where it never began, null where nobody can tell.
-const endOf = (runId, name, steps) => Effect.gen(function* () {
-  if (/^(?:ci-\d+|check-\d+-\d+)$/.test(name)) return yield* scriptEnd(ciLogs(runId), name);
-  const { threadId, endedAt } = steps.find((step) => step.name === name && step.kind === "agent") ?? {};
-  if (!threadId) return undefined;
-  // Somebody can have deleted a thread that the run had seen stop. Its step has the time then.
-  const stopped = steps.some((step) => step.name === `${name}/idle` && step.status === "completed");
-  const over = yield* stopped ? Effect.catch(lastWordOf(threadId), () => Effect.succeed(endedAt)) : lastWordOf(threadId);
-  return (yield* endOfSession(runId, name, over)) + SOON;
+// The word of the loop `run`, null where it ended before it had a place to work in. `kept`: what it kept.
+const wordOf = (run, { result, kept }) => result?.left ? { run, at: result.left } : kept && { run, ...(kept.at && { at: kept.at }), ...(kept.writer && { writer: kept.writer }) };
+const keptOf = (runId) => Effect.gen(function* () {
+  return { result: yield* readResult(runId, LoopResult), kept: Option.getOrNull(yield* T3.store.entry(keptKey(runId), Kept).get) };
 });
 
 // What a run that continues the ended run `runId` takes over. `unfinished`: its uncommitted work too, as in an epic.
@@ -61,14 +58,48 @@ export const inherit = (runId, unfinished) =>
     const { run } = shown;
     if (run.workflow !== LOOP) return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
     yield* settled(runId, { shown });
-    const result = yield* readResult(runId, LoopResult);
+    const { result, kept } = yield* keptOf(runId);
     const ended = result?.outcome ?? run.detail ?? run.status;
-    const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
-    if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
-    const { at, writer, ...word } = kept.value;
-    if (!unfinished) return { ...word, ended };
-    if (result?.left) return { ...word, ended, left: result.left };
-    const end = writer && (yield* endOf(runId, writer, shown.steps));
-    if (end === undefined && at) return { ...word, ended, left: at };
-    return { ...word, ended, cut: { run: runId, ...(at && { at }), end: end ?? null } };
+    if (!kept) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
+    const { at: _, writer: __, ...rest } = kept;
+    return { ...rest, ended, ...(unfinished && { word: wordOf(runId, { result, kept }) }) };
   });
+
+// The end of the session or script `name` of the ended run `runId`, in milliseconds: undefined where it never began, null where nobody can tell.
+const endOf = (runId, name) => Effect.gen(function* () {
+  if (/^(?:ci-\d+|check-\d+-\d+)$/.test(name)) return yield* scriptEnd(ciLogs(runId), name);
+  const { steps } = yield* showRun(runId);
+  const { threadId, endedAt } = steps.find((step) => step.name === name && step.kind === "agent") ?? {};
+  if (!threadId) return undefined;
+  // Somebody can have deleted a thread that the run had seen stop. Its step has the time then.
+  const stopped = steps.some((step) => step.name === `${name}/idle` && step.status === "completed");
+  const over = yield* stopped ? Effect.catch(lastWordOf(threadId), () => Effect.succeed(endedAt)) : lastWordOf(threadId);
+  return (yield* endOfSession(runId, name, over)) + SOON;
+});
+// The checkout `place` that the run `self` takes over from an ended loop, by the word of that one. A later change waits for whoever made it.
+export const afterLoop = (self, place, { run, at, writer }) => Effect.gen(function* () {
+  // A script can outlive its loop and still say when it ends. From here on nothing of that loop is at work.
+  yield* asLeft(self, privateDir(place.worktree));
+  const end = writer && (yield* endOf(run, writer));
+  if (at && end === undefined) return yield* asLeft(self, onBranch({ ...place, left: at }, at.head), "", afterRun(run));
+  const found = yield* asLeft(self, onBranch(place));
+  yield* afterCut(self, place.worktree, found, { run, at, end: end ?? null });
+  return found;
+});
+// For a run that takes over all uncommitted work in `worktree`, whoever made it: what the last of the ended loops `runs` had left there and
+// somebody has taken out since. `runs`: newest first. `found`: the state of the worktree. Gives `{ run, at, paths }`, null for nothing.
+export const goneAfter = (worktree, found, runs) => Effect.gen(function* () {
+  for (const run of runs) {
+    const { result, kept } = yield* keptOf(run);
+    if (kept?.worktree !== worktree) continue;
+    const { at, writer } = wordOf(run, { result, kept });
+    const end = writer && (yield* endOf(run, writer));
+    const paths = at ? yield* vanished(worktree, found, at, end ?? undefined) : [];
+    return paths.length ? { run, at, paths } : null;
+  }
+  return null;
+});
+// The same for the run `self` that started the loop `runId` and waited for it. `before`: the checkout as that loop got it.
+export const leftByLoop = (self, runId, place, before) => Effect.gen(function* () {
+  return yield* afterLoop(self, place, wordOf(runId, yield* keptOf(runId)) ?? { run: runId, at: before });
+});

@@ -297,8 +297,10 @@ const candidates = ({ projects, branch, platform, task }) => Effect.gen(function
   return textOf(select(ranked));
 });
 
-export const planningHints = (ctx) => Effect.map(
-  step.try("planning-hints", { returns: S.String, retry: READ_RETRY }, candidates(ctx)),
+// `watched(effect)`: the lookup with a look at the worktrees after it (`whileThere`). A person can change one meanwhile, and the step would keep
+// the hints for their files.
+export const planningHints = (ctx, watched) => Effect.map(
+  step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched(candidates(ctx))),
   (result) => result.outcome === "done" ? result.value : "(none)",
 );
 
@@ -388,10 +390,11 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
 export const hintsOf = (ctx) => {
   let first = true;
   let session;
-  const recall = (name, feedback = {}) => Effect.gen(function* () {
+  // `watched`: as for `planningHints`.
+  const recall = (name, feedback = {}, watched = (effect) => effect) => Effect.gen(function* () {
     if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.setup.project)));
     first = false;
-    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY }, lookup(ctx, feedback));
+    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched(lookup(ctx, feedback)));
     const hints = result.outcome === "done" ? result.value.hints : [];
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     return textOf(hints);

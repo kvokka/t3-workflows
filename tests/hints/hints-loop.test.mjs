@@ -1,13 +1,15 @@
 // The hints of whole review loops, alone and in a wave of an epic: played agents, and the project's CI run for real.
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import {
   book, commit, confirm, firstId, journal, last, learn, more, project, recall, repo, report, session, stage, task, write,
 } from "../support/hints.mjs";
 import { keepSettings } from "../support/records.mjs";
-import { commands, fakeAgent, fakeStart, git, records } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeAgent, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
+T3.stop = (reason) => Effect.fail(new Error(reason));
 const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
@@ -17,9 +19,9 @@ const pass = { score: 10, review: "", findings: [], observations: [] };
 const done = (value) => ({ outcome: "done", value });
 let briefs; // name of a session -> what it was told, in the order of the sessions
 // The sessions of a run by their names, each with its result or a function of its brief that gives it.
-const play = (sessions) => {
+const play = (sessions, history) => {
   briefs = {};
-  T3.agent = fakeAgent((name, { brief }) => {
+  T3.agent = (history?.agent ?? fakeAgent)((name, { brief }) => {
     assert.ok(name in sessions, `unexpected session ${name}`);
     briefs[name] = brief;
     const session = sessions[name];
@@ -113,4 +115,22 @@ test("a cancelled run leaves the offer nobody confirmed to a later run", async (
   await loop.onEnd({ project, task }, { id: "ended", outcome: "cancelled" }).run();
   assert.ok(!records.has("review-loop/receipt/ended"));
   assert.match(await recall(session("later", { query: "Lint the acceptance module" })), /ended\/coder-1\/1@/);
+});
+
+test("a file that somebody had there during a lookup chooses no hint, neither for a coder nor for a reviewer", async () => {
+  assert.equal((await learn(session("before"), [report])).accepted, 1);
+  const { step } = T3;
+  for (const name of ["hints-coder-1", "hints-reviewer-1"]) {
+    const history = replay();
+    play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) }, history);
+    const go = () => history.run(loop.body({ project, task: "Paint a square" }, { id: `glimpse-${name}` }));
+    beforeStep(name, () => write("integration", "mine"));
+    await assert.rejects(go(), /with 1 uncommitted paths.*Move your work away, then run t3 workflow resume glimpse-/, name);
+    rmSync(join(project, "integration"));
+    T3.step = history.step;
+    await go();
+    for (const role of ["coder-1", "reviewer-1"]) assert.doesNotMatch(briefs[role], /Use the acceptance task for integration filters/, name);
+    await loop.onEnd({ project }, { id: `glimpse-${name}`, outcome: "completed" }).run();
+    T3.step = step;
+  }
 });

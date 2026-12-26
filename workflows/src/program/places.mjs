@@ -1,7 +1,7 @@
 // The program's branches and the worktrees its milestones are built in.
-import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
-import { unstashable } from "../git/obstacles.mjs";
-import { git, tree } from "../git/tree.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
+import { beforeStash, intendedIn } from "../git/obstacles.mjs";
+import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
@@ -15,7 +15,7 @@ import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
-import { leftOf } from "./left.mjs";
+import { beforeTaking, leftOf } from "./left.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
 // Staging before the stash would replace the original index, including conflict stages.
@@ -24,20 +24,21 @@ export const shelve = (path, { branch, dirty }) =>
     if (!dirty) return;
     if (yield* git(path, "ls-files", "--unmerged"))
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
-    const other = yield* unstashable(path);
-    if (other) return yield* Effect.fail(withAdvice(`No stash can keep ${other} in ${path} and bring it back. ` +
-      "It is a repository of its own, or it took the place of a tracked file or folder", "Move it away"));
-    yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
+    // Such a file stays in the folder, and the stash takes it as an untracked one.
+    const intended = yield* tryPromise(() => intendedIn(path));
+    if (intended.length) yield* git(path, "rm", "--cached", "--quiet", "--", ...intended);
+    yield* gitAfter(() => beforeStash(path), path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
-// a stash, not into the next one.
-export const home = (path, branch, builds, id) =>
+// a stash, not into the next one. `check(current)`: a look at that work before it goes.
+export const home = (path, branch, builds, id, check = () => Effect.void) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
     const current = yield* tree(path);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
         return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
+      yield* check(current);
       yield* shelve(path, current);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
@@ -90,7 +91,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     for (const [name, { path, base: head }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];
-      const current = yield* home(places[name], branch, builds.map(branchOf), id);
+      const current = yield* home(places[name], branch, builds.map(branchOf), id, (left) => beforeTaking(id, places[name], left, builds));
       if (current.head !== head) return yield* Effect.fail(movedOn(branch, path, head, current.head, id));
       yield* asMade(name, () => gateIn(places[name], head, true));
     }

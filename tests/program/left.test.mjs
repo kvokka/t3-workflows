@@ -5,11 +5,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { startedBy } from "../support/records.mjs";
-import { provenTo, sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox, submoduleGone } from "../support/repos.mjs";
 import { git, records } from "../support/runtime.mjs";
 
 const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { leftOf } = await import("../../workflows/src/program/left.mjs");
+const { beforeTaking, leftOf } = await import("../../workflows/src/program/left.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { home } = await import("../../workflows/src/program/places.mjs");
 const { begunFor } = await import("../../workflows/src/sessions/brief.mjs");
 
@@ -214,3 +215,43 @@ for (const [what, ignored, own] of [["with a file", false, false], ["that Git ig
     assert.deepEqual([s.git("branch", "--show-current"), s.file()], [program, "merged"]);
     assert.deepEqual([readFileSync(join(moved, "folder/local"), "utf8"), nested(moved)], ["personal", before[1]]);
   });
+
+test("a file that somebody took out of the work of a cancelled loop waits for them before a recovery, and other changes of theirs go along", async () => {
+  const s = store();
+  s.branch(built, "three");
+  s.git("switch", "-q", built);
+  for (const file of ["draft", "second"]) s.write(file, "work");
+  s.stood(three, [], { at: await tree(s.path).run() });
+  const taking = () => home(s.path, program, [built], "next", (current) => beforeTaking("next", s.path, current, [three])).run();
+  s.write("second", "mine");
+  rmSync(join(s.path, "draft"));
+  const said = await taking().then(assert.fail, ({ message }) => message);
+  assert.match(said, /^draft in \S+ is gone, which the run loop3 had left there without a commit\. Put it back, then run t3 workflow resume next\. If the work can go on without it, first run/);
+  assert.equal(s.git("stash", "list"), "");
+  // A commit of it is no loss.
+  s.write("draft", "work");
+  s.git("add", "draft");
+  s.git("commit", "-qm", "docs: keep the draft");
+  assert.equal(await beforeTaking("next", s.path, await tree(s.path).run(), [three]).run(), undefined);
+  s.git("reset", "-q", "--hard", "HEAD~");
+  s.write("second", "mine");
+  records.set(/set '(accepted\/after-loop3\/\w+)' true$/.exec(await taking().then(assert.fail, ({ message }) => message))[1], true);
+  await taking();
+  assert.equal(s.git("show", "stash^3:second"), "mine");
+  // The stash has it all now, also where the run has to begin again.
+  s.git("switch", "-q", built);
+  await taking();
+});
+
+test("a checkout stays on the branch of a build while the folder of a submodule that the program's branch has as a file has something in it", async () => {
+  const s = store();
+  s.git("switch", "-qc", built);
+  const next = submoduleGone(s.path);
+  s.git("branch", "-f", program, next);
+  const going = () => home(s.path, program, [built]).run();
+  await assert.rejects(going(), /Git would write over part in \S+, and has no copy of it/);
+  assert.deepEqual([readFileSync(join(s.path, "part/local"), "utf8"), s.git("branch", "--show-current")], ["mine", built]);
+  rmSync(join(s.path, "part/local"));
+  await going();
+  assert.deepEqual([readFileSync(join(s.path, "part"), "utf8"), s.git("branch", "--show-current")], ["theirs", program]);
+});

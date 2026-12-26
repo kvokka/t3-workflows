@@ -48,6 +48,19 @@ const takeSlot = `
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 const WITHHOLD = fileURLToPath(new URL("../../bin/withhold.mjs", import.meta.url));
 
+// The first line of a shell that has all its locks and asks for its turn.
+const READY = "ready\n";
+// The answer to that shell. `check()` throws where the command may not begin any more, and `refusal` has what it threw.
+const turnOf = (check) => {
+  const turn = {
+    asked: async (answer) => {
+      answer.on("error", () => {}); // the shell is gone, which its exit tells
+      await check().then(() => answer.end("go\n"), (cause) => { turn.refusal = cause; answer.end(); });
+    },
+  };
+  return turn;
+};
+
 // Makes the empty file whose path is the word `path` of a shell. Where it can't, the command is worth more than its trace.
 const mark = (path) => `(: >${path}) 2>/dev/null`;
 
@@ -85,12 +98,16 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended, bef
 // does a wait for a lock. A shell runs a checkout under such a lock.
 export const execSeconds = (file, args) => ["gh", "flock", "sh"].includes(file) || (file === "git" &&
   ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "commit", "merge"].includes(args[0])) ? 600 : 60;
-export const exec = (file, args, cwd, env, lock, encoding) => Effect.promise(async () => {
-  const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push"));
+// `check()`: as `runScript` takes it. What it threw comes back as `refusal`, and the command never began then.
+export const exec = (file, args, cwd, env, lock, { encoding, check } = {}) => Effect.promise(async () => {
+  const writes = check || (file === "git" && (["add", "commit", "merge", "rm", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push")));
   const seconds = execSeconds(file, args);
-  const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
+  const turn = check && turnOf(check);
+  const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env }, turn)
     : execute(file, args, { cwd, env, ...(encoding && { encoding }), timeout: seconds * 1000 });
-  return resultOf(await command, env, encoding);
+  const ended = await command;
+  if (turn?.refusal) return { code: 1, out: "", stdout: "", stderr: "", refusal: turn.refusal };
+  return resultOf(turn ? { ...ended, stdout: ended.stdout.replace(READY, "") } : ended, env, encoding);
 });
 
 // The same for a command that only reads, once nothing works in the checkout `path` any more. An orphan can take an hour.
@@ -158,18 +175,14 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
       exit "$?"`;
     const slots = log && runFiles("project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
-    let refusal;
-    const asked = check && (async (answer) => {
-      answer.on("error", () => {}); // the shell is gone, which its exit tells
-      await check().then(() => answer.end("go\n"), (cause) => { refusal = cause; answer.end(); });
-    });
+    const turn = check && turnOf(check);
     // The output with a secret stands in files that have lost their name before the script begins. So nothing of it is left once
     // all these processes are gone. A service that the script leaves can go on writing there.
     const raw = given.length ? files.map((file, i) => [7 + i, file]) : [];
     const before = raw.map(([fd, file]) => `rm -f ${quoted(file)}; (umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
     const behind = raw.length ? `${[process.execPath, WITHHOLD, given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED, before, behind });
-    if (refusal) throw Object.assign(refusal, { unstarted: true });
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked: turn?.asked, ended: trace && trace + ENDED, before, behind });
+    if (turn?.refusal) throw Object.assign(turn.refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));

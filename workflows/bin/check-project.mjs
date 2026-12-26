@@ -136,8 +136,9 @@ if (known && membersOf().length)
       ? OVERVIEW : `note overview: ${OVERVIEW} holds no page, so the sessions that plan know the repositories by name alone`);
 
 // `use(folder, commit)` with the files a run finds in a repository. A loop works in the checkout as it is.
-const filesAt = async ({ path, base: from }, use) => {
-  const commit = await commitOf(path, alone ? "HEAD" : from);
+const startOf = ({ path, base: from }) => commitOf(path, alone ? "HEAD" : from);
+const filesAt = async (source, use) => {
+  const { path } = source, commit = await startOf(source);
   return alone ? use(path, commit) : atCommit(path, commit, (folder) => use(folder, commit));
 };
 // A program whose history is unknown has no commits to look at.
@@ -150,10 +151,11 @@ for (const [name, source] of Object.entries(known || program === undefined ? pro
     return lines;
   });
   if (alone) await check(`${name} checkout`, async () => `clean, on ${await loopBranchIn(main, path, source.base)}`);
-  await check(`${name} CI`, () => filesAt(source, async (folder, commit) => {
-    const { ci, test } = await budgetsIn(folder);
+  await check(`${name} CI`, async () => {
+    const commit = await startOf(source);
+    const { ci, test } = await budgetsIn(path, commit);
     return `\`${await gateIn(path, commit)}\` within ${ci} seconds, one test within ${test}`;
-  }));
+  });
   await check(`${name} author`, () => authorIn(path));
   if (!alone) await onGitHub(`${name} push`, async () => {
     await checkPush(path);

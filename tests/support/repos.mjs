@@ -70,3 +70,19 @@ export const sandbox = (name) => {
   };
   return { dir, repo, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 };
+
+// A commit in the checkout `path` with a submodule `part` that nobody initialized, and `next`, a commit on top with a file in its place. Git
+// deletes what lies in the folder of that submodule as it goes there, without a word.
+export const submoduleGone = (path) => {
+  git(path, "update-index", "--add", "--cacheinfo", `160000,${git(path, "rev-parse", "HEAD")},part`);
+  git(path, "commit", "-qm", "feat: link a part");
+  writeFileSync(join(path, ".git-part"), "theirs");
+  const blob = git(path, "hash-object", "-w", ".git-part");
+  rmSync(join(path, ".git-part"));
+  git(path, "update-index", "--cacheinfo", `100644,${blob},part`);
+  const next = git(path, "commit-tree", git(path, "write-tree"), "-p", "HEAD", "-m", "feat: replace the part");
+  git(path, "reset", "-q");
+  mkdirSync(join(path, "part"), { recursive: true });
+  writeFileSync(join(path, "part/local"), "mine");
+  return next;
+};

@@ -50,12 +50,13 @@ export const architect = (c) =>
     const start = { branch, head: setup.heads[PLATFORM], dirty: 0 };
     // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
     const stands = yield* step("stands", { returns: S.Boolean, retry: READ_RETRY },
-      whileThere(asRecorded(run.id, { worktree: setup.worktree, creator: branch }, start), Effect.map(scriptsOf(setup.worktree), (scripts) => scripts.some(({ name }) => name === "stack-up"))));
+      whileThere(asRecorded(run.id, { worktree: setup.worktree, creator: branch }, start), Effect.map(scriptsOf(setup.worktree, start.head), (scripts) => scripts.some(({ name }) => name === "stack-up"))));
     const session = { project: input.project, refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
       projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.project, worktree })),
-    });
+    }, (effect) => whileThere(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
+      asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), effect));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));

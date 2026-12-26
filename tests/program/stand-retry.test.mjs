@@ -1,10 +1,10 @@
 // What a check of a stand does once and what it repeats: builds asked for by commit, tests run again after a repair, and
 // a run that goes on after a reply was lost.
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { git, records } from "../support/runtime.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 import { scenarios, stand, states, UP } from "../support/stand.mjs";
 
 const { standUp, stopStands } = await import("../../workflows/src/program/stack.mjs");
@@ -154,7 +154,7 @@ test("a dirty checkout leaves the outcome of the tests unknown, and neither clea
     return s.check({ ...at, stored: { ...at.stored, repos: [{ ...at.stored.repos[0], head }] } });
   };
   const { head } = at.stored.repos[0];
-  await assert.rejects(check(head), /Expected a clean milestone/);
+  await assert.rejects(check(head), /Expected a clean milestone\S* in .* with 1 uncommitted paths\. Unknown outcome of e2e-1-1\. Cancel run1 and replan/);
   rmSync(join(s.root, "pending"));
   await assert.rejects(check(head), /Unknown outcome of e2e-1-1.*fresh stand/);
   await assert.rejects(check(s.commit("later", "updated")), /revisions or selection for e2e-1-1/);
@@ -163,10 +163,10 @@ test("a dirty checkout leaves the outcome of the tests unknown, and neither clea
   assert.ok(!records.has("stands/run1/p-m1"));
 });
 
-test("a commit that a person makes after the writer of the tests waits for them, and goes to no remote", async (t) => {
+for (const status of ["completed", "cancelled"]) test(`a commit that a person makes after the writer of the tests, which ${status === "completed" ? "passed" : "somebody cancelled"}, waits for them, and goes to no remote`, async (t) => {
   const s = stand(t);
   const at = s.milestone(1, { e2e: { write: "Check CSV", run: { mode: "none" } } });
-  s.loops["e2e-write-1"] = () => (s.commit("check", "test"), true);
+  s.loops["e2e-write-1"] = () => (s.commit("check", "test"), { status });
   s.before["e2e-write-1/head"] = () => s.commit("private", "mine");
   await assert.rejects(s.check(at), /Move your work away, then (?:run t3 workflow resume|resume the run)/);
   assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /private/);
@@ -176,10 +176,26 @@ test("QA waits for a person who switches a member behind its last look", async (
   const s = stand(t, { members: ["api"] });
   const at = s.milestone(1, { qa: scenarios }, UP);
   s.before["qa-1-1/laws"] = () => git(s.repos.api, "switch", "-qc", "personal");
-  await assert.rejects(s.check(at), /Move your work away, then run t3 workflow resume/);
+  await assert.rejects(s.check(at), /Move your work away and switch back to milestone\/p-m1, then run t3 workflow resume/);
   assert.deepEqual(Object.keys(s.briefs), []);
   git(s.repos.api, "switch", "-q", at.stored.branch);
   s.before = {};
   s.restart();
   assert.equal((await s.check(at)).failed, false);
+});
+
+test("a change of a person during a run without a script of the tests waits for them, and the check goes on once they take it back", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const at = s.milestone(1, { e2e: { write: "", run: all } }, UP);
+  const file = join(s.root, "personal");
+  let looks = 0;
+  s.before["e2e-1-1"] = () => { looks = 1; };
+  commands.on = (command, args, { cwd }) => {
+    if (looks && command === "git" && cwd === s.root && args.includes("--porcelain=v2") && looks++ === 2) writeFileSync(file, "mine");
+  };
+  await assert.rejects(s.check(at), /1 uncommitted paths\. Move your work away, then run t3 workflow resume run1/);
+  commands.on = null;
+  rmSync(file);
+  s.restart();
+  assert.match((await s.check(at)).blocked, /no script `stack-e2e`/);
 });

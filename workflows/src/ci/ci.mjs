@@ -6,7 +6,7 @@ import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { commitOf, optional, STATUS } from "../git/read.mjs";
+import { optional, STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
@@ -54,7 +54,7 @@ const logged = (run, command, log, setup, start, seconds, prints) =>
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
-export const budgetsOf = (cwd) => tryPromise(() => budgetsIn(cwd));
+export const budgetsOf = (cwd, commit) => tryPromise(() => budgetsIn(cwd, commit));
 // A green CI needs only its log path unless reading that log failed.
 const shown = (log, cwd, end) =>
   Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout, stderr }) => {
@@ -88,7 +88,7 @@ export const checkedGate = (worktree, branch) => T3.store.entry(`ci-proof/${enco
   S.Struct({ ci: S.String, head: S.String, log: S.String }));
 export const ciOfProject = (project, head) => tryPromise(async () => {
   try {
-    return await gateIn(project, head ?? await commitOf(project, "HEAD"), true);
+    return await gateIn(project, head, true);
   } catch (cause) {
     throw new Error(`No CI command for ${project} (${cause.message}). ${cause.differs ? "Restore that file" : 'Define one ci script in t3.json or pass "ci" for a standalone run'}.`, { cause });
   }
@@ -98,14 +98,18 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
-// its log goes.
+// its log goes, and `ended` how the script left the worktree.
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void };
-  const { begun, starting } = yield* scriptOf(run, name);
-  const start = yield* (begun ? afterScript(run, setup, at, begun) : asRecorded(run, setup, at));
-  return { start, starting: (log) => Effect.andThen(starting(log), noted(setup, start, name)) };
+  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void, ended: () => Effect.void };
+  // T3 can have stopped after the script and before the result of this step. Nothing of the run has changed the worktree since then.
+  const { begun, at: known = at, over, starting, ended } = yield* scriptOf(run, name);
+  const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
+  return {
+    start,
+    starting: (log) => Effect.andThen(starting(log, start), noted(setup, start, name)),
+    ended: (log, left) => Effect.andThen(ended(log, left), noted(setup, left)),
+  };
 });
-const endOf = (run, setup, start, log) => Effect.tap(afterThis(run, setup, start, log), (left) => noted(setup, left));
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
 // loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
@@ -114,14 +118,14 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const { start, starting } = yield* startOf(id, `ci-${round}`, setup, at, head);
+    const { start, starting, ended } = yield* startOf(id, `ci-${round}`, setup, at, head);
     if (project) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
     const log = join(folder, "ci.log");
     yield* starting(log);
     const run = yield* logged(id, ci, log, setup, start, budgets.ci, prints);
-    const end = yield* endOf(id, setup, start, log);
+    const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left));
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
@@ -148,10 +152,10 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
       const last = at;
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
         const log = join(yield* folderOf(logs, name), "check.log");
-        const { start, starting } = yield* startOf(id, name, setup, last);
+        const { start, starting, ended } = yield* startOf(id, name, setup, last);
         yield* starting(log);
         const ran = yield* logged(id, one.command, log, setup, start, CHECK_SECONDS, prints);
-        const left = yield* endOf(id, setup, start, log);
+        const left = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left));
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));

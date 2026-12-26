@@ -34,7 +34,7 @@ stored results. The code between the steps runs once more after each pause and r
 - Begin a step that relies on a checkout with `asRecorded` and the last state the run has of it, and go on with the state it gives.
   Wrap the reading of a file there into `whileThere` with the same look. `src/runs/ownership.mjs` has both. A change by
   somebody else then pauses the run. The step returns any other failure.
-- Read a command that later steps use at a commit, with `scriptsOf` and that commit.
+- Read what later steps use, such as a command or a limit, at the commit that the run knows. A look after the read doesn't show what the step had read.
 - Take what another run needs from the store. `t3 workflow show` cuts a result after 8,000 characters.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
@@ -58,7 +58,7 @@ A step can run twice when T3 stops between the effect and the record of its resu
    Take a marker, a key, a tag, a file name, or an empty file for a hint alone. Before the write, record a random word in
    the store and put it into what you make. A match proves it. Read a list or a history back to the thing itself. The newest
    page can lack it.
-4. Before a command of Git that writes tracked files into a checkout of others, look at
+4. Run a command of Git that writes tracked files into a checkout by `gitAfter`, with the check for
    [what it would delete](architecture.md#work-that-git-would-delete).
 5. Keep what the step needs to recognize its own effect until the journal has the result. After the end of the effect the
    step can still run again, and a person can have changed the thing by then. Never undo that change. To change a part of a

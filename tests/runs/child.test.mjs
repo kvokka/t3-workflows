@@ -202,10 +202,10 @@ test("a result counts only from a run that completed, or that stopped and says s
 });
 
 test("the end of a run takes what it noted of its scripts, its sessions and the word of a person with it, and nothing of another run", async () => {
-  const kept = ["scripts/w10/ci-1", "accepted/w10/1a2b", "background/w10/coder-1"];
+  const kept = ["scripts/w10/ci-1", "accepted/w10/1a2b", "background/w10/coder-1", "left/w10/coder-1"];
   // A person can have typed something else than the command from the error gives.
-  for (const [key, value] of [["scripts/w1/ci-1", ["/logs/ci.log"]], ["accepted/w1/1a2b", "yes"], ["background/w1/coder-1", true],
-    [kept[0], ["/logs/ci.log"]], [kept[1], true], [kept[2], true]]) records.set(key, value);
+  for (const [key, value] of [["scripts/w1/ci-1", { logs: ["/logs/ci.log"] }], ["accepted/w1/1a2b", "yes"], ["background/w1/coder-1", true], ["left/w1/coder-1", { head: "a", branch: "main", dirty: 0 }],
+    [kept[0], { logs: ["/logs/ci.log"] }], [kept[1], true], [kept[2], true], [kept[3], { head: "a", branch: "main", dirty: 0 }]]) records.set(key, value);
   await finishWork({ id: "w1", outcome: "completed" }).run();
-  assert.deepEqual([...records.keys()].filter((key) => /^(?:scripts|accepted|background)\//.test(key)), kept);
+  assert.deepEqual([...records.keys()].filter((key) => /^(?:scripts|accepted|background|left)\//.test(key)), kept);
 });

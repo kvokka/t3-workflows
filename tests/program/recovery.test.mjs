@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox, submoduleGone } from "../support/repos.mjs";
 import { commands, fakeStep, git, records } from "../support/runtime.mjs";
 
 const { default: program } = await import("../../workflows/program.mjs");
@@ -15,6 +15,7 @@ const { basePair, basesFrom, selectProjects } = await import("../../workflows/sr
 const { buildOf } = await import("../../workflows/src/program/build.mjs");
 const { settle } = await import("../../workflows/src/program/merge.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
+const { syncProgram } = await import("../../workflows/src/program/publish.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
@@ -94,7 +95,7 @@ test("a build that takes in a new plan leaves a file that Git ignores where the 
   const notes = join(worktree, "notes");
   writeFileSync(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "notes\n");
   writeFileSync(notes, "mine");
-  await assert.rejects(build(), (cause) => /The merge of program\/local would write over notes in \S+, which Git ignores/.test(cause.message) && /Move it away/.test(cause.message));
+  await assert.rejects(build(), /Git would write over notes in \S+, and has no copy of it\. Move it away, then resume the run/);
   assert.equal(readFileSync(notes, "utf8"), "mine");
   renameSync(notes, `${notes}.mine`);
   writeFileSync(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "notes.mine\n");
@@ -255,4 +256,19 @@ test("starting records that are damaged, name another place or are missing for a
   await assert.rejects(select([]), /Missing starting commit/);
   starts.worker.path = "../other";
   await assert.rejects(select(["platform", "worker"]), /Restore the place of worker/);
+});
+
+test("a recovery that takes in the program's branch of origin waits while the folder of a submodule that becomes a file has something in it", async () => {
+  const { project } = store();
+  const branch = "program/ahead";
+  const { worktree } = await setupOf(project, branch, "main", "owner", undefined, issue).run();
+  const tip = submoduleGone(worktree);
+  const local = git(worktree, "rev-parse", "HEAD");
+  git(project, "push", "-q", "origin", `${tip}:refs/heads/${branch}`);
+  const sync = () => syncProgram(branch, "owner", { path: project, local, tip }).run();
+  await assert.rejects(sync(), /Git would write over part in \S+, and has no copy of it/);
+  assert.deepEqual([readFileSync(join(worktree, "part/local"), "utf8"), git(worktree, "rev-parse", "HEAD")], ["mine", local]);
+  rmSync(join(worktree, "part/local"));
+  await sync();
+  assert.equal(git(worktree, "rev-parse", "HEAD"), tip);
 });

@@ -268,6 +268,7 @@ test("a session ends with its own work, also when T3 gives its thread a later ti
     assert.equal((await again(true)).head, left, `${age}`);
     journal.clear();
     for (const entry of before) journal.set(...entry);
+    records.delete(`left/pinned-${n}-run/coder-1`); // as if nobody had looked
     git(scene.project, "commit", "--allow-empty", "-qm", "docs: mine");
     await setTimeout(20);
     pin();

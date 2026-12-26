@@ -18,6 +18,7 @@ import { Tree } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { abandon } from "../github/issues.mjs";
+import { leftByLoop } from "../loop/continue.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { asRecorded, onBranch } from "../runs/ownership.mjs";
@@ -68,9 +69,11 @@ const loopOf = (c, stored, name, work, about) =>
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
       childResult(loop, run.id, LoopResult, stored.branch, worktree),
     );
-    const place = { project, worktree, branch: stored.branch };
+    const place = { project, worktree, branch: stored.branch, creator: c.branch };
+    // Whatever somebody did there since the loop waits for them, also after a cancelled one.
     const { head, dirty } = yield* step(`${name}/head`, { returns: Tree }, Effect.andThen(
-      result?.left?.branch === stored.branch ? asRecorded(run.id, place, result.left) : Effect.void, onBranch({ ...place, base })));
+      result?.left ? asRecorded(run.id, place, { ...result.left, branch: stored.branch }) : leftByLoop(run.id, loop.runId, place, { branch: stored.branch, head: base, dirty: 0 }),
+      onBranch({ ...place, base })));
     // The members were built under the laws of their plan.
     const laws = !setup.loop && (yield* step(`${name}/laws`, { returns: S.Boolean, retry: READ_RETRY }, tryPromise(() => lawsChanged(worktree, base, head))));
     const passed = loopPassed(result) && result.head === head && dirty === 0 && !laws;
