@@ -235,7 +235,7 @@ test("a page that a person spoils behind the coder's session waits for them, and
     T3.step = step;
     writeFileSync(page, "mine");
   });
-  await assert.rejects(pass(), /Move that away, then run t3 workflow resume spoiled$/);
+  await assert.rejects(pass(), /Move your work away, then run t3 workflow resume spoiled$/);
   rmSync(page);
   assert.equal((await pass()).disposition, "passed");
   assert.deepEqual(sessions.map(([name]) => name), ["coder-1", "reviewer-1", "summary"]);

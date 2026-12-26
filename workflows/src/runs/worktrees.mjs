@@ -9,7 +9,7 @@ import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
-import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
@@ -108,26 +108,31 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
 
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
 // so even a stop before the first script leaves the setup pending. Only the setup that took this lock releases it.
-// `owner`: the run that takes it, as `claim` takes it. `lender`: who made the place that the parent of that run lends.
+// `owner`: the run that takes it, as `claim` takes it. `lender`: who made the place that the parent of that run lends, on the
+// branch `from`.
 export const prepareWorktree = (repo, branch, base, place, owner) =>
   Effect.gen(function* () {
+    const lent = place !== undefined && !!owner.parent; // its lender goes on in it, so the run needs this one
     let path;
-    if (place !== undefined) {
+    if (lent) path = yield* asLeft(owner.id, placeAt(place));
+    else if (place !== undefined) {
       path = yield* Effect.catch(canonical(place), (cause) => cause.code === "ENOENT" ? Effect.succeed(null) : Effect.fail(cause));
       if (!path) return null;
     } else path = yield* worktreePath(repo, branch, true);
     const registered = yield* worktrees(repo);
     const listed = registered.find((entry) => entry.path === path);
+    if (lent && !listed) return yield* asLeft(owner.id, Effect.andThen(verifyTree(repo, path), Effect.fail(new Error(`Git has no registration of ${path} in ${repo}`))));
     if (place !== undefined && !listed) return null;
     const occupied = listed ?? registered.find((entry) => entry.branch === branch);
-    if (occupied) yield* asLeft(owner.id, Effect.mapError(verifyTree(repo, occupied.path), (cause) => cause.missing
+    if (occupied) yield* asLeft(owner.id, Effect.mapError(verifyTree(repo, occupied.path), (cause) => cause.missing && !lent
       ? Object.assign(cause, { lost: `${cause.lost}. If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(occupied.path)}` }) : cause));
     if (place === undefined && occupied && !listed) return yield* Effect.fail(forPerson(new Error(`${occupied.path} has ${branch}, and the run works on it in ${path}. ` +
       `Move that worktree there or switch it to another branch, then run t3 workflow resume ${owner.id}`)));
     yield* claim(path, owner);
     if (place && owner.parent) {
       if (!owner.lender) return yield* Effect.fail(new Error(`The run ${owner.parent} did not say who made ${path}`));
-      yield* verifyMade(path, owner.lender);
+      // `from`: the branch that it was lent on. After a stop in the middle it can have the new one.
+      yield* asLeft(owner.id, onBranch({ worktree: path, branch: listed.branch === branch ? branch : owner.from, clean: true, creator: owner.lender }, base));
     }
     if (place && (yield* tree(path)).dirty)
       return yield* Effect.fail(new Error(`${path} has uncommitted changes: commit or stash them before starting the epic`));
@@ -136,7 +141,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     const setupLock = `T3 worktree setup ${creator}`;
     const pending = !listed || listed.lock === setupLock;
     if (listed && !place && epic && listed.branch !== branch)
-      return yield* Effect.fail(new Error(`${path} is not on ${branch}`));
+      return yield* Effect.fail(forPerson(new Error(`${path} is not on ${branch}. Switch it back, then run t3 workflow resume ${owner.id}`)));
     if (!place && listed && !(yield* madeFor(path, creator)))
       return yield* Effect.fail(forPerson(new Error((pending
         ? `Cannot confirm git worktree add in ${path}. Check post-checkout, save any work, then unlock and remove this worktree`

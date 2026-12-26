@@ -132,7 +132,7 @@ export default workflow(
       const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo };
 
       if (lacking) return yield* end(lacking);
-      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.project, input.base, parent?.heads));
+      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY, asks: true }, configOf(input.project, input.base, parent?.heads, run.id));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       if (!request.trim())
@@ -147,7 +147,7 @@ export default workflow(
         const made = yield* Effect.all(fresh.map((name) => step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: parent?.run, workflow: EPIC, key: parent?.key, lender: parent?.lender }),
+          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: parent?.run, workflow: EPIC, key: parent?.key, lender: parent?.lender, from: input.base }),
         )), { concurrency: FAN_OUT });
         for (const [i, name] of fresh.entries()) if (!made[i].stop) places[name] = made[i];
         const refused = made.find((place) => place.stop);

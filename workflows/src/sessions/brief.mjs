@@ -2,7 +2,7 @@
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { headAt, newerPath, Tree, tree } from "../git/tree.mjs";
+import { headAt, newerPath, Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
@@ -37,18 +37,18 @@ const amend = (worktree, reason) =>
 // the time that it had ended. `commits`: the attempt never started, and a person can have committed what mends the cause.
 // `beside` of a state: other worktrees of the run, each as `tree` gives it, by their paths. The session may only read those.
 const lastSeen = ({ at, since }) => since?.ran ? since.left : at;
-const found = ({ at, since, ...place }) => Effect.gen(function* () {
+const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
+  const theirs = (effect) => asLeft(runId, effect, "The next session would take what somebody else left there for its own. ");
   const from = lastSeen({ at, since });
-  if (!from) return yield* onBranch({ ...place, rebase: true });
-  for (const [worktree, left] of Object.entries(from.beside ?? {})) yield* onBranch({ worktree, branch: left.branch, creator: place.creator, left }, left.head);
-  const state = { ...place, left: from, rebase: since?.ran };
-  return yield* since?.commits ? onBranch({ ...state, base: from.head }) : onBranch(state, from.head);
+  if (!from) return yield* theirs(onBranch({ ...place, rebase: true }));
+  for (const [worktree, left] of Object.entries(from.beside ?? {})) yield* theirs(onBranch({ worktree, branch: left.branch, creator: place.creator, left }, left.head));
+  // The last CI of a program can leave another branch there.
+  const state = { ...place, ...(from.branch && !since?.ran && { branch: from.branch }), left: from, rebase: since?.ran };
+  return yield* theirs(since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head));
 });
-const theirs = (runId, effect) => asLeft(runId, Effect.mapError(effect, (cause) => cause.other
-  ? forPerson(new Error(`${cause.message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`)) : cause));
 const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.as(theirs(runId, found(checkout)), id);
+  const look = Effect.as(found(runId, checkout), id);
   const seen = yield* step(`${name}/checkout`, { returns: Schema.String, retry: READ_RETRY }, look);
   if (seen === id || begun.has(name)) return;
   // The run can have paused after the look and before T3 started the session.
@@ -59,10 +59,10 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
 const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Tree)) });
-const leftBy = (runId, name, { worktree, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
-  const left = yield* tree(worktree);
+const leftBy = (runId, name, { project, worktree, creator, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
+  const left = yield* asLeft(runId, onBranch({ project, worktree, creator }));
   if (beside.length) {
-    const others = yield* Effect.all(beside.map(tree));
+    const others = yield* Effect.all(beside.map((path) => asLeft(runId, onBranch({ worktree: path, creator }))));
     left.beside = Object.fromEntries(beside.map((path, i) => [path, others[i]]));
   }
   const seen = Date.now();
@@ -85,8 +85,8 @@ const leftBy = (runId, name, { worktree, at, since, beside = Object.keys(lastSee
     if (found) break;
   }
   if (!found) return left;
-  return yield* Effect.mapError(theirs(runId, Effect.fail(Object.assign(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}`), { other: true }))),
-    ({ message }) => new Error(`${message}. If all of it belongs to the run, first run ${command}`));
+  return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}. ` +
+    `The next session would take what somebody else left there for its own. Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
 }));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
@@ -109,7 +109,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   const { place = { worktree: (copy.workspace ?? options.workspace)?.worktreePath ?? options.project, refs, next }, ...thread } = known ?? {};
   const writes = checkout && !reads;
   if (preset) {
-    const laws = yield* lawsFor(`${name}/laws`, place, [{ client, instance, preset }], writes ? theirs(runId, found(checkout)) : undefined);
+    const laws = yield* lawsFor(`${name}/laws`, place, [{ client, instance, preset }], writes ? found(runId, checkout) : undefined);
     if (laws.outcome === "failed") {
       if (copy.workspace) yield* closeCopy(runId, name);
       return unstarted(laws.reason);
@@ -127,7 +127,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   if (writes && checkout.since?.ended) {
     const { name: before, thread: id } = checkout.since.ended;
     const over = yield* step(`${before}/ended`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(id, busyAfter(runId, before)));
-    earlier = yield* leftBy(runId, before, { worktree: checkout.worktree, beside: Object.keys(checkout.at?.beside ?? {}) }, over);
+    earlier = yield* leftBy(runId, before, { ...checkout, at: undefined, since: undefined, beside: Object.keys(checkout.at?.beside ?? {}) }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
   if (writes) yield* standsIn(runId, name, checkout);
@@ -147,7 +147,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   // Its own thread goes on where a new session could not. What only a person can mend is left to the next session, which
   // asks the owner.
   if (place.next && result.outcome === "done") {
-    const looking = (at) => writes ? theirs(runId, found({ ...checkout, at, since: undefined })) : undefined;
+    const looking = (at) => writes ? found(runId, { ...checkout, at, since: undefined }) : undefined;
     const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place, place.next, looking(result.left));
     if (refusal) {
       const { timeout, quiet, returns } = options;

@@ -128,7 +128,7 @@ test("what somebody leaves in the checkout while a coder or CI waits for its slo
       await assert.rejects(meanwhile(pool, nth, change, () => run(id, { ci: "exit 1", ciCycles: 2 }, () => {
         swept();
         return {};
-      })), pool === "project-ci" ? /Expected a clean main .*found/ : new RegExp(`Expected a clean main .*found .*Move that away, then run t3 workflow resume ${id}`), id);
+      })), pool === "project-ci" ? /Expected a clean main .*found/ : new RegExp(`Expected a clean main .*found .*Move your work away, then run t3 workflow resume ${id}`), id);
       assert.deepEqual(calls, before, id);
       assert.equal(git(project, "log", "--all", "--format=%s", "--grep=sweep"), "", id);
       back();
@@ -236,8 +236,15 @@ test("a loop pauses where somebody changed a file that it reads right after its 
   }
   records.clear();
   const h = replay();
-  beforeStep("budgets", () => renameSync(project, `${project}.away`));
-  await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: "away" })), /Missing worktree .*\. Put it back there, then run t3 workflow resume away$/);
+  const { step: journalled } = T3;
+  beforeStep("budgets", () => {
+    T3.step = journalled;
+    renameSync(project, `${project}.away`);
+  });
+  const away = () => h.run(loop.body({ project, task: "Work" }, { id: "away" }));
+  await assert.rejects(away(), /Missing worktree .*\. Put it back there, then run t3 workflow resume away$/);
+  mkdirSync(project);
+  await assert.rejects(away(), /is no Git repository\. Put the one of the run back, then run t3 workflow resume away$/);
 });
 
 test("a loop pauses at its setup where the worktree that its parent lent is gone or belongs to another repository, and later where it goes", async (t) => {
@@ -297,6 +304,37 @@ test("a change that spoils the laws right before a coder gets them pauses the lo
     write(project, ".engineering-principles.toml", "[");
     commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : file === "python3" ? refused("invalid laws") : undefined;
   });
-  await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: "spoiled" })), /Expected a clean main in .*Move that away, then run t3 workflow resume spoiled$/);
+  await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: "spoiled" })), /Expected a clean main in .*Move your work away, then run t3 workflow resume spoiled$/);
   assert.equal(records.has("run-results/spoiled"), false);
+});
+
+test("uncommitted work of the coder that somebody takes away before CI waits for a person, and never passes on the commit before it", async () => {
+  const away = () => renameSync(join(project, "export.js"), join(tmp, "taken.js"));
+  await assert.rejects(meanwhile("project-ci", 1, away, () => run("taken", {}, () => {
+    write(project, "export.js", "export const price = 42");
+    return {};
+  })), /with 1 uncommitted paths as they were, found .* with 0 uncommitted paths\. Put the files of the run back, then run t3 workflow resume taken\. If the run can go on without them, first run t3 workflow store set 'accepted\/taken\/\w+' true$/);
+  assert.deepEqual(calls, ["coder-1"]);
+});
+
+test("a change during or after the review waits for whoever made it, and the loop then passes", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { beforeStep, replay } = await import("../support/runtime.mjs");
+  code = () => ({});
+  for (const when of ["tree-1", "result"]) {
+    const h = replay();
+    const { step: journalled } = T3;
+    const play = () => h.run(loop.body({ project, task: "Work" }, { id: `late-${when}` }));
+    beforeStep(when, () => {
+      T3.step = journalled;
+      write(project, "mine", "notes");
+    });
+    await assert.rejects(play(), new RegExp(`Expected a clean main in .*Move your work away, then run t3 workflow resume late-${when}$`));
+    assert.equal(records.has(`run-results/late-${when}`), false);
+    rmSync(join(project, "mine"));
+    assert.equal((await play()).disposition, "passed");
+    await loop.onEnd({ project, task: "Work" }, { id: `late-${when}`, outcome: "completed" }).run();
+    T3.step = step;
+  }
 });

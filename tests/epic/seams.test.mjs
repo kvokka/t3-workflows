@@ -150,7 +150,7 @@ test("no session of a seam starts in a checkout that somebody else has changed s
       if (name.startsWith("seam-")) sweep(path);
     } });
     const said = await scene.run().then(assert.fail, ({ message }) => message);
-    assert.match(said, new RegExp(`^Expected a clean epic/${id} in .*${repo} at .*found ${found}.*Move that away, then run t3 workflow resume ${id}$`), id);
+    assert.match(said, new RegExp(`^Expected a clean epic/${id} in .*${repo} at .*found ${found}.*Move your work away, then run t3 workflow resume ${id}$`), id);
     assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths[repo], "log", "--all", "--format=%s", "--grep=sweep")], [before, 0, ""], id);
   }
 });

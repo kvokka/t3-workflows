@@ -100,9 +100,9 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes.
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) return { start: yield* (head ? asLeft(run, onBranch(setup, head)) : onBranch(setup)), starting: () => Effect.void };
+  if (!at) return { start: yield* asLeft(run, onBranch(setup, head)), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? afterScript(run, setup, at, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
+  return { start: yield* (begun ? afterScript(run, setup, at, begun) : asLeft(run, onBranch({ ...setup, left: at }, at.head))), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a

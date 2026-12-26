@@ -114,7 +114,8 @@ A pool of T3 can't replace these reservations. It frees its slot when a run paus
 A worktree that a workflow creates has a `t3-workflow` file in its private Git directory with the creator and path.
 Before a run changes such a worktree or starts a session that writes there, it reads that proof. The child of a run gets
 the name of the creator as `lender` and checks the same proof. A worktree that a person lent has no such file, and the run
-checks its repository and branch.
+checks its repository and branch. Another clone in its place with the same branch, commit, and files gives the run all it
+needs.
 
 A session commits what it finds in its worktree, and days can pass before it starts. For this reason, `attempt` in
 `sessions/brief.mjs` records the commit and the uncommitted paths after each session that writes. The next session
@@ -194,8 +195,11 @@ goes back to it. Whatever came later waits for the person who made it.
 The setup of a program can pause after it has made the branches. It keeps the first commit of each in `setup/<run>/began`. A
 later attempt compares them, since a commit by a person would otherwise become the start of the program.
 
-`onBranch` finds a file of a person by its content. It accepts a state with fewer uncommitted paths than the run left, since
-nobody has to move anything away there. After an edit of a file that a session left, the person has no way but to take it away.
+A person can also edit or delete a file that a session had left uncommitted. Git doesn't have its content, and nobody can move
+anything back then. For this reason, `asLeft` also offers the command here, and the run goes on without that file. Without
+that word it never does, since CI and a review would otherwise pass the commit without the lost work.
+
+Nobody of a loop writes during a review, nor after its summary. A change at that time waits for the person who made it, too.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't

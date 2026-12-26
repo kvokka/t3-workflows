@@ -14,7 +14,7 @@ import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { fill } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/comparison.mjs";
-import { Tree, tree } from "./src/git/tree.mjs";
+import { Tree } from "./src/git/tree.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
@@ -396,16 +396,13 @@ export default workflow(
         yield* keep(`review-${round}`);
         yield* learn(review.name, r.observations, review.lookup);
 
-        // Nobody of the run writes during a review. The next coder starts only once the tree is as CI left it again.
-        const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
+        // Nobody of the run writes during a review. So a change is of somebody else, whom the run waits for.
+        yield* step(`tree-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch({ ...setup, left: at }, at.head)));
         // The score is the owner's quick measure of where the work stands. It does not decide the pass: blocking
         // findings do.
         const short = [
           blocking.length > 0 && "the review holds blocking findings",
           comparison && !r.publishComparison && "the reviewer did not approve this comparison for publication",
-          now.branch !== setup.branch && `expected ${setup.branch}, found ${now.branch}`,
-          now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
-          now.dirty > 0 && `${now.dirty} paths are not committed`,
         ].filter(Boolean);
         yield* retitle();
         if (!short.length) {

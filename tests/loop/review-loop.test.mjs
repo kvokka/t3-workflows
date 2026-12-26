@@ -209,12 +209,11 @@ test("an invalid review gets one new session with the same brief on the same com
   assert.equal(verdict().score, 10);
 });
 
-test("a tree that CI moved, dirtied, left unstable or timed out on spends the cycle, and a head that moves under review ends the run", async () => {
+test("a tree that CI moved, dirtied, left unstable or timed out on spends the cycle", async () => {
   for (const state of [
     { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
     { "ci-1": { ...green, stable: false } }, { "ci-1": { ...green, timedOut: true } },
   ]) assert.match(await run({ "coder-1": done }, state, { ciCycles: 1 }), /CI limit reached/);
-  assert.match(await run({ "coder-1": done, "reviewer-1": pass }, { "tree-1": moved }, { reviews: 1 }), /HEAD moved/);
   assert.match(await run({}, {}, { reviews: 0 }), /positive integers/);
 });
 

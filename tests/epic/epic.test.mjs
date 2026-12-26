@@ -291,3 +291,31 @@ test("the steps of two waves over the same repositories keep distinct names", as
   for (const path of ["loop/build/more-1-api", "loop/build-more-1/api"])
     for (const suffix of ["", "/start", "/result"]) assert.ok(names.has(path + suffix));
 });
+
+for (const [change, act, says] of [
+  ["commits to", (path) => commit(path, "mine", "notes"), /^Error: Expected program\/shop at the planned api \w+, found \w+\. Move that branch back, then run t3 workflow resume child$/],
+  ["moves", (path, repo) => git(repo, "worktree", "move", path, `${path}.away`), /Missing worktree \S+api-lent\. Put it back there, then run t3 workflow resume child$/],
+  ["moves and replaces", (path, repo) => (git(repo, "worktree", "move", path, `${path}.away`), mkdirSync(path)), /api-lent is no Git repository\. Put the one of the run back, then run t3 workflow resume child$/],
+  ["switches", (path) => git(path, "switch", "-qc", "personal"), /Expected a clean program\/shop in \S+api-lent .*, found personal .*Move your work away, then run t3 workflow resume child$/],
+]) test(`an epic that waits for its start pauses where somebody ${change} a worktree that its program lends`, async (t) => {
+  const { keepSettings } = await import("../support/records.mjs");
+  const { provenTo } = await import("../support/repos.mjs");
+  const { platform, api, sessions } = stage(t);
+  const base = "program/shop", worktrees = {}, heads = {};
+  keepSettings("program");
+  commands.runs.program = { run: { status: "waiting", endedAt: null }, steps: [] };
+  t.after(() => { delete commands.runs.program; });
+  records.set("children/epic/job", { parent: "program", id: "child", workflow: "epic", key: "job" });
+  for (const [repo, path] of Object.entries({ platform, api })) {
+    const lent = worktrees[repo] = `${path}-lent`;
+    git(path, "worktree", "add", "-qb", base, lent);
+    provenTo(lent, base);
+    heads[repo] = git(lent, "rev-parse", "HEAD");
+    records.set(`worktrees${lent}`, ["program"]);
+  }
+  act(worktrees.api, api);
+  const parent = { run: "program", key: "job", tag: "m1", lender: base, heads, plan: "build" };
+  await assert.rejects(epic.body({ project: platform, task: "Build", parent, base, worktrees }, { id: "child" }).run(), says);
+  assert.deepEqual([records.has("run-results/child"), sessions.size], [false, 0]);
+  if (change === "switches") assert.equal(git(worktrees.api, "branch", "--show-current"), "personal");
+});

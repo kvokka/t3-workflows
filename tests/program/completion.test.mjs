@@ -122,11 +122,11 @@ test("coverage that names no committed line of the program goes back to the arch
 test("a member's checkout that is off the program's branch or not clean waits for whoever changed it, and the architect gets no turn with it", async () => {
   const p = product();
   write(p.service, "untracked.js", "only on disk");
-  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*\. Move that away, then run t3 workflow resume test$/);
+  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*\. Move your work away, then run t3 workflow resume test$/);
   assert.equal(p.briefs.length, 0);
   git(p.service, "stash", "-qu");
   git(p.service, "switch", "-q", "main");
-  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*, found main .*Move that away, then run t3 workflow resume test$/);
+  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*, found main .*Move your work away, then run t3 workflow resume test$/);
   assert.equal(p.briefs.length, 0);
   git(p.service, "switch", "-q", branch);
   assert.ok((await p.plans(text, done)).done);
@@ -418,14 +418,16 @@ test("a commit in a member that comes after the planning session waits for its a
   }
 });
 
-test("a member that the architect itself commits to or switches goes back to the architect", async () => {
+test("a member that the architect itself commits to or switches goes back to the architect, and so does the platform", async () => {
   const p = product();
   const meddle = () => (commit(p.service, { "extra.txt": "planned" }), plan);
   assert.equal((await p.plans(text, meddle, () => (git(p.service, "reset", "-q", "--hard", "HEAD~"), plan))).task, plan.task);
   assert.match(p.briefs[1], /Planning changed service from \w+ to \w+/);
-  const leave = () => (git(p.service, "switch", "-qc", "side"), plan);
-  assert.equal((await p.plans(text, leave, () => (git(p.service, "switch", "-q", branch), plan))).task, plan.task);
-  assert.match(p.briefs[1], /Planning left service on side\. Switch \S+service back to program\/p/);
+  for (const path of [p.service, p.platform]) {
+    const leave = () => (git(path, "switch", "-qc", "side"), plan);
+    assert.equal((await p.plans(text, leave, () => (git(path, "switch", "-q", branch), plan))).task, plan.task);
+    assert.ok(p.briefs[1].includes(`on side. Switch ${path} back to program/p`));
+  }
 });
 
 test("what the final CI of a member leaves there goes to the architect until it is gone, and an edit of it waits for whoever made it", async (t) => {
@@ -440,7 +442,7 @@ test("what the final CI of a member leaves there goes to the architect until it 
   rmSync(leftover);
   assert.equal((await p.plans(text, done, () => (rmSync(leftover), plan))).task, plan.task);
   beforeStep("milestone-2/checkout", () => write(p.service, "leftover", "mine"));
-  await assert.rejects(p.plans(text, done, () => assert.fail("a session with the edit")), /with 1 uncommitted paths as they were, found .*Move that away, then run t3 workflow resume test$/);
+  await assert.rejects(p.plans(text, done, () => assert.fail("a session with the edit")), /with 1 uncommitted paths as they were, found .*Move your work away, then run t3 workflow resume test\. If all of it/);
   assert.equal(readFileSync(leftover, "utf8"), "mine");
 });
 
@@ -488,4 +490,11 @@ test("a program that the owner ends after a failed planning session ends, whatev
     return { outcome: "failed", reason: "the agent did not return a result: it ended", thread: { threadId: "lost" } };
   });
   await assert.rejects(plans, /architect gave no result/);
+});
+
+test("a final CI that switches the branch of the platform goes to the architect", async () => {
+  const p = product();
+  commit(p.platform, { "t3.json": gate("git switch -qc generated") });
+  assert.equal((await p.plans(text, done, () => (git(p.platform, "switch", "-q", branch), plan))).task, plan.task);
+  assert.match(p.briefs[1], /platform CI/);
 });

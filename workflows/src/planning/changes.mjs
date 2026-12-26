@@ -43,6 +43,8 @@ export const retirement = (path, start, head) => git(path, "log", "-1", "--first
 export const unfinished = (path, left, now, advice = "Commit what belongs to the plan and take the rest out") =>
   left.dirty ? `Your last session left ${left.dirty} uncommitted paths in ${path}, and ${now.dirty} of them are there now. ${advice}.` : "";
 
+const astray = (repo, path, now, branch) => now.branch === branch ? "" : `Your last session left ${repo} on ${now.branch}. Switch ${path} back to ${branch}.`;
+
 // `left`: the worktree of the platform as the architect left it, with the commits of the others beside it. What came after that is
 // of somebody else, whom the run `id` waits for.
 export const programChanges = ({ planning, places, bases }, branch, left, prd, done, id) => Effect.gen(function* () {
@@ -51,9 +53,9 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
   for (const [repo, path] of Object.entries(places)) {
     const base = planning[repo];
     if (repo === PLATFORM) {
-      const now = yield* asLeft(id, onBranch({ worktree: path, branch, base, left }, left.head));
+      const now = yield* asLeft(id, onBranch({ worktree: path, branch: left.branch ?? branch, base, left }, left.head));
       const { head } = now;
-      refused.push(unfinished(path, left, now));
+      refused.push(unfinished(path, left, now), astray(repo, path, now, branch));
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
         if (!prd) return false;
@@ -71,8 +73,7 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
       const seen = left.beside?.[path];
       if (seen) {
         const now = yield* asLeft(id, onBranch({ worktree: path, branch: seen.branch, creator: branch, left: seen }, seen.head));
-        refused.push(unfinished(path, seen, now, "Take them out"));
-        if (seen.branch !== branch) refused.push(`Planning left ${repo} on ${seen.branch}. Switch ${path} back to ${branch}.`);
+        refused.push(unfinished(path, seen, now, "Take them out"), astray(repo, path, now, branch));
       }
       const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
       if (head !== base) refused.push(`Planning changed ${repo} from ${base} to ${head}. Restore its program branch and use its review-loop.`);

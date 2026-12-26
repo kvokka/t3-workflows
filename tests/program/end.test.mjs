@@ -437,8 +437,11 @@ test("a person who moves an overwritten roadmap away lets the program go on, and
     T3.step = step;
     writeFileSync(roadmap, "mine");
   });
-  assert.match(await tried(p), /Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.match(await tried(p), /changed since\. Move your work away, then run t3 workflow resume abcd1234\. If all of it/);
   renameSync(roadmap, join(dir, "saved"));
+  // The words of the architect are gone for good, and only a person can say that the program goes on without them.
+  const [, key] = /with 0 uncommitted paths\. Put the files of the run back, .*without them, first run t3 workflow store set '([^']+)' true$/.exec(await tried(p));
+  records.set(key, true);
   assert.match(await tried(p), /limit of milestones/);
   assert.equal(readFileSync(join(dir, "saved"), "utf8"), "mine");
   assert.match(briefs.find(([name]) => name === "milestone-2")[1], /Your last session left 1 uncommitted paths in \S+, and 0 of them are there now/);

@@ -21,6 +21,7 @@ Independent reviews in five rounds found the same mistakes elsewhere:
 - A program took a commit by a person for its start after a pause in its setup, and one in a member for the work of its
   architect. It took a file of its own CI for the work of a person.
 - A worktree that somebody moved, deleted, or replaced ended the run in some steps. Some advice couldn't work.
+- An edit during the review ended a loop as not passed, and an epic that waited for its start took over the branch of a person.
 - The text of a comment, the order on GitHub, and the store each gave another order once replies got lost.
 - Other programs, the parser of JSON, and a build with a dead worker could show a credential. A build that lost its shell
   too left one on the disk.

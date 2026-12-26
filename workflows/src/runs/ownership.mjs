@@ -22,14 +22,14 @@ const commonOf = (path) => tryPromise(() => commonDir(path));
 // A person can move the worktree of a run away or put something else there. Such an error is `lost`, with what they can do.
 const lost = (message, advice) => Object.assign(new Error(message), { lost: advice });
 const noRepository = (said) => /not a git repository/.test(said);
-const placeAt = (path) => Effect.mapError(canonical(path), (cause) => cause.code === "ENOENT"
+const commonAt = (path) => Effect.mapError(Effect.flatMap(placeAt(path), commonOf), (cause) => noRepository(cause.message) ? lost(`${path} is no Git repository`, "Put the one of the run back") : cause);
+export const placeAt = (path) => Effect.mapError(canonical(path), (cause) => cause.code === "ENOENT"
   ? Object.assign(lost(`Missing worktree ${path}`, "Put it back there"), { missing: true }) : cause);
 // Check both roots even if Git lists the path. A folder may have been replaced on disk.
 export const verifyTree = (repo, path) => Effect.gen(function* () {
-  const common = yield* commonOf(yield* placeAt(repo));
-  const actual = yield* placeAt(path);
-  const found = path === repo ? common : yield* Effect.catch(commonOf(path), (cause) => noRepository(cause.message) ? Effect.succeed(null) : Effect.fail(cause));
-  if (actual !== path || found !== common) return yield* Effect.fail(lost(`${path} is not a worktree of ${repo}`, "Put the one of the run back"));
+  const common = yield* commonAt(repo);
+  if ((yield* placeAt(path)) !== path || (path !== repo && (yield* commonAt(path)) !== common))
+    return yield* Effect.fail(lost(`${path} is not a worktree of ${repo}`, "Put the one of the run back"));
   return common;
 });
 
@@ -72,32 +72,43 @@ const rebasing = (worktree, branch) => Effect.gen(function* () {
 });
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
-// worktree, where a workflow did. `left`: each uncommitted path has to be as in this `Tree`, none with `clean`. A person can have
-// taken one of them away or committed it, and nothing of theirs is there then. `rebase`: also in the middle of a rebase of that
-// branch, as a session that was cut short can leave it.
-export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, creator, rebase }, head) => Effect.gen(function* () {
+// worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. With
+// `mended` a person can have committed some of them. `rebase`: also in the middle of a rebase of that branch, as a session
+// that was cut short can leave it.
+export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, mended, creator, rebase }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(lost(`${worktree} is in another repository now`, "Restore the original repository there"));
-  }
+  } else yield* placeAt(worktree);
   if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const { work = [] } = current;
-  const changed = left && !work.every((path) => left.work?.includes(path));
+  const known = !left || work.every((path) => left.work?.includes(path)); // nothing of somebody else is there
+  const changed = left && !(known && (mended || current.dirty === left.dirty));
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(Object.assign(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
-      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`), { other: true }));
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`), { other: true,
+      ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;
 });
 
 // `effect` finds the checkout as the run `id` left it (`onBranch`). Another state there (`other`) is of somebody who has to take it
-// away. With `command`, they can also say that it belongs to the run. A checkout that is `lost` has to come back.
+// away. With `command`, they can also say that it belongs to the run. A checkout that is `lost` has to come back. What the run had
+// left uncommitted (`work`) can be gone for good, by an edit or a deletion. So the person can also let the run go on with what is
+// there now, and the effect then gives that. `because`: what would happen otherwise.
 const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
-export const asLeft = (id, effect) => Effect.mapError(effect, (cause) => cause.other ? forPerson(new Error(`${cause.message}. ${moveAway(id)}`))
-  : cause.lost ? forPerson(new Error(`${cause.message}. ${cause.lost}, then run t3 workflow resume ${id}`)) : cause);
+export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause) => Effect.gen(function* () {
+  if (cause.lost) return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${cause.lost}, then run t3 workflow resume ${id}`)));
+  if (!cause.other) return yield* Effect.fail(cause);
+  const { worktree, current, gone } = cause.work ?? {};
+  const { yes, command } = current ? yield* acceptanceOf(id, worktree, current) : {};
+  if (yes) return current;
+  return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${because}${gone
+    ? `Put the files of the run back, then run t3 workflow resume ${id}. If the run can go on without them, first run ${command}` : moveAway(id, command)}`)));
+}));
 
 // `effect` reads files of the checkout that `look` looks at (`asLeft`). Somebody can change one of them right before that. So its
 // failure counts unless the look finds the checkout in another state than the run left. The change counts then.

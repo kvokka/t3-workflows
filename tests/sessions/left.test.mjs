@@ -61,7 +61,7 @@ test("a pause or a restart between the look at a checkout and the start of its s
     let started = 0;
     const during = (then) => { T3.agent = history.agent(() => { started++; return then(); }); };
     during(() => assert.fail("a session started"));
-    await assert.rejects(pass({ restart }), /Expected a clean main in .*with 1 uncommitted paths.*Move that away/);
+    await assert.rejects(pass({ restart }), /Expected a clean main in .*with 1 uncommitted paths.*Move your work away/);
     rmSync(file);
     // Now it starts, and T3 stops while it works.
     during(() => { writeFileSync(file, "of the session"); throw new Error("the server stopped"); });
@@ -148,13 +148,13 @@ test("what changes after the thread of a session did something last belongs to n
     const now = git(project, "rev-parse", "HEAD");
     const found = now === left ? "(?:kept|personal|conf/app|lib/app|personal/app) in \\S+ is newer" : `HEAD in \\S+ stood at ${left} then, and at ${now} since`;
     for (const restart of [true, false])
-      await assert.rejects(again(restart), new RegExp(`The session coder-1 ended at \\S+, and ${found}.*Move that away`), kind);
+      await assert.rejects(again(restart), new RegExp(`The session coder-1 ended at \\S+, and ${found}.*Move your work away`), kind);
     // Some changes have no way back that a file system would show. A person can say so, and it counts for this state alone.
     if (undo) undo(scene);
     else {
       await accept(again);
       writeFileSync(join(project, "more"), "notes");
-      await assert.rejects(again(true), /Move that away/, kind);
+      await assert.rejects(again(true), /Move your work away/, kind);
       rmSync(join(project, "more"));
     }
     const seen = await again(true);
@@ -186,7 +186,7 @@ test("where Git does not show whether a checkout moved after its session, the ru
     change(scene);
     const now = git(scene.project, "rev-parse", "HEAD");
     assert.notEqual(now, left);
-    await assert.rejects(again(true), new RegExp(`The session coder-1 ended at \\S+, and Git does not show where HEAD in \\S+ stood then\\. It is at ${now} now.*Move that away`), kind);
+    await assert.rejects(again(true), new RegExp(`The session coder-1 ended at \\S+, and Git does not show where HEAD in \\S+ stood then\\. It is at ${now} now.*Move your work away`), kind);
     await accept(again);
     assert.equal((await again(true)).head, now, kind);
   }
@@ -372,6 +372,7 @@ test("a commit in a worktree beside the session belongs to it until its end, and
   // The same for a file and for another branch at the same commit.
   for (const [name, change, undo, why] of [
     ["file", (path) => writeFileSync(join(path, "personal"), "mine"), (path) => rmSync(join(path, "personal")), /personal in \S+-member is newer/],
+    ["place", (path) => renameSync(path, `${path}.away`), (path) => renameSync(`${path}.away`, path), /Missing worktree \S+-member\. Put it back there, then run t3 workflow resume beside-place-run$/],
     ["branch", (path) => git(path, "switch", "-qc", "personal"), (path) => git(path, "switch", "-q", "main"), /-member can have gone from main to personal since/],
   ]) {
     const other = scene(`beside-${name}`);

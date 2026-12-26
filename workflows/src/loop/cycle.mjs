@@ -69,7 +69,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
         ci.error = ci.lastCi = ci.feedback = gate.reason;
         yield* keep(`gate-${round}`, at);
         if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned: gate.reason };
-        const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
+        const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch(setup)));
         const next = JSON.stringify(["gate", now.head, now.dirty, gate.reason]);
         if (ci.failure === next) return { outcome: "stalled", at, why: `The gate could not be read twice at ${now.head}` };
         ci.failure = next;
@@ -109,7 +109,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.feedback += links;
     }
     // The next coder gets what the scripts left as its own work, and nothing that came later.
-    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch({ ...setup, left: at }, at.head));
+    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, asLeft(run.id, onBranch({ ...setup, left: at }, at.head)));
     const changed = ready.head !== ciRun.head || ready.dirty;
     at = ready;
     if (changed) {
