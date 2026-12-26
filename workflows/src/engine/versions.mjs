@@ -1,2 +1,2 @@
 // A cancelled run loses its retired flag. Only a registered definition can still start onEnd.
-export const versions = { "review-loop": 68, epic: 67, program: 71, "github-comment": 29 };
+export const versions = { "review-loop": 69, epic: 68, program: 72, "github-comment": 29 };

@@ -1,15 +1,15 @@
 // The full CI of a project and the checks its coders request: run outside the sessions, into a log, under the project's
 // budget of time; and what a session is shown of that log.
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript } from "../engine/exec.mjs";
+import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { commitOf, STATUS } from "../git/read.mjs";
-import { stillAt, tree, Tree } from "../git/tree.mjs";
+import { commitOf, optional, STATUS } from "../git/read.mjs";
+import { stillAt, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, onBranch } from "../runs/ownership.mjs";
+import { afterScript, afterThis, onBranch } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -32,6 +32,17 @@ export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Ma
 const folderOf = (logs, name) => Effect.promise(async () => {
   await mkdir(logs, { recursive: true, mode: 0o700 });
   return mkdtemp(join(logs, `${name}-`));
+});
+// The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
+// nobody can tell. Each attempt of it has a folder.
+export const scriptEnd = (logs, name) => Effect.gen(function* () {
+  const all = (yield* tryPromise(() => readdir(logs).catch(optional))) ?? [];
+  const ends = [];
+  for (const folder of all.filter((folder) => folder.slice(0, folder.lastIndexOf("-")) === name)) {
+    const { begun, ended } = yield* traceOf(join(logs, folder, name.startsWith("ci-") ? "ci.log" : "check.log"));
+    if (begun) ends.push(ended ?? null);
+  }
+  return ends.includes(null) ? null : ends.length ? Math.max(...ends) : undefined;
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
@@ -105,7 +116,7 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     const log = join(folder, "ci.log");
     yield* starting(log);
     const run = yield* logged(ci, log, worktree, start, budgets.ci, prints);
-    const end = yield* tree(worktree);
+    const end = yield* afterThis(worktree, start.head, log);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
@@ -134,7 +145,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         const { start, starting } = yield* startOf(id, name, setup, last);
         yield* starting(log);
         const ran = yield* logged(one.command, log, worktree, start, CHECK_SECONDS, prints);
-        const left = yield* tree(worktree);
+        const left = yield* afterThis(worktree, start.head, log);
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));

@@ -37,7 +37,7 @@ const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDI
 const contentOf = async (path) => {
   const file = await statsOf(path);
   if (!file) return "gone";
-  if (file.isSymbolicLink()) return `link ${await readlink(path)}`;
+  if (file.isSymbolicLink()) return `link ${await readlink(path, "latin1")}`;
   // Git says of a submodule that it changed, and nothing of what. Of another repository in the checkout it says still less.
   if (file.isDirectory() && await statsOf(placeOf(path, ".git"))) return JSON.stringify(await treeIn(path.toString()));
   if (!file.isFile()) return "no file";
@@ -50,7 +50,7 @@ const treeOf = async (cwd, status) => {
   const { head, branch, dirty } = stateOf(status, cwd);
   const state = { head, branch: textOf(branch), dirty };
   const work = [];
-  for (const { row, path } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${await contentOf(placeOf(cwd, path))}`).digest("hex").slice(0, 16));
+  for (const { row, path, from } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`).digest("hex").slice(0, 16));
   return dirty ? { ...state, work: work.sort() } : state;
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));

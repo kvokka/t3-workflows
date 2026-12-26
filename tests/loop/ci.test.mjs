@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -187,6 +187,43 @@ test("where the end of a script went down with its shells, a person decides abou
       else records.set(key, true);
       assert.equal([await again()].flat()[0].left.dirty, 1);
       git("restore", "fixture");
+    }
+});
+
+test("a script takes over from one whose trace lost a file, and needs no word where that one left nothing", async () => {
+  const at = await tree(worktree).run();
+  const run = (n, ci, from = at) => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at: from, ci }).run();
+  const { log } = await run(40, "echo generated > output");
+  rmSync(`${log}.begun`);
+  assert.equal((await run(40, "echo generated > output")).left.dirty, 1);
+  // The script before had left that file, and this one took it away before it went down.
+  const left = await tree(worktree).run();
+  const command = `rm -f output; test -e ../gone || { touch ../gone; ${CRASH}; }`;
+  await run(41, command, left);
+  assert.equal((await run(41, command, left)).left.dirty, 0);
+});
+
+test("a run that comes late to look at what its script left takes no change for the script's that came later", async (t) => {
+  t.after(() => { commands.on = null; });
+  const at = await tree(worktree).run();
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  for (const [n, change, found] of [[50, () => write("personal", "mine"), "personal there is newer"], [51, () => git("commit", "--allow-empty", "-qm", "docs: mine"), "HEAD there has moved to \\w+ since"]])
+    for (const [i, late] of [true, false].entries()) {
+      let looks = 0;
+      commands.on = (file, args) => {
+        if (file !== "git" || !args.includes("--porcelain=v2")) return;
+        const [log] = records.get(`scripts/paint/ci-${n}${i}`) ?? [];
+        if (!log || !existsSync(`${log}.ended`) || looks++) return;
+        // Six seconds have gone by since the script.
+        const then = new Date(Date.now() - 6000);
+        if (late) utimesSync(`${log}.ended`, then, then);
+        change();
+      };
+      const running = ciOf(`${n}${i}`, { ...step, ci: "true" }).run();
+      if (late) await assert.rejects(running, new RegExp(`A script in \\S+ ended at \\S+, and ${found}`));
+      else await running;
+      git("reset", "-q", "--hard", at.head);
+      git("clean", "-qfd");
     }
 });
 

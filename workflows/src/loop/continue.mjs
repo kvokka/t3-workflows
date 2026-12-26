@@ -1,7 +1,9 @@
 // How a run of review-loop.mjs continues an ended one: what a run keeps in the store for it, and what the new run takes
 // over.
+import { scriptEnd } from "../ci/ci.mjs";
+import { ciLogs } from "../engine/files.mjs";
 import { Tree } from "../git/tree.mjs";
-import { LOOP, readResult, settled, showRun } from "../runs/runs.mjs";
+import { endOfSession, lastWordOf, LOOP, readResult, settled, showRun, SOON } from "../runs/runs.mjs";
 import { Gaps } from "./board.mjs";
 import { locationFields, LoopResult } from "./schemas.mjs";
 
@@ -30,11 +32,20 @@ export const Inherited = S.Struct({
   ...inherited,
   ended: S.String, // how that run ended
   left: S.optional(Tree), // the worktree as that run left it, where nothing of it was at work any more
+  // Where it could not say that, what tells its work there from a later change (`afterCut`).
+  cut: S.optional(S.Struct({ run: S.String, at: S.optional(Tree), end: S.NullOr(S.Number) })),
 });
 
-// Whether a session or a script that changes the worktree began after the last word that the run kept.
-const cutShort = (steps) => steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)
-  .some(({ name, kind }) => kind === "agent" ? name.startsWith("coder-") : /^(?:ci-\d+|check-\d+-\d+)$/.test(name));
+// The ends of the sessions and scripts that began to change the worktree after the last word that the run kept.
+const endsOf = (runId, steps) => Effect.gen(function* () {
+  const ends = [];
+  for (const { name, kind, threadId } of steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)) {
+    if (kind === "agent" && name.startsWith("coder-")) {
+      if (threadId) ends.push((yield* endOfSession(runId, name, yield* lastWordOf(threadId))) + SOON);
+    } else if (/^(?:ci-\d+|check-\d+-\d+)$/.test(name)) ends.push(yield* scriptEnd(ciLogs(runId), name));
+  }
+  return ends.filter((end) => end !== undefined);
+});
 
 // What a run that continues the ended run `runId` takes over.
 export const inherit = (runId) =>
@@ -48,6 +59,7 @@ export const inherit = (runId) =>
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
     const { at, ...word } = kept.value;
-    const left = result ? result.left : cutShort(shown.steps) ? undefined : at;
-    return { ...word, ended, ...(left && { left }) };
+    if (result?.left) return { ...word, ended, left: result.left };
+    const ends = yield* endsOf(runId, shown.steps);
+    return { ...word, ended, ...(ends.length || !at ? { cut: { run: runId, ...(at && { at }), end: ends.includes(null) || !ends.length ? null : Math.max(...ends) } } : { left: at }) };
   });

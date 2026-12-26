@@ -7,8 +7,8 @@ import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { commonDir, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, newerPath, tree } from "../git/tree.mjs";
-import { acceptanceOf, binding, byKey, settled, showRun } from "./runs.mjs";
+import { git, headAt, newerPath, tree } from "../git/tree.mjs";
+import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
@@ -93,11 +93,43 @@ export const afterScript = (id, place, at, trace) => Effect.gen(function* () {
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
   const late = ended === undefined ? null : yield* newerPath(worktree, ended);
-  if (found.head === at.head && ended !== undefined && !late) return found;
+  // Without an uncommitted path nobody has anything to lose there.
+  if (found.head === at.head && (!found.dirty || (ended !== undefined && !late))) return found;
   const why = found.head !== at.head ? `Expected ${worktree} at ${at.head} after a script, found ${found.head}`
     : late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer`
     : `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
   return yield* Effect.fail(new Error(`${why}. Move your work away, then run t3 workflow resume ${id}. If all of it belongs to the run, first run ${command}`));
+});
+
+// The same for the checkout `found` that a run takes over from the run `id`, which was cut short. `at`: as that one last knew
+// it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
+export const afterCut = (worktree, found, { run: id, at, end }) => Effect.gen(function* () {
+  if (isDeepStrictEqual(found, at) || (!found.dirty && found.head === at?.head)) return;
+  const { yes, command } = yield* acceptanceOf(id, worktree, found);
+  if (yes) return;
+  const path = end === null ? null : yield* newerPath(worktree, end);
+  const { head, now } = end === null ? {} : yield* headAt(worktree, end);
+  if (end !== null && !path && head === now && now === found.head) return;
+  const why = end === null ? `nobody can tell its work in ${worktree} from that of somebody else`
+    : path ? `${path} in ${worktree} is newer`
+    : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then`;
+  return yield* Effect.fail(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${why}. ` +
+    `Move your work away before another run goes on there. If all of it belongs to that run, first run ${command}`));
+});
+
+// The checkout as a script of the run left it, by the `trace` of that script, in the step that ran it. `began`: the commit
+// where the script found it. The server can come late
+// to this look too. A process that the script left behind can go on writing, so the first moments count as the script's. A
+// question after each CI would stop such a project for good.
+export const afterThis = (worktree, began, trace) => Effect.gen(function* () {
+  const left = yield* tree(worktree);
+  const seen = Date.now();
+  const { ended } = yield* traceOf(trace);
+  if (ended === undefined || seen <= ended + SOON) return left;
+  const path = yield* newerPath(worktree, ended + SOON);
+  const { head, now } = yield* headAt(worktree, ended + SOON);
+  if (!path && now === left.head && (head ?? began) === now) return left;
+  return yield* Effect.fail(new Error(`A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${path ? `${path} there is newer` : `HEAD there has moved to ${now} since`}`));
 });
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.

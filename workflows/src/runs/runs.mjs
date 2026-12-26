@@ -191,6 +191,7 @@ export const confirmStop = (id) => Effect.asVoid(lastWordOf(id));
 // The end of the session `name` of the run `id`. T3 has the end of its step, and `over`, the last word of its thread, which
 // also moves on when a person pins the thread or gives it a title. So that one counts only for a session whose background
 // work a look has seen (`busyAfter`).
+export const SOON = 5000; // ms after the end of a session or a script in which a change still counts as its own
 const background = (id) => `background/${id}/`;
 export const busyAfter = (id, name) => T3.store.entry(background(id) + name, S.Boolean).set(true);
 export const endOfSession = (id, name, over) => Effect.gen(function* () {

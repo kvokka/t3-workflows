@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
@@ -59,4 +60,48 @@ test("a commit of other files and a new time leave the state of the uncommitted 
   git(path, "stash", "-q");
   git(path, "stash", "pop", "-q");
   assert.deepEqual((await tree(path).run()).work, work);
+});
+
+test("two changes differ also where Git tells them by the old name alone, or by a target that is no text", async () => {
+  const path = repo("twins", { files: { a: "same", b: "same" } });
+  git(path, "mv", "a", "c");
+  const first = await tree(path).run();
+  git(path, "mv", "c", "a");
+  git(path, "mv", "b", "c");
+  assert.notDeepEqual(await tree(path).run(), first);
+  git(path, "reset", "-q", "--hard");
+  const states = [0xfe, 0xff].map((byte) => () => symlinkSync(Buffer.from([byte]), join(path, "link")));
+  const seen = [];
+  for (const link of states) {
+    link();
+    seen.push(await tree(path).run());
+    rmSync(join(path, "link"));
+  }
+  assert.notDeepEqual(seen[0], seen[1]);
+});
+
+test("no setting of a person hides a change: not in a submodule, and not of a file that has its old time and size", async () => {
+  const part = repo("part", { files: { config: "x" } });
+  const path = repo("whole", { files: { fixture: "original" } });
+  git(path, "-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part");
+  git(path, "commit", "-qm", "feat: add a part");
+  for (const setting of ["submodule.part.ignore", "diff.ignoreSubmodules"]) {
+    git(path, "config", setting, "all");
+    writeFileSync(join(path, "part/config"), "mine");
+    assert.equal((await tree(path).run()).dirty, 1, setting);
+    git(join(path, "part"), "checkout", "-q", "config");
+    git(path, "config", "--unset", setting);
+  }
+  git(path, "config", "core.trustctime", "false");
+  git(path, "config", "core.checkStat", "minimal");
+  const file = join(path, "fixture"), old = new Date("2020-01-01");
+  utimesSync(file, old, old);
+  git(path, "update-index", "--refresh");
+  assert.equal((await tree(path).run()).dirty, 0);
+  // Git compares the time of the change that the system keeps by whole seconds.
+  await setTimeout(1010);
+  writeFileSync(file, "personal");
+  utimesSync(file, old, old);
+  assert.equal(git(path, "status", "--porcelain"), "");
+  assert.equal((await tree(path).run()).dirty, 1);
 });

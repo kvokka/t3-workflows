@@ -137,7 +137,10 @@ const captureIn = async (keep) => {
 const BEGUN = ".begun", ENDED = ".ended";
 const timeOf = (path) => stat(path).then(({ mtimeMs }) => mtimeMs, (cause) => { if (cause.code !== "ENOENT") throw cause; });
 // `{ begun, ended }`: whether the script has, and the time in milliseconds or undefined.
-export const traceOf = (trace) => tryPromise(async () => ({ begun: (await timeOf(trace + BEGUN)) !== undefined, ended: await timeOf(trace + ENDED) }));
+export const traceOf = (trace) => tryPromise(async () => {
+  const [begun, ended] = await Promise.all([BEGUN, ENDED].map((kind) => timeOf(trace + kind)));
+  return { begun: (begun ?? ended) !== undefined, ended };
+});
 export const forgetTrace = async (trace) => {
   for (const kind of [BEGUN, ENDED]) await rm(trace + kind, { force: true });
 };

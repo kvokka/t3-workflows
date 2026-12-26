@@ -124,7 +124,7 @@ files. After a failed attempt, `persist` accepts more:
 | The attempt before | The next one accepts |
 | --- | --- |
 | Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work |
-| Worked and gave no result | The state it left, also in the middle of a rebase of this branch. Any unfinished work on the branch if its thread could still work at that time |
+| Worked and gave no result | The state it left, also in the middle of a rebase of this branch. If its thread could still work at that time, the run looks for this state once the thread has stopped |
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
 can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
@@ -135,11 +135,13 @@ checkout or for a place in CI. After that wait, the run compares the checkout wi
 `git/tree.mjs`) and then lets the shell go on. A script of a stand waits in the same way, and the run compares each
 repository. A shell that waits without its server ends at its turn.
 
-The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
+The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. A
+session or a script can have begun after these words. `inherit` in `loop/continue.mjs` then finds its end, and `afterCut` in
+`runs/ownership.mjs` refuses later changes. The
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
 
-A look within five seconds after the end of a session, or in the step of a script, needs no more than this. Later, the run
+A look within five seconds after the end of a session or a script needs no more than this. Later, the run
 finds out [who changed the checkout](#who-changed-a-checkout).
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of

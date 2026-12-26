@@ -36,10 +36,11 @@ export const optional = (cause) => {
 
 // Git would write the index otherwise, whose time tells whether somebody changed it.
 export const STATUS = ["--no-optional-locks", "status", "--untracked-files=all"];
-// With `-z`, which leaves the names of files as they are.
-export const TREE_STATUS = [...STATUS, "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
+// With `-z`, which leaves the names of files as they are. The settings of a person can keep Git from telling a change: of a file
+// that got its old time and size back, or in a submodule.
+export const TREE_STATUS = ["-c", "core.trustctime=true", "-c", "core.checkStat=default", ...STATUS, "--ignore-submodules=none", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
 // The uncommitted paths in that status, each with what Git says of it. The old name of a renamed file stands in a row of its
-// own.
+// own (`from`).
 const FIELDS = { 1: 8, 2: 9, u: 10, "?": 1 }; // those before the path, by the kind of the row
 export const changedIn = (stdout) => {
   const paths = [];
@@ -47,8 +48,8 @@ export const changedIn = (stdout) => {
   for (let i = 0; i < rows.length; i++) {
     const [kind] = rows[i];
     if (!Object.hasOwn(FIELDS, kind)) continue;
-    paths.push({ row: rows[i], path: rows[i].split(" ").slice(FIELDS[kind]).join(" ") });
-    if (kind === "2") i++;
+    const one = { row: rows[i], path: rows[i].split(" ").slice(FIELDS[kind]).join(" ") };
+    paths.push(kind === "2" ? { ...one, from: rows[++i] } : one);
   }
   return paths;
 };

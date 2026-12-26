@@ -2,7 +2,7 @@
 // stop between the two, for a pause or with the server.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -288,4 +288,62 @@ test("the background work of a session is its own until its thread has nothing a
   await assert.rejects(pass(), /The session coder-1 ended at \S+, and personal in \S+ is newer/);
   rmSync(file);
   assert.equal((await pass()).left.dirty, 1);
+});
+
+test("a session whose end nobody could see at first gives the next attempt its own work, and nothing that came later", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  // T3 can't show the thread at first, or it still has work in the background.
+  for (const [n, [unseen, theirs]] of [[0, 1], [0, 0], [1, 1], [1, 0]].entries()) {
+    const { history, checkout, file, project } = paused(`unseen-${n}`);
+    const shown = { threadId: "writer", activeRunId: null, updatedAt: "" };
+    let looks = 0, started = 0;
+    commands.threads.writer = () => {
+      if (++looks > 1) return { ...shown, status: "failed" };
+      return unseen ? { ...shown, status: "waiting", pendingBackgroundTasks: [{ taskId: "saving" }] } : refused("HTTP 503");
+    };
+    T3.agent = history.agent(() => {
+      if (started++) return { outcome: "done", value: "done", thread: { threadId: "second" } };
+      writeFileSync(join(project, "work"), "of the session");
+      shown.updatedAt = new Date(Date.now() - 4999).toISOString();
+      return { outcome: "failed", reason: "the agent's turn was cut short: the server went away", thread: { threadId: "writer" } };
+    });
+    const going = history.run(persist("coder-1", (name, more, thread, since) => Effect.andThen(Effect.promise(async () => {
+      await setTimeout(20);
+      if (theirs && since) writeFileSync(file, "notes");
+    }), attempt(`unseen-${n}-run`, name, { client: "codex", preset: "coder", brief: `Paint it.${more}`, checkout: { ...checkout, since } })), { runId: `unseen-${n}-run`, cwd: project, where: "", who: "" }));
+    if (theirs) await assert.rejects(going, /The session coder-1 ended at \S+, and personal in \S+ is newer/, `${n}`);
+    else assert.equal((await going).left.dirty, 1, `${n}`);
+    assert.equal(started, theirs ? 1 : 2, `${n}`);
+  }
+});
+
+test("the correction of a commit began at that commit, so a way back to the one before needs the word of a person where Git keeps no log", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  const { project, history, checkout } = paused("mended");
+  git(project, "config", "core.logAllRefUpdates", "false");
+  rmSync(join(project, ".git/logs"), { recursive: true });
+  const page = join(project, "broken");
+  const next = [{ client: "codex", instance: "codex", preset: "coder" }];
+  let down = false;
+  commands.on = (file, args) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }]
+    : file === "python3" ? (existsSync(page) ? refused("Expected a nonempty list of tags in broken") : { interfaceVersion: 1, split: [] })
+    : down && args.includes("thread") ? refused("the server stopped") : undefined;
+  T3.agent = history.agent((name) => {
+    const mending = name.endsWith("laws-fix");
+    if (mending) rmSync(page);
+    else writeFileSync(page, "");
+    git(project, "add", "-A");
+    git(project, "commit", "-qm", mending ? "docs: mend" : "docs: add a page");
+    down = mending;
+    over();
+    return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+  });
+  const pass = () => history.run(attempt("mended-run", "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout, next }));
+  await assert.rejects(pass(), /Agent stop unconfirmed/);
+  down = false;
+  await setTimeout(20);
+  git(project, "reset", "-q", "--hard", checkout.at.head);
+  await assert.rejects(pass(), /The session coder-1\/laws-fix ended at \S+, and Git does not show where HEAD in \S+ stood then/);
 });
