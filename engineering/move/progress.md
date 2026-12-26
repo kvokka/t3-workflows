@@ -26,7 +26,10 @@ Independent reviews of these changes found the same mistakes elsewhere:
 
 Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift.
 
-The [evidence](evidence.md) comes from the last commit that changes the workflows.
+The [evidence](evidence.md) comes from the commit `dab084d`, the last one that changes the workflows.
+
+Codex refused a brief for such a review as a security risk, because it spoke of an attack on the code. The same brief went
+through once it asked for a review of recovery.
 
 ### Next
 
