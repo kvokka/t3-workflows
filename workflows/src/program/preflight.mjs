@@ -4,7 +4,7 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, numbersOf, othersBefore, pendingIssue, RECORDS, recordsKey,
 } from "../github/proven.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
@@ -67,7 +67,7 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const asking = othersBefore(issues, begun, first);
   let next = asking.next();
   while (!next.done) next = asking.next(await ask(next.value, REPOSITORY));
-  const { issue, unsure } = pendingIssue(issues, mark, begun, first, next.value);
+  const { issue, unsure } = pendingIssue(issues, mark, begun, first, [...next.value, ...numbersOf(issuesMade(stored, env.GH_REPO, mark))]);
   if (unsure) throw new Error(unsure);
   return issue?.url ?? null;
 };

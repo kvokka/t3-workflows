@@ -4,7 +4,7 @@ import { bullets } from "../engine/text.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
-import { amend, forgetText, isDue, noteText, sending } from "./texts.mjs";
+import { amend, noteOpen, noteText, openIn, sending, textAt } from "./texts.mjs";
 
 const S = Schema;
 
@@ -58,6 +58,8 @@ const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be op
 // Create as draft. The ready step reads GitHub again after the last edit, including on replay. The title and the text go out
 // once, and people may edit them from then on. A lost reply hides the address, so the store knows the place by its branch.
 const placeOf = (target, branch) => `${target.url}/tree/${branch}`;
+const closes = (issue) => `Closes ${issue}.`;
+const leavesOpen = (issue) => `Part of ${issue}.`;
 export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
@@ -76,9 +78,15 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
     }
     if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
     if (draft && !open.isDraft) return yield* Effect.fail(new Error(`${open.url} is already ready for review`));
-    if ((yield* isDue(cwd, place, open.url, words)) && (open.title !== words.title || open.body !== words.body)) {
-      yield* sending(cwd, place, open.url, words, words.body);
-      yield* gh(cwd, "pr", "edit", open.url, ...text);
+    if ((yield* textAt(cwd, place, open.url, words)) === "due") {
+      if (open.title !== words.title || open.body !== words.body) {
+        yield* sending(cwd, place, open.url, words, words.body);
+        yield* gh(cwd, "pr", "edit", open.url, ...text);
+      }
+    } else {
+      // The same words as before the way back to draft: the merge closes the issue again, and people keep what they wrote.
+      const issue = yield* openIn(place);
+      if (issue) yield* amend(cwd, "pr", open.url, (body) => body.replaceAll(leavesOpen(issue), closes(issue)));
     }
     yield* noteText(place, open.url, words);
     return open.url;
@@ -117,7 +125,7 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
       return { ...open, target };
     });
     const draft = Boolean(backToDraft);
-    const closes = `Closes ${backToDraft}.`;
+    const closing = closes(backToDraft);
     for (const pull of pulls) yield* read(pull);
     for (const [i, pull] of pulls.entries()) {
       const { path, url } = pull;
@@ -133,19 +141,18 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
           tracked[i].changed = false;
           yield* entry.set(tracked);
         }
-        if (draft && open.body.includes(closes)) open = yield* read(pull);
+        if (draft && open.body.includes(closing)) open = yield* read(pull);
       }
-      if (draft && open.body.includes(closes)) {
-        // The text of the finished program has to go out again later.
-        yield* forgetText(placeOf(open.target, branch));
-        yield* amend(path, "pr", url, (text) => text.replaceAll(closes, `Part of ${backToDraft}.`));
-      }
+      if (!draft) continue;
+      if (open.body.includes(closing)) yield* noteOpen(placeOf(open.target, branch), backToDraft);
+      // Also without that line, which an attempt before this one can have changed.
+      yield* amend(path, "pr", url, (text) => text.replaceAll(closing, leavesOpen(backToDraft)));
     }
     for (const pull of pulls) {
       const after = yield* read(pull);
       if (draft && !after.isDraft)
         return yield* Effect.fail(new Error(`${pull.url} is still ready. Check its head and return it to draft before resuming.`));
-      if (after.isDraft !== draft || (draft && after.body.includes(closes))) return yield* mismatch(pull.url, branch, pull.head);
+      if (after.isDraft !== draft || (draft && after.body.includes(closing))) return yield* mismatch(pull.url, branch, pull.head);
     }
   });
 

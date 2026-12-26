@@ -18,6 +18,8 @@ const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
   ({ provider, consumers, need: `Get ${provider}`, afterPrevious });
 const independent = ["platform", "prices", "stock"].map((name) => link(name));
 const single = [link("stock", ["web"])];
+// Two sides that write at the same time, for what holds of each of them.
+const twin = [link("prices", ["web"]), link("stock", ["web"])];
 const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
 const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
 // T3 checks the closed output schema at submission, before the workflow filter.
@@ -385,11 +387,11 @@ test("a side cut short is tried once more with the same brief and the diagnostic
 });
 
 test("an uncommitted file a provider leaves stops the epic before its consumers, and stays", async (t) => {
-  const { run, sessions, loops, paths } = stage(t, "dirty", { seams: single, edit: (name, path) => {
-    if (name === "seam-1-stock/serve") writeFileSync(join(path, "unstaged-api"), "unfinished");
+  const { run, sessions, loops, paths } = stage(t, "dirty", { seams: twin, edit: (name, path) => {
+    if (name === "seam-2-stock/serve") writeFileSync(join(path, "unstaged-api"), "unfinished");
   } });
   await assert.rejects(run(), /Expected a clean .*stock.*1 uncommitted/);
-  assert.ok(!sessions.has("seam-1-web/use") && !sessions.has("seam-1-review") && !loops.size);
+  assert.ok(!sessions.has("seam-1-web/use") && !sessions.has("seam-2-review") && !loops.size);
   assert.equal(readFileSync(join(paths.stock, "unstaged-api"), "utf8"), "unfinished");
 });
 
@@ -402,10 +404,10 @@ test("a side that leaves its branch stops the epic before the review", async (t)
 });
 
 test("a provider's commit is named to its consumer, its review and the loop", async (t) => {
-  const { brief, loops, paths } = await build(t, "pinned", { seams: single, edit: (name, path) => {
-    if (name === "seam-1-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
+  const { brief, loops, paths } = await build(t, "pinned", { seams: twin, edit: (name, path) => {
+    if (name === "seam-2-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
   } });
-  for (const text of [brief("seam-1-web/use"), brief("seam-1-review"), loops.get("web").task]) assert.ok(text.includes(head(paths.stock)));
+  for (const text of [brief("seam-1-web/use"), brief("seam-2-review"), loops.get("web").task]) assert.ok(text.includes(head(paths.stock)));
 });
 
 test("a fix that rewrites the provider's commit stops the epic before any loop", async (t) => {

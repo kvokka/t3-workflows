@@ -12,6 +12,7 @@ export const markerLines = (body) => body.split(/\r?\n/).filter(isMarker);
 
 // The signature in front of a record (proof.mjs), an HTML comment like the marker.
 export const PROOF_LINE = /^<!-- proof ([A-Za-z0-9+/=]+) -->\n/;
+export const PROOF_LINES = /^<!-- proof [A-Za-z0-9+/=]+ -->\r?\n/gm; // wherever people moved them
 export const proofsIn = (body) => [...body.matchAll(/^<!-- proof ([A-Za-z0-9+/=]+) -->\r?$/gm)].map(([, signature]) => signature);
 // What a comment of a workflow says to a reader.
 export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).replace(PROOF_LINE, "").trim();

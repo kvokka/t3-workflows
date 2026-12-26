@@ -35,20 +35,29 @@ const takeSlot = `
   shift
 `;
 
+// A wait for a lock or a place can take an hour, and a person can change the checkout meanwhile. So the shell compares the
+// commit, the branch and the number of uncommitted paths with those in `$1` right before the script.
+const compare = `
+  found=$(git --no-optional-locks status --untracked-files=all --porcelain=v2 --branch --no-ahead-behind |
+    awk '/^# branch.oid /{oid=$3} /^# branch.head /{head=$3} !/^#/{n++} END{print oid, head, n+0}')
+  test "$found" = "$1" || { echo "The checkout changed while the script waited: found $found, expected $1" >&2; exit 1; }
+  shift
+`;
 // The shell holds the checkout and CI locks until the process group stops. Capture
 // timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
 // Only the command gets the original streams. Close the locks before starting it.
-const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
+const writer = (lock, seconds, script, args, options, { slots, expect } = {}) => execute("sh", [
   "-c", `set -e
     exec 3<"$0"
     flock 3
     ${slots ? takeSlot : ""}
+    ${expect ? compare : ""}
     exec 5>&1 6>&2
     status=0
     diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
     printf '%s' "$diagnostic" >&2
     exit "$status"`,
-  lock, ...(slots ? [slots] : []), String(seconds), "sh", "-c",
+  lock, ...(slots ? [slots] : []), ...(expect ? [`${expect.head} ${expect.branch} ${expect.dirty}`] : []), String(seconds), "sh", "-c",
   // A script that exits on TERM can leave descendants ignoring it. Finish the group
   // before timeout exits and disarms its kill-after timer.
   `exec 3<&- 4>&-
@@ -66,6 +75,12 @@ export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, timeout: seconds * 1000 });
   const { error, stdout, stderr } = await command;
+  return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
+});
+
+// The same for a command that only reads, once nothing works in the checkout `path` any more. An orphan can take an hour.
+export const afterOthers = (path, file, args) => Effect.promise(async () => {
+  const { error, stdout, stderr } = await execute("flock", [path, file, ...args], { cwd: path });
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
@@ -115,42 +130,41 @@ const captureIn = async (keep) => {
   }
   return { folder: await mkdtemp(join(tmpdir(), "t3-script-")) };
 };
-// Whoever repeats a script that was cut short has to know what it can have changed. So its shell makes the file `trace` right
-// before the script, after all waits for a place or a lock, and `<trace>.ended` right after it. A log is a trace as well.
-const ENDED = ".ended";
-const timeOf = (path) => stat(path).then(({ ctimeMs }) => ctimeMs, absent);
-const absent = (cause) => { if (cause.code !== "ENOENT") throw cause; };
-// `{ begun, ended }` of a script: whether it has, and the time in milliseconds or undefined.
-export const traceOf = (trace) => tryPromise(async () => {
-  const ended = await timeOf(trace + ENDED);
-  return { begun: ended !== undefined || (await timeOf(trace)) !== undefined, ended };
-});
+// Whoever repeats a script that was cut short has to know what it can have changed. So its shell makes `<trace>.begun` right
+// before the script, after all waits for a place or a lock, and `<trace>.ended` right after it. Where it can't, the script
+// is worth more than its trace.
+const BEGUN = ".begun", ENDED = ".ended";
+const mark = (kind) => `(: >"$2${kind}") 2>/dev/null`;
+const timeOf = (path) => stat(path).then(({ mtimeMs }) => mtimeMs, (cause) => { if (cause.code !== "ENOENT") throw cause; });
+// `{ begun, ended }`: whether the script has, and the time in milliseconds or undefined.
+export const traceOf = (trace) => tryPromise(async () => ({ begun: (await timeOf(trace + BEGUN)) !== undefined, ended: await timeOf(trace + ENDED) }));
 export const forgetTrace = async (trace) => {
-  for (const file of [trace, trace + ENDED]) await rm(file, { force: true });
+  for (const kind of [BEGUN, ENDED]) await rm(trace + kind, { force: true });
 };
 // A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
-// be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep.
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
+// be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep. `expect`: the `Tree` that the script
+// has to begin in.
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, expect, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
   const { folder, issue } = log ? {} : await captureIn(keep);
   let retained = false;
   try {
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
     // Redirect the whole group so a shell reporting a killed script writes to its log.
-    const script = `${trace && !log ? ': >"$2"' : ""}
+    const script = `${trace ? mark(BEGUN) : ""}
       ${log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
       : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$3" 5>&- 6>&-'}
       code=$?
-      ${trace ? `: >"$2${ENDED}"` : ""}
+      ${trace ? mark(ENDED) : ""}
       exit "$code"`;
     const slots = log && runFiles("project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, slots);
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, expect });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     if (secrets.length) for (const file of files) await withhold(file, secrets);
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
-    if (log && unstarted) throw new Error(`Could not run the script in ${cwd}: ${unstarted}`);
+    if ((log || expect) && unstarted) throw new Error(`Could not run the script in ${cwd}: ${unstarted}`);
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const streams = await Promise.all(files.map(async (file, i) => {

@@ -93,6 +93,7 @@ export const claiming = (issues, mark) => issues.filter(({ viewerDidAuthor, body
 
 // GitHub numbers the issues of a repository in the order of their creation and never gives a number twice.
 const numberOf = ({ url }) => numberIn(url);
+export const numbersOf = (addresses) => addresses.map(numberIn);
 export const newestOf = (issues) => Math.max(0, ...issues.map(numberOf));
 // The text an issue was created with, by the answer to `CREATION`; null where GitHub no longer shows it. The history of an
 // issue that somebody edited ends with that text, whole in `diff`, which is null for an issue created without one. A person
@@ -151,7 +152,7 @@ export const othersBefore = function* (issues, begun, first) {
 // The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue }`, or nothing
 // where no run made it. `begun`: what the store has of that creation. `first`: the first text of each issue of `editedSince`
 // by its address, "" for one that a run made under another marker. `others`: the numbers of what is no issue
-// (`othersBefore`).
+// (`othersBefore`), and those of the issues that this one replaces (`numbersOf`).
 //
 // Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
 // its text since. A copy follows it, and can be all that is left once somebody deleted the issue. So GitHub has to show

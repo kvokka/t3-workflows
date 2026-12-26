@@ -8,12 +8,14 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, git, records, refused } from "../support/runtime.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), runs: () => Effect.succeed([]) });
+const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 
 // A program over the platform `shop` and `members`. `refuses(repo, preset)` says why the plugin takes no such session, and
 // `session(name)` how one ends.
 const plan = async (t, members, refuses, session = () => ({ outcome: "failed", reason: "no session" })) => {
   records.clear();
+  endExecution("parent"); // a run of its own
   const { repo, cleanup } = sandbox("members");
   t.after(cleanup);
   const map = members.length ? { "engineering/platform.toml": mapOf(...members) } : {};

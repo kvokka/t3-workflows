@@ -8,6 +8,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, fakeAgent, fakeStart, git, validate } from "../support/runtime.mjs";
 
+const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
 const { reviewEntry } = await import("../../workflows/src/loop/history.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
@@ -29,7 +30,7 @@ let sessions; // name of a session -> its result
 let asked; // the questions the owner got
 let calls; // name of a session -> what it was started with
 let choice; // the owner's answer to a session that gave no result
-beforeEach(() => { choice = "stop"; });
+beforeEach(() => { choice = "stop"; endExecution("findings-test"); }); // each test is a run of its own
 T3.agent = fakeAgent((name, options) => {
   assert.ok(name in sessions, `no session ${name} was expected`);
   assert.ok(!(name in calls), `duplicate session ${name}`);

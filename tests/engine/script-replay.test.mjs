@@ -7,12 +7,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, 
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { gitRegistering } = await import("../../workflows/src/git/tree.mjs");
 const { runScript } = await import("../../workflows/src/engine/exec.mjs");
-const { madeFor } = await import("../../workflows/src/runs/ownership.mjs");
+const { madeFor, onBranch } = await import("../../workflows/src/runs/ownership.mjs");
 const { prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
 const { standOf, stopStands } = await import("../../workflows/src/program/stack.mjs");
 const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
@@ -130,6 +130,15 @@ test("a git command whose hook writes waits for the orphan too", async () => {
   const cwd = project("hook");
   afterCheckout(retry);
   await testCrash(cwd, () => gitRegistering({ reads: true, hooks: true }, cwd, cwd, "switch", "-c", "next").run());
+});
+
+test("a look at a worktree that a workflow made waits for the orphan there, and never sees its work half done", async () => {
+  const cwd = project("looked");
+  provenTo(cwd, "program/looked");
+  await testCrash(cwd, async () => {
+    await onBranch({ worktree: cwd, branch: "main", clean: true, creator: "program/looked" }).run();
+    appendFileSync(order, "retry\n");
+  }, { script: `touch half; ${hold}; rm half` });
 });
 
 test("cancellation stops the stand from a private snapshot, sharing the original checkout's lock", async () => {

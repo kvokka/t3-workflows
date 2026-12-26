@@ -1,7 +1,7 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve as absolute } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -32,9 +32,10 @@ export const optional = (cause) => {
   if (cause.code !== "ENOENT") throw cause;
 };
 
-export const STATUS = ["status", "--untracked-files=all"];
+// Git would write the index otherwise, whose time tells whether somebody changed it.
+export const STATUS = ["--no-optional-locks", "status", "--untracked-files=all"];
 // With `-z`, which leaves the names of files as they are.
-export const TREE_STATUS = ["--no-optional-locks", ...STATUS, "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
+export const TREE_STATUS = [...STATUS, "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
 // The uncommitted paths in that status, each with what Git says of it. The old name of a renamed file stands in a row of its
 // own.
 const FIELDS = { 1: 8, 2: 9, u: 10, "?": 1 }; // those before the path, by the kind of the row
@@ -90,15 +91,13 @@ export const regularPath = async (cwd, file, commit, label) => {
   return true;
 };
 
-// The folder of the repository at the root `cwd` of a checkout, which all its worktrees share. This is the layout that Git
-// documents: `.git` is that folder, or a file that names the folder of a linked worktree. The T3 server looks at a checkout
-// before and after nearly every step, and a process of Git for each look took a fifth of all it started.
 export const commonDir = async (cwd) => {
-  const own = join(await realpath(cwd), ".git");
-  const found = await stat(own).catch(optional);
-  const dir = found?.isFile() ? /^gitdir: ([^]+?)\n?$/.exec(await readFile(own, "utf8"))?.[1] : own;
-  const folder = dir && absolute(dirname(own), dir);
-  if (!found || !folder || !await stat(join(folder, "HEAD")).catch(optional)) throw new Error(`${cwd} is not a Git root`);
-  const shared = await readFile(join(folder, "commondir"), "utf8").catch(optional);
-  return realpath(shared ? absolute(folder, shared.replace(/\n$/, "")) : folder);
+  const path = await realpath(cwd);
+  const stdout = await git(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  // Match the known root first. Either absolute path can itself contain a newline.
+  const prefix = path + "\n";
+  if (!stdout.startsWith(prefix)) throw new Error(`${cwd} is not a Git root`);
+  const common = stdout.slice(prefix.length, -1);
+  if (!isAbsolute(common)) throw new Error(`Expected an absolute path: ${common}`);
+  return realpath(common);
 };

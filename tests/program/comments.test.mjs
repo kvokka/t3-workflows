@@ -8,6 +8,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, records, refused, replay, threadShow } from "../support/runtime.mjs";
 
+const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
 const { acknowledge, fresh, unread } = await import("../../workflows/src/github/comments.mjs");
@@ -22,7 +23,7 @@ const url = "https://github.com/o/product", issue = url + "/issues/1";
 // The checkout is played: a clean tree of the program's branch, made by the program, that holds the report.
 writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
 commands.on = (file, args) => {
-  if (file === "sh" && args.includes("--absolute-git-dir")) return dir;
+  if (file === "flock" && args.includes("--absolute-git-dir")) return dir;
   if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args), file);
   if (args.includes("status")) return `# branch.oid ${head}\0# branch.head program/p\0`;
   if (args[0] === "rev-parse") return args.includes("--git-path") ? `${head}\n${dir}\n${dir}\nHEAD` : head;
@@ -55,6 +56,7 @@ let hub, receipts, batches, briefs;
 const say = (body, fields) => hub.comment(issue, body, { viewerDidAuthor: false, author: { login: "owner" }, createdAt: "today", ...fields });
 const talk = (said) => {
   records.clear();
+  endExecution("planning"); // a run of its own
   hub = fakeGitHub(url);
   [receipts, batches, briefs] = [[], [], new Map()];
   T3.step = checking(plain);

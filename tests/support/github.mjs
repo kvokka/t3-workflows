@@ -2,6 +2,7 @@
 // its pull requests and its list of trusted users. A test seeds and reads them, and plays what its scenario adds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { vouch, vouchIssue } from "./records.mjs";
 import { commands } from "./runtime.mjs";
 
@@ -37,6 +38,8 @@ export const HISTORY = "currentTitle";
 export const textsOf = (place) => ({ ...place, ...history(place), timelineItems: renamed(place) });
 
 const flag = (args, name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+// As `gh` takes a text, in an argument or in a file.
+const bodyIn = (args) => args.includes("--body-file") ? readFileSync(flag(args, "--body-file"), "utf8") : flag(args, "--body");
 const variable = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 // What `branch` has on origin once the workflow pushed it; null outside a repository.
 const pushed = (cwd, branch) => {
@@ -64,7 +67,8 @@ const pushed = (cwd, branch) => {
 //   answer, so `go(); return refused("reply lost")` loses a reply and `return refused("offline")` the call.
 export const fakeGitHub = (url) => {
   const hub = { url, issues: new Map(), pulls: [], discussions: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
-  const at = (address) => hub.issues.get(address) ?? hub.issue(address);
+  const removed = new Set();
+  const at = (address) => hub.issues.get(address) ?? (removed.has(address) ? assert.fail(`GitHub has no issue at ${address}`) : hub.issue(address));
   // GitHub gives no number twice, whatever it was for.
   let gone = 0;
   const numberOf = (address) => address?.startsWith(`${url}/`) ? Number(address.split("/").at(-1)) || 0 : 0;
@@ -90,6 +94,7 @@ export const fakeGitHub = (url) => {
   hub.remove = (address) => {
     gone = Math.max(gone, numberOf(address));
     hub.issues.delete(address);
+    removed.add(address);
   };
   // A person opens a closed issue again.
   hub.reopen = (address) => {
@@ -122,7 +127,10 @@ export const fakeGitHub = (url) => {
     }
     if (query.includes(HISTORY)) {
       const place = hub.issues.get(variable(args, "url")) ?? hub.pulls.find((p) => p.url === variable(args, "url"));
-      return { data: { resource: place ? textsOf(place) : null } };
+      if (!place) return { data: { resource: null } };
+      const texts = textsOf(place);
+      texts.userContentEdits.nodes = texts.userContentEdits.nodes.slice(0, 100);
+      return { data: { resource: texts } };
     }
     // Which kind of thing has each number, and the discussions, the newest first and at most 100 to a page.
     if (/\bn\d+: resource\(/.test(query)) return { data: Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
@@ -160,6 +168,7 @@ export const fakeGitHub = (url) => {
       return { data: { resource: { state, timelineItems: { filteredCount: events.filter((event) => event.__typename === "ReopenedEvent").length } } } };
     }
     if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
+    if (removed.has(variable(args, "url"))) return { data: { resource: null } };
     const issue = whole(at(variable(args, "url")));
     if (query.includes("userContentEdits(last: 1)")) issue.userContentEdits.nodes = issue.userContentEdits.nodes.slice(-1);
     // GitHub gives the fields that a query names and no others.
@@ -180,7 +189,7 @@ export const fakeGitHub = (url) => {
     if (op === "comment") return hub.comment(address, flag(args, "--body")).url;
     if (op === "close") return Object.assign(issue, { state: "CLOSED", stateReason: flag(args, "--reason") === "completed" ? "COMPLETED" : "NOT_PLANNED" }).url;
     assert.equal(op, "edit", `unexpected gh issue ${op}`);
-    edit(issue, "t3", { title: flag(rest, "--title"), body: flag(rest, "--body") });
+    edit(issue, "t3", { title: flag(rest, "--title"), body: bodyIn(rest) });
     if (rest.includes("--type")) issue.type = flag(rest, "--type");
     if (rest.includes("--add-blocked-by")) issue.blockedBy = [...(issue.blockedBy ?? []), ...flag(rest, "--add-blocked-by").split(",")];
     return address;
@@ -196,7 +205,7 @@ export const fakeGitHub = (url) => {
     if (op === "view") return pull(address);
     if (op === "ready") return Object.assign(pull(address), { isDraft: rest.includes("--undo") }).url;
     assert.equal(op, "edit", `unexpected gh pr ${op}`);
-    edit(pull(address), "t3", { title: flag(rest, "--title"), body: flag(rest, "--body") });
+    edit(pull(address), "t3", { title: flag(rest, "--title"), body: bodyIn(rest) });
     return address;
   };
   const play = (args, { cwd }) => {

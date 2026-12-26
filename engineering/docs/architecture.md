@@ -130,25 +130,15 @@ T3 runs the body of a workflow again after a pause, a restart, or a wait in a po
 can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
 With another name and a session that T3 hasn't started yet, `attempt` looks again.
 
-After a session, `lastWordOf` waits until its thread has nothing at work and gives the time of its last activity.
-Background work of the session counts until then. A change from more than five seconds later belongs to somebody else.
-For an uncommitted file, `newerPath` in `git/tree.mjs` asks the file system for the time. For `HEAD`, `headAt` finds the
-commit where it stood. The time of a commit says nothing of this, since a branch can move to an old one. Each move writes the
-file of the branch or of `HEAD`. With an older time on both, nothing has moved. Otherwise the log of `HEAD` decides. Without a log, or
-with dates in a wrong order, the run stops and names its doubt.
-
-CI and the checks of a coder look in the step that runs them, and each check has a step. The shell of a script
-makes its log right before the script, and the file `<log>.ended` right after it. `traceOf` in `engine/exec.mjs` reads this
-trace. The store gets the path of the log before the shell starts. After an interruption, `afterScript` in `runs/ownership.mjs` accepts
-the files of a script that has begun. It refuses a new commit, and a file from after the end of the script.
-
-The setup of a new worktree follows the same rule. `t3-setup` in the private Git directory has the state after the last
-script, and `t3-setup-script` the trace of the one after it. Without either, the setup needs the worktree as Git made it. A
-changed one pauses the run, since a repeated script could overwrite the work of a person.
+CI and the checks of a coder look in the step that runs them, and each check has a step. A script can wait for the lock of the
+checkout or for a place in CI. Its shell compares the checkout with what the step saw once more, right before the script.
 
 The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
+
+A step that looked right after a session or a script needs no more than this. After a stop between the two, the run finds out
+[who changed the checkout](#who-changed-a-checkout).
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
@@ -159,6 +149,31 @@ must find the run also when GitHub fails.
 
 `program/home.mjs` decides which issue a program can report to, for a run and for `check-project`. If the store has another
 issue for the program, the run stops without the tag.
+
+### Who changed a checkout
+
+A run can stop right after a session or a script, before it has recorded what that left. Days later a person can have
+changed something there. The run then needs to know when each of them ended:
+
+| Work | Its end |
+| --- | --- |
+| Session | The end of its step in T3's journal, and five seconds more. If a look found its thread still at work, `busyAfter` notes that. The last word of the thread counts then, since T3 moves it on when background work ends. A pin or a new title moves it on too |
+| Script | The time of the file `<trace>.ended`, which the shell makes right after the script. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
+| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state after it and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
+
+A newer change belongs to somebody else. Functions in `git/tree.mjs` look for one:
+
+- `newerPath` asks the file system about each uncommitted path and its folders. A folder that somebody moved keeps
+  the times of its files. The files of a submodule have a repository of their own, so a changed submodule always counts as
+  newer.
+- `headAt` finds the commit where `HEAD` stood. The time of a commit says nothing of this, since a branch can move to an old
+  one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
+  Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
+
+This can blame the wrong change, such as a file beside a deleted one. On doubt, the run pauses with the change in its
+error. The person can move the work away. They can also say that it belongs to the run, with a command
+that sets `accepted/<run>/<state>` in the store. `acceptanceOf` reads it, and it counts for this one state. A clean worktree
+never needs that in a setup. The setup doesn't look at ignored files, since a person can have to add one that a script needs.
 
 ### Worktrees of one repository
 
@@ -201,11 +216,13 @@ open it again. The next close then counts as the first one.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue and changes the closing line of a pull request. After its edit it reads the
-history again and puts back the words that came between. After the creation of an issue, the run writes there again when it
+history again and puts back the words that came between. The history also shows them after a stop. A text counts as the run's
+once for each change that it can have made. If the lines don't fit, or if another program answers each edit, the words of
+people stay without the change. After the creation of an issue, the run writes there again when it
 has new words. A hidden line that somebody took out stays out, since the store knows the address.
 
 After somebody deletes an issue or moves it to another repository, the GraphQL API of GitHub doesn't find its old address.
-A task then gets a new issue. The store keeps the address of each issue of a task. Before a run opens another one, it asks
+A task then gets a new issue. The store keeps the address of each issue of a task, and such a number doesn't count as missing. Before a run opens another one, it asks
 GitHub for each of them, and so does `check-project`. By the address of an issue, GitHub also gives a pull request, which `resource`
 refuses.
 
@@ -262,7 +279,9 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
-| `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, from the last attempt that began and from the newest one | Until the clean-up of the run |
+| `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt | Until the clean-up of the run |
+| `accepted/<run>/<state>` | `runs` | A person says that this state of a checkout belongs to the run | Until the clean-up of the run |
+| `background/<run>/<session>` | `runs` | A look found the thread at work after the session had given its result | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
@@ -271,7 +290,7 @@ workflows never delete a value marked *stays*.
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
-| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds the number of texts and renames from before it | Stays |
+| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds the number of texts and renames from before it. A pull request that went back to draft adds the issue it no longer closes | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |

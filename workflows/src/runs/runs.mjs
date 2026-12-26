@@ -1,4 +1,5 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec, traceOf } from "../engine/exec.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
@@ -177,15 +178,27 @@ export const idle = (thread, id) =>
   !thread.pendingBackgroundTasks?.length; // T3 leaves the list out of a thread that has none
 
 // The time at which the thread of a session did something last, once nothing of it is at work. T3 also moves it on when
-// background work of the thread ends.
-export const lastWordOf = (id) => Effect.gen(function* () {
+// background work of the thread ends. `busy`: called where something of it still is.
+export const lastWordOf = (id, busy = Effect.void) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
   const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"]);
   const thread = shown.code === 0 ? JSON.parse(shown.stdout).thread : null;
-  if (!idle(thread, id)) return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
-  return thread.updatedAt;
+  if (idle(thread, id)) return thread.updatedAt;
+  if (thread) yield* busy;
+  return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
 });
 export const confirmStop = (id) => Effect.asVoid(lastWordOf(id));
+// The end of the session `name` of the run `id`. T3 has the end of its step, and `over`, the last word of its thread, which
+// also moves on when a person pins the thread or gives it a title. So that one counts only for a session whose background
+// work a look has seen (`busyAfter`).
+const background = (id) => `background/${id}/`;
+export const busyAfter = (id, name) => T3.store.entry(background(id) + name, S.Boolean).set(true);
+export const endOfSession = (id, name, over) => Effect.gen(function* () {
+  const word = Date.parse(over);
+  if (Option.isSome(yield* T3.store.entry(background(id) + name, S.Boolean).get)) return word;
+  const step = (yield* showRun(id)).steps.find((s) => s.name === name);
+  return Math.min(word, Date.parse(step?.endedAt) || word);
+});
 
 const cancelling = (id) => T3.store.entry(`cancellation/${id}`, S.Literals(["draining", "idle"]));
 const checkAgents = (steps, cancelled) => Effect.gen(function* () {
@@ -200,16 +213,25 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   return true;
 });
 
-// A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Its log is
-// its trace (`traceOf`). So the step says right before the shell where that log goes (`starting`), beside the log of the last
-// attempt whose script had `begun`.
+// A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Its trace lies
+// beside its log (`traceOf`). So the step says right before the shell where that log goes (`starting`). An attempt whose shell
+// still waits can begin its script later, so all of them stay. `begun`: the log of the last script that has.
 const scripts = (id) => `scripts/${id}/`;
 const Logs = S.Array(S.String);
 export const scriptOf = (id, name) => Effect.gen(function* () {
   const entry = T3.store.entry(scripts(id) + name, Logs);
+  const logs = Option.getOrNull(yield* entry.get) ?? [];
   let begun;
-  for (const log of Option.getOrNull(yield* entry.get) ?? []) if ((yield* traceOf(log)).begun) begun = log;
-  return { begun, starting: (log) => entry.set([...(begun ? [begun] : []), log]) };
+  for (const log of logs) if ((yield* traceOf(log)).begun) begun = log;
+  return { begun, starting: (log) => entry.set([...logs, log]) };
+});
+
+// Nobody can always tell who changed a checkout while the run `id` was away. Then a person says it: with `command` its present
+// state counts as the run's, and any other state doesn't. `yes`: whether they have.
+const accepted = (id) => `accepted/${id}/`;
+export const acceptanceOf = (id, worktree, state) => Effect.gen(function* () {
+  const key = accepted(id) + createHash("sha256").update(JSON.stringify([worktree, state])).digest("hex").slice(0, 16);
+  return { yes: Option.isSome(yield* T3.store.entry(key, S.Boolean).get), command: `t3 workflow store set '${key}' true` };
 });
 
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
@@ -220,7 +242,8 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const { key } of yield* T3.store.entries(scripts(id), Logs)) yield* T3.store.entry(key, Logs).delete;
+  for (const [prefix, schema] of [[scripts(id), Logs], [accepted(id), S.Boolean], [background(id), S.Boolean]])
+    for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
 });

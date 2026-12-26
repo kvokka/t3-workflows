@@ -51,8 +51,8 @@ lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them.
 A command finds a program by the issue that this server keeps for it. Write it there, on the issue of a milestone, or on the
 issue of a member. If you detach an issue from its parent, a command there has no effect on the program or the epic. If another program on this server has the same ID, `/t3 resume` starts nothing and says so.
 
-A run adds the two lines right after it opens an issue. If you wrote so much there by then that they no longer fit, the run
-pauses with `has no room for what the run has to add` and leaves your text alone. Shorten the text, then resume the run with
+A run adds the two lines right after it opens an issue. If they no longer fit beside a long text of yours, the run
+pauses with `has no room for what the run has to add`. Your text stays. Shorten it, then resume the run with
 `t3 workflow resume <run>`.
 
 ### Check an issue without proof

@@ -35,10 +35,10 @@ const folderOf = (logs, name) => Effect.promise(async () => {
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, seconds, prints) =>
+const logged = (command, log, cwd, expect, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, prints });
+    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, expect, prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
@@ -88,7 +88,7 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 const startOf = (run, name, setup, at) => Effect.gen(function* () {
   if (!at) return { start: yield* onBranch(setup), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? afterScript(setup, at.head, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
+  return { start: yield* (begun ? afterScript(run, setup, at.head, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
@@ -103,7 +103,7 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, pr
     if (proof) yield* proof.delete;
     const log = join(folder, "ci.log");
     yield* starting(log);
-    const run = yield* logged(ci, log, worktree, budgets.ci, prints);
+    const run = yield* logged(ci, log, worktree, start, budgets.ci, prints);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
@@ -132,7 +132,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         const log = join(yield* folderOf(logs, name), "check.log");
         const { start, starting } = yield* startOf(id, name, setup, last);
         yield* starting(log);
-        const ran = yield* logged(one.command, log, worktree, CHECK_SECONDS, prints);
+        const ran = yield* logged(one.command, log, worktree, start, CHECK_SECONDS, prints);
         const left = yield* tree(worktree);
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));

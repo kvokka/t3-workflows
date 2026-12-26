@@ -93,7 +93,7 @@ and adds an encrypted copy of the input to one of them.
 4. Save a copy of `input-key` in your password manager. Without this file, nobody can open the sealed
    copies or prove the comments.
 
-The next run adds the copy. Each run signs with the key in the settings at its start. A later change of the settings
+The next run adds the copy. An issue that a run without a key opened gets a signature with its next plan. Each run signs with the key in the settings at its start. A later change of the settings
 has no effect on a run at work. A run that writes on GitHub first tries the key and ends if it can't sign.
 
 Anybody who gets `input-key` can read the input in these comments. To resume on a new server, give it the

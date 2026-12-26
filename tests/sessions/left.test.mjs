@@ -2,28 +2,38 @@
 // stop between the two, for a pause or with the server.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, refused, replay } from "../support/runtime.mjs";
+import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("left");
 after(cleanup);
 const { beginExecution, endExecution, startedSessions } = await import("../../workflows/src/engine/executions.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
+let parts = 0;
 
 // The log of Git has whole seconds. So the project and the work of a session get times of their own, minutes before its end.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const dated = (project, date, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
   { cwd: project, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: date } }).trim();
 const work = ({ project }, date = ago(1)) => dated(project, date, "commit", "--allow-empty", "-qm", "feat: work");
+const rebase = ({ project }) => git(project, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-qi", "HEAD~1");
+// A folder of a person from before, outside of the checkout.
+const folder = ({ project }) => {
+  mkdirSync(`${project}-theirs`);
+  writeFileSync(join(`${project}-theirs`, "app"), "theirs");
+  return `${project}-theirs`;
+};
 // A run whose body begins again over its journal, as after a pause. `restart`: in a new process of the server.
-// `linked`: in a linked worktree of the repository `main`.
-const paused = (name, { linked, ...options } = {}) => {
+// `linked`: in a linked worktree of the repository `main`. `reftable`: Git keeps the branches and its logs in tables.
+const paused = (name, { linked, reftable, ...options } = {}) => {
   process.env.GIT_COMMITTER_DATE = ago(2);
   const main = repo(name, options);
+  if (reftable) execFileSync("sh", ["-ec", "rm -rf .git; git init -q --ref-format=reftable -b main; git add .; git commit --allow-empty -qm 'test: start'"], { cwd: main });
   const project = linked ? `${main}-linked` : main;
   if (linked) git(main, "worktree", "add", "-qb", "topic", project);
   delete process.env.GIT_COMMITTER_DATE;
@@ -38,7 +48,7 @@ const paused = (name, { linked, ...options } = {}) => {
       return yield* attempt(id, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout });
     }));
   };
-  return { main, project, history, pass, file: join(project, "personal") };
+  return { main, project, history, checkout, pass, file: join(project, "personal") };
 };
 
 test("a pause or a restart between the look at a checkout and the start of its session leads to another look, and one after the start to none", async () => {
@@ -66,7 +76,8 @@ test("a pause or a restart between the look at a checkout and the start of its s
 const over = () => { commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, updatedAt: new Date(Date.now() - 4999).toISOString() }; };
 
 // The session `coder-1` commits and leaves the file `work`, and T3 stops before the run has seen that. `commit` makes the commit.
-const stopped = async (scene, { result, commit = work } = {}) => {
+// `at`: the program that the run asks as T3 stops, `git` for the checkout or `t3` for the thread before that.
+const stopped = async (scene, { result, commit = work, at = "git" } = {}) => {
   const { project, history, pass } = scene;
   let started = 0;
   T3.agent = history.agent(() => {
@@ -76,13 +87,19 @@ const stopped = async (scene, { result, commit = work } = {}) => {
     utimesSync(join(project, "work"), new Date("2040-01-01"), new Date("2040-01-01"));
     commit(scene);
     over();
-    commands.on = (command, args) => command === "git" && args.includes("--porcelain=v2") ? refused("the server stopped") : undefined;
+    commands.on = (command, args) => command === at && ["--porcelain=v2", "thread"].some((arg) => args.includes(arg)) ? refused("the server stopped") : undefined;
     return result ?? { outcome: "done", value: "done", thread: { threadId: "writer" } };
   });
-  await assert.rejects(pass(), /the server stopped/);
+  await assert.rejects(pass(), at === "git" ? /the server stopped/ : /Agent stop unconfirmed/);
   commands.on = null;
   await setTimeout(20);
   return { left: git(project, "rev-parse", "HEAD"), again: async (restart) => { const { left } = await pass({ restart }); assert.equal(started, 1); return left; } };
+};
+// What a person does whom the error tells that all of it belongs to the run.
+const accept = async (going) => {
+  const said = await going.then(assert.fail, ({ message }) => message);
+  const [, key, value] = /first run t3 workflow store set '(accepted\/[^']+)' (true)$/.exec(said) ?? assert.fail(said);
+  records.set(key, JSON.parse(value));
 };
 
 test("what changes after the thread of a session did something last belongs to nobody, also once a pause or a restart lies in between, and the session's own work goes on", async (t) => {
@@ -99,30 +116,45 @@ test("what changes after the thread of a session did something last belongs to n
     // An archive keeps the time of a file.
     ["restored", ({ file }) => { writeFileSync(file, "notes"); utimesSync(file, old, old); }, ({ file }) => rmSync(file)],
     ["deleted", ({ project }) => rmSync(join(project, "kept"))],
+    // A move keeps the time of each file in a folder, and Git's index alone knows of the last one.
+    ["moved", (scene) => renameSync(folder(scene), join(scene.project, "personal")), ({ project }) => rmSync(join(project, "personal"), { recursive: true })],
+    ["swapped", (scene) => { rmSync(join(scene.project, "conf"), { recursive: true }); renameSync(folder(scene), join(scene.project, "conf")); }],
+    ["renamed", ({ project }) => git(project, "mv", "conf", "lib")],
+    ["unlisted", ({ project }) => git(project, "rm", "-q", "--cached", "kept")],
     ["commit", ({ project }) => mine(project), back],
     ["commit, failed", ({ project }) => mine(project), back, cut],
     ["packed commit", ({ project }) => { mine(project); pack(project); }, back],
     // The commit is as old as the session's, and Git makes no object for the move.
     ["merge", ({ project }) => merge(project), back],
     ["packed merge", ({ project }) => { merge(project); pack(project); }, back],
+    ["reftable commit", ({ project }) => mine(project), back],
+    ["reftable, cut in a rebase", ({ project }) => mine(project), back, { ...cut, during: rebase }],
     ["other branch", ({ project }) => { git(project, "switch", "-qc", "mine"); mine(project); }, ({ project }) => git(project, "switch", "-q", "main")],
   ]) {
-    const scene = paused(`late-${kind.replace(/\W+/g, "-")}`, { files: { kept: "x" } });
+    const scene = paused(`late-${kind.replace(/\W+/g, "-")}`, { files: { kept: "x", "conf/app": "x" }, reftable: kind.startsWith("reftable") });
     const { project } = scene;
-    const { left, again } = await stopped(scene, { result, commit: () => {
+    const { during, ...ending } = result ?? {};
+    const { left, again } = await stopped(scene, { ...(result && { result: ending }), commit: () => {
       work(scene);
       git(project, "branch", "other", git(project, "commit-tree", "-p", "HEAD", "-m", "docs: other", "HEAD^{tree}"));
+      during?.(scene);
     } });
+    const branch = during ? "(detached)" : "main";
     change(scene);
     const now = git(project, "rev-parse", "HEAD");
-    const found = now === left ? `${kind === "deleted" ? "kept" : "personal"} in \\S+ is newer` : `HEAD in \\S+ stood at ${left} then, and at ${now} since`;
+    const found = now === left ? "(?:kept|personal|conf/app|lib/app|personal/app) in \\S+ is newer" : `HEAD in \\S+ stood at ${left} then, and at ${now} since`;
     for (const restart of [true, false])
       await assert.rejects(again(restart), new RegExp(`The session coder-1 ended at \\S+, and ${found}.*Move that away`), kind);
-    // A file that comes back is as new as the change.
-    if (!undo) continue;
-    undo(scene);
+    // Some changes have no way back that a file system would show. A person can say so, and it counts for this state alone.
+    if (undo) undo(scene);
+    else {
+      await accept(again(true));
+      writeFileSync(join(project, "more"), "notes");
+      await assert.rejects(again(true), /Move that away/, kind);
+      rmSync(join(project, "more"));
+    }
     const seen = await again(true);
-    assert.deepEqual([seen.head, seen.branch, seen.dirty], [left, "main", 1], kind);
+    assert.deepEqual([seen.head, seen.branch, seen.dirty], [left, branch, Number(git(project, "status", "--porcelain", "-uall").split("\n").length)], kind);
   }
 });
 
@@ -150,16 +182,20 @@ test("where Git does not show whether a checkout moved after its session, the ru
     change(scene);
     const now = git(scene.project, "rev-parse", "HEAD");
     assert.notEqual(now, left);
-    await assert.rejects(again(true), new RegExp(`The session coder-1 ended at \\S+, and Git does not show where HEAD in \\S+ stood then\\. It is at ${now} now.*cancel this run and go on in a new one`), kind);
+    await assert.rejects(again(true), new RegExp(`The session coder-1 ended at \\S+, and Git does not show where HEAD in \\S+ stood then\\. It is at ${now} now.*Move that away`), kind);
+    await accept(again(true));
+    assert.equal((await again(true)).head, now, kind);
   }
   for (const [kind, commit, meanwhile] of [
     ["quiet", undefined, () => {}], ["quiet-foreign-date", foreign, () => {}],
     // Git can pack a repository by itself, with the branch of the session or right after it.
     ["packed", undefined, ({ project }) => git(project, "gc", "--quiet")],
     ["packed-before", ({ project }) => { foreign({ project }); git(project, "gc", "--quiet"); }, () => {}],
-    ["cut-in-a-rebase", ({ project }) => { work({ project }); git(project, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-qi", "HEAD~1"); }, () => {}],
+    ["cut-in-a-rebase", (scene) => { work(scene); rebase(scene); }, () => {}],
+    ["file-named-HEAD", (scene) => { writeFileSync(join(scene.project, "HEAD"), "x"); git(scene.project, "add", "HEAD"); work(scene); }, ({ project }) => git(project, "gc", "--quiet")],
+    ["reftable", undefined, ({ project }) => git(project, "branch", "mine")],
   ]) {
-    const scene = paused(`sure-${kind}`);
+    const scene = paused(`sure-${kind}`, { reftable: kind === "reftable" });
     const { again, left } = await stopped(scene, { ...(commit && { commit }) });
     meanwhile(scene);
     assert.equal((await again(true)).head, left, kind);
@@ -170,6 +206,32 @@ test("where Git does not show whether a checkout moved after its session, the ru
   git(scene.main, "switch", "-qc", "mine");
   git(scene.main, "commit", "--allow-empty", "-qm", "docs: mine");
   assert.equal((await again(true)).head, left);
+});
+
+test("a change inside a submodule is a change of the checkout, for the end of a session and for the state it left", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  for (const change of [(part) => writeFileSync(join(part, "deep"), "mine"), (part) => git(part, "commit", "--allow-empty", "-qm", "docs: mine")]) {
+    const scene = paused(`outer-${++parts}`);
+    git(scene.project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(`part-${parts}`, { files: { deep: "x" } }), "part");
+    dated(scene.project, ago(1.5), "commit", "-qm", "feat: add a part");
+    scene.checkout.at = await tree(scene.project).run();
+    const { again } = await stopped(scene);
+    change(join(scene.project, "part"));
+    await assert.rejects(again(true), /part in \S+ is newer/);
+    const seen = await tree(scene.project).run();
+    writeFileSync(join(scene.project, "part/deep"), "again");
+    assert.notDeepEqual(await tree(scene.project).run(), seen);
+  }
+});
+
+test("a session ends with its own work, also when T3 gives its thread a later time for a new title or a pin", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  const scene = paused("pinned");
+  const { again, left } = await stopped(scene, { at: "t3" });
+  git(scene.project, "commit", "--allow-empty", "-qm", "docs: mine");
+  scene.history.ended.set("coder-1", commands.threads.writer.updatedAt);
+  commands.threads.writer.updatedAt = new Date().toISOString();
+  await assert.rejects(again(true), new RegExp(`HEAD in \\S+ stood at ${left} then`));
 });
 
 test("the background work of a session is its own until its thread has nothing at work any more", async (t) => {

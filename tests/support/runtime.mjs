@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess, { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -126,6 +126,14 @@ const lookedAt = (file, args) => {
 // The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
 const TRIED = ["git worktree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true"];
 const tried = new Map();
+// The product asks Git for the origin of a checkout with nearly each call of GitHub. The answer comes from the settings of
+// the repository and of the person, as the tests write them, so the same settings give it once.
+const settingsAt = (cwd) => {
+  const own = join(cwd, ".git");
+  const shared = statSync(own, { throwIfNoEntry: false })?.isFile() ? join(/^gitdir: (.+)$/m.exec(readFileSync(own, "utf8"))[1], "../..") : own;
+  const files = [join(shared, "config"), process.env.GIT_CONFIG_GLOBAL];
+  return files.every((file) => file && existsSync(file)) ? [cwd, ...files.map((file) => readFileSync(file, "utf8"))].join("\0") : undefined;
+};
 // The same for the hook of reviews. A run asks it about two calls of a tool before each session that only reads, and it
 // answers the same for the same words.
 const askHook = (args, rest, done) => ({ stdin: { on: () => {}, end: (input) => {
@@ -135,6 +143,8 @@ const askHook = (args, rest, done) => ({ stdin: { on: () => {}, end: (input) => 
 } } });
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
+  // Node keeps each call of a mock with all it was given. A process that grows takes longer to start another one.
+  childProcess.execFile.mock.resetCalls();
   const done = rest.pop();
   checkRepeat(file, args);
   checkLock(file, args);
@@ -148,8 +158,10 @@ mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const send = (reply) => reply instanceof Refusal ? done({ code: reply.code }, reply.stdout, reply.stderr)
     : done(null, typeof reply === "string" ? reply : JSON.stringify(reply), "");
   const child = { stdin: { on: () => {}, write: () => {}, end: () => {} } };
-  if (reply === undefined && TRIED.includes([file, ...args].join(" ")) && !played(file)) {
-    const known = `${process.env.PATH} ${file}`;
+  const line = [file, ...args].join(" ");
+  const known = reply !== undefined || played(file) ? undefined
+    : TRIED.includes(line) ? `${process.env.PATH} ${file}` : line === "git remote get-url origin" ? settingsAt(rest[0].cwd) : undefined;
+  if (known !== undefined) {
     if (tried.has(known)) return done(...tried.get(known)), child;
     return execFile(file, args, ...rest, (...said) => { tried.set(known, said); done(...said); });
   }
@@ -343,22 +355,29 @@ export const beforeStep = (name, act) => {
   });
   T3.step = Object.assign(watch(step), { try: watch(step.try) });
 };
-// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started.
+// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started,
+// and the time at which each step `ended`.
 let journalled;
 export const replay = () => {
   const journal = new Map();
   const seen = new Set();
   const sessions = new Set();
-  journalled = () => [...new Set([...journal.keys(), ...sessions])].map((name) => ({ name, status: journal.has(name) ? "completed" : "running" }));
+  const attempts = new Map(), ended = new Map();
+  journalled = () => [...new Set([...journal.keys(), ...sessions, ...attempts.keys()])].map((name) =>
+    ({ name, status: journal.has(name) ? "completed" : "running", attempts: attempts.get(name) ?? 1, endedAt: ended.get(name) ?? null }));
   const once = (name, _, body) => effect(async () => {
     assert.ok(!seen.has(name), `duplicate step ${name}`);
     seen.add(name);
-    if (!journal.has(name)) journal.set(name, structuredClone(await body.exit()));
+    if (!journal.has(name)) {
+      attempts.set(name, (attempts.get(name) ?? 0) + 1);
+      journal.set(name, structuredClone(await body.exit()));
+      ended.set(name, new Date().toISOString());
+    }
     return structuredClone(journal.get(name));
   });
   T3.step = fakeStep(once);
   const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
-  return { agent, journal, sessions, run: (body) => { seen.clear(); return body.run(); } };
+  return { agent, journal, sessions, ended, run: (body) => { seen.clear(); return body.run(); } };
 };
 
 export const records = new Map();

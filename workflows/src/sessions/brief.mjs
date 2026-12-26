@@ -5,7 +5,7 @@ import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { headAt, newerPath, Tree, tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { onBranch } from "../runs/ownership.mjs";
-import { lastWordOf } from "../runs/runs.mjs";
+import { acceptanceOf, busyAfter, endOfSession, lastWordOf } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
 
@@ -51,21 +51,25 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   yield* step(`${name}/checkout/${id}`, { returns: Schema.String, retry: READ_RETRY },
     Effect.flatMap(startedSessions(runId), (started) => started.includes(name) ? Effect.succeed(id) : look));
 });
-// The worktree as the session `name` left it, whose thread did something last at `over`. Until then every change counts as
-// the session's, also one by its background work. A pause or a restart can follow before this look, and what is newer
-// belongs to somebody else.
+// The worktree as the session `name` left it, whose thread did something last at `over`. `live`: the session has ended in this
+// execution of the body, so nothing lies between. Otherwise a pause or a restart can have come before this look. Until its
+// end every change counts as the session's, also one by its background work, and what is newer can belong to somebody else.
 const SOON = 5000; // ms after that time in which a change still counts as the session's
-const leftBy = (runId, name, worktree, over) => step(`${name}/left`, { returns: Tree, retry: READ_RETRY }, Effect.gen(function* () {
+const leftBy = (runId, name, worktree, over, live) => step(`${name}/left`, { returns: Tree, retry: READ_RETRY }, Effect.gen(function* () {
   const left = yield* tree(worktree);
+  if (live) return left;
+  const { yes, command } = yield* acceptanceOf(runId, worktree, left);
+  if (yes) return left;
+  const end = yield* endOfSession(runId, name, over);
+  if (Date.now() <= end + SOON) return left;
   // After the look, so that a change during it is late as well.
-  const end = Date.parse(over) + SOON;
-  const path = yield* newerPath(worktree, end);
-  const { head, now } = yield* headAt(worktree, end);
+  const path = yield* newerPath(worktree, end + SOON);
+  const { head, now } = yield* headAt(worktree, end + SOON);
   if (!path && head === now && now === left.head) return left;
-  const ended = `The session ${name} ended at ${over}, and`;
-  if (path || head) return yield* theirs(runId, Effect.fail(new Error(`${ended} ${path ? `${path} in ${worktree} is newer` : `HEAD in ${worktree} stood at ${head} then, and at ${now} since`}`)));
-  return yield* Effect.fail(new Error(`${ended} Git does not show where HEAD in ${worktree} stood then. It is at ${now} now. ` +
-    "The next session could take what somebody else committed there for its own. Check the commits, then cancel this run and go on in a new one"));
+  const found = path ? `${path} in ${worktree} is newer`
+    : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then. It is at ${now} now`;
+  return yield* Effect.mapError(theirs(runId, Effect.fail(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}`))),
+    ({ message }) => new Error(`${message}. If all of it belongs to the run, first run ${command}`));
 }));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
@@ -95,23 +99,30 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   }
   const writes = checkout && !reads;
   // Ends once the thread of `ended` has nothing at work. Gives the worktree as that left it, undefined for one that only reads.
-  const idle = (at, { thread: ended }) => Effect.gen(function* () {
-    const over = yield* step(`${at}/idle`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(ended?.threadId));
-    return writes ? yield* leftBy(runId, at, checkout.worktree, over) : undefined;
+  const idle = (at, { thread: ended }, live) => Effect.gen(function* () {
+    const over = yield* step(`${at}/idle`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(ended?.threadId, busyAfter(runId, at)));
+    return writes ? yield* leftBy(runId, at, checkout.worktree, over, live) : undefined;
+  });
+  // Whether the session `at` ends in this execution of the body. One that T3 had started before can have ended at any time.
+  const session = (at, given) => Effect.gen(function* () {
+    const { begun } = executionOf(runId);
+    const live = !begun.has(at);
+    const ended = yield* T3.agent.try(at, given);
+    begun.add(at);
+    return [ended, live];
   });
   if (writes) yield* standsIn(runId, name, checkout);
-  let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
-  executionOf(runId).begun.add(name);
+  let [result, live] = yield* session(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
   // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
   // can read a brief or a revision file, which go with the run.
   if (result.outcome === "done") {
-    const left = yield* idle(name, result);
+    const left = yield* idle(name, result, live);
     if (copy.workspace) yield* closeCopy(runId, name);
     if (left) result = { ...result, left };
   } else if (writes && result.thread) {
     // The next attempt goes on with this. Without a proof that the session has ended nobody knows what it still changes.
     const over = yield* step.try(`${name}/unfinished`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(result.thread.threadId));
-    if (over.outcome === "done") result = { ...result, left: yield* leftBy(runId, name, checkout.worktree, over.value) };
+    if (over.outcome === "done") result = { ...result, left: yield* leftBy(runId, name, checkout.worktree, over.value, live) };
   }
   // Its own thread goes on where a new session could not. What only a person can mend is left to the next session, which
   // asks the owner.
@@ -120,9 +131,9 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     if (refusal) {
       const { timeout, quiet, returns } = options;
       if (writes) yield* standsIn(runId, `${name}/laws-fix`, { ...checkout, at: result.left, since: undefined });
-      let again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
-      executionOf(runId).begun.add(`${name}/laws-fix`);
-      const mended = yield* idle(`${name}/laws-fix`, again.thread ? again : result);
+      let again;
+      [again, live] = yield* session(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
+      const mended = yield* idle(`${name}/laws-fix`, again.thread ? again : result, live);
       if (mended) again = { ...again, left: mended };
       const left = yield* refusalFor(`${name}/laws-fixed`, place, place.next);
       // From here on the first result is of a commit that nobody could review. So the attempt has failed unless the new

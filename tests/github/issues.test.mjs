@@ -130,6 +130,11 @@ test("a task whose issue somebody deleted or moved to another repository gets a 
       gone.add(last);
       hub.remove(last);
       const next = `${hub.url}/issues/${n}`;
+      // The number of the gone one stands in nobody's way, for the store knows whose it was.
+      const { on: usual } = hub;
+      hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : usual(args, go);
+      await assert.rejects(start(), /reply lost/);
+      hub.on = usual;
       for (let again = 0; again < 2; again++) assert.equal(await start(), next);
       assert.match(hub.issues.get(next).body, signed("Build it"));
       hub.rewrite(next, "My edit", "My title");

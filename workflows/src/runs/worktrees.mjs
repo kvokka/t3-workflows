@@ -1,6 +1,6 @@
 // The worktrees a run makes for itself or borrows: created under a lock, marked with their creator, set up by the
 // project's scripts, and removed only when they are the run's own.
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { exec, forgetTrace, runScript, traceOf } from "../engine/exec.mjs";
@@ -8,9 +8,10 @@ import { t3Path } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
-import { git, gitFor, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
+import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
-import { afterScript, canonical, claim, madeFor, MARK, markOf, onBranch, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { canonical, claim, madeFor, MARK, markOf, onBranch, privateDir, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { acceptanceOf } from "./runs.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
 
@@ -62,29 +63,32 @@ export const worktreePath = (repo, branch, create = false) => Effect.gen(functio
   return join(yield* canonical(parent), branch.replace("/", "-"));
 });
 
-// The scripts of a new worktree can write anywhere in it, so each starts only where the setup left it. Git's private folder has
-// that state from the end of one script to the start of the next, also between two attempts. Without it, no script has begun
-// and the worktree is as Git made it. `fresh`: Git made it just now, with whatever a hook of the project left there.
-const setUp = (repo, path, branch, base, fresh) => Effect.gen(function* () {
-  const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-setup");
-  const trace = `${file}-script`;
+// The scripts of a new worktree can write anywhere in it. So none may begin where a person has changed something since the
+// setup was last at work there. That was the end of a script whose step has no result (`trace`). Without one, the setup has
+// kept the state after its last script. Before the first, Git made the worktree with the hooks of the project (`MARK`). A
+// worktree without an uncommitted path has nothing to lose.
+const setUp = (repo, path, branch, base, owner, fresh) => Effect.gen(function* () {
+  const own = yield* privateDir(path);
+  const [file, trace] = ["t3-setup", "t3-setup-script"].map((name) => join(own, name));
   const place = { project: repo, worktree: path, branch };
   const keep = (state) => tryPromise(async () => {
     await writeFile(`${file}.new`, JSON.stringify(state));
     await rename(`${file}.new`, file);
     await forgetTrace(trace);
   });
-  if (fresh) yield* keep(yield* tree(path));
-  else if ((yield* traceOf(trace)).begun) yield* keep(yield* afterScript(place, base, trace));
-  else {
+  if (!fresh) {
     const found = yield* onBranch(place, base);
-    const kept = yield* tryPromise(() => readFile(file, "utf8").catch(optional));
-    if (!isDeepStrictEqual(found, kept ? JSON.parse(kept) : { head: base, branch, dirty: 0 }))
-      return yield* Effect.fail(new Error(`${path} changed while its setup waited, and the scripts could overwrite that. Move your work away, then retry.`));
+    const { begun, ended } = yield* traceOf(trace);
+    const [kept, made] = yield* tryPromise(() => Promise.all([readFile(file, "utf8").catch(optional), stat(join(own, MARK))]));
+    const since = begun ? ended : made.mtimeMs;
+    const same = !found.dirty || (kept && !begun ? isDeepStrictEqual(found, JSON.parse(kept)) : since === undefined || !(yield* newerPath(path, since)));
+    const { yes, command } = yield* acceptanceOf(owner.id, path, found);
+    if (!same && !yes) return yield* Effect.fail(new Error(`${path} changed while its setup waited, and the scripts could overwrite that. ` +
+      `Move your work away, then retry. If all of it belongs to the setup, first run ${command}`));
+    yield* keep(found);
   }
   for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
-    yield* onBranch(place, base);
-    const ran = yield* runScript(script.command, path, { trace });
+    const ran = yield* runScript(script.command, path, { trace, expect: yield* onBranch(place, base) });
     yield* keep(yield* tree(path));
     if (ran.code !== 0) return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
   }
@@ -129,7 +133,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
-    if (!place && pending) yield* setUp(repo, path, branch, base, !listed);
+    if (!place && pending) yield* setUp(repo, path, branch, base, owner, !listed);
     if (place) yield* switchTo(path, branch, listed.branch ?? "", owner.lender);
     return path;
   });

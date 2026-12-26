@@ -2,12 +2,12 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { exec, traceOf } from "../engine/exec.mjs";
+import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { commonDir, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, gitFor, newerPath, tree } from "../git/tree.mjs";
-import { binding, byKey, settled, showRun } from "./runs.mjs";
+import { git, newerPath, tree } from "../git/tree.mjs";
+import { acceptanceOf, binding, byKey, settled, showRun } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
@@ -33,11 +33,13 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
 // for this checkout: `markOf` in the file `MARK` there. Removing and recreating the checkout loses that proof.
 export const MARK = "t3-workflow";
 export const markOf = (path, creator) => `${creator}\n${path}`;
+// Git's private folder for this checkout, once nothing works there any more: neither a post-checkout hook nor a script that
+// outlived its worker. What a caller sees of the checkout after that is no half of something.
+export const privateDir = (path) => Effect.flatMap(afterOthers(path, "git", ["rev-parse", "--absolute-git-dir"]), ({ code, stdout, out }) =>
+  code === 0 ? Effect.succeed(stdout.replace(/\n$/, "")) : Effect.fail(new Error(`git rev-parse in ${path}: ${out.trim()}`)));
 export const madeFor = (path, creator) => Effect.gen(function* () {
-  const proven = (dir) => tryPromise(async () => (await readFile(join(dir, MARK), "utf8").catch(optional)) === markOf(path, creator));
-  if (yield* proven(yield* git(path, "rev-parse", "--absolute-git-dir"))) return true;
-  // The creator leaves it under the lock of the worktree, after the post-checkout hook. A replay can come before that.
-  return yield* proven(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"));
+  const file = join(yield* privateDir(path), MARK);
+  return yield* tryPromise(async () => (await readFile(file, "utf8").catch(optional)) === markOf(path, creator));
 });
 // A person can have put another worktree at the place of one that a workflow made.
 export const verifyMade = (path, creator) => Effect.gen(function* () {
@@ -78,18 +80,20 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   return current;
 });
 
-// The checkout after a script whose step has no result, by the `trace` of that script. Its files stay there, and nobody can
-// tell them from what a person made meanwhile. It makes no commit, and what is newer than its end belongs to somebody else.
-export const afterScript = (place, head, trace) => Effect.gen(function* () {
+// The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. Its files stay there,
+// and nobody can tell them from what a person made meanwhile. What is newer than its end can belong to somebody else, and so
+// can a commit after `head`.
+export const afterScript = (id, place, head, trace) => Effect.gen(function* () {
   const { worktree } = place;
-  // It can outlive its worker.
-  const waited = yield* exec("true", [], worktree, undefined, worktree);
-  if (waited.code) return yield* Effect.fail(new Error(`Cannot lock ${worktree}: ${waited.out.trim()}`));
-  const found = yield* onBranch(place, head);
+  yield* privateDir(worktree); // the script can outlive its worker
+  const found = yield* onBranch(place);
+  const { yes, command } = yield* acceptanceOf(id, worktree, found);
+  if (yes) return found;
   const { ended } = yield* traceOf(trace);
   const late = ended === undefined ? null : yield* newerPath(worktree, ended);
-  if (late) return yield* Effect.fail(new Error(`A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer. Move your work away, then retry.`));
-  return found;
+  if (found.head === head && !late) return found;
+  return yield* Effect.fail(new Error(`${late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer` : `Expected ${worktree} at ${head} after a script, found ${found.head}`}. ` +
+    `Move your work away, then run t3 workflow resume ${id}. If all of it belongs to the run, first run ${command}`));
 });
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.

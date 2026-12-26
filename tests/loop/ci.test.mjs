@@ -1,14 +1,16 @@
 // The full CI of a project and the checks a coder asks for, run for real in a temporary repository. The tests cover the
 // budgets and the gate they take, the result they leave, and which one can count.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { records, replay } from "../support/runtime.mjs";
 
+const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
 const { finalGate } = await import("../../workflows/src/program/completion.mjs");
@@ -137,13 +139,14 @@ test("a repeated script takes no commit and no file that somebody made after the
     ["ci", (n, ci) => ciOf(n, { ...step, ci }).run(), false],
     ["ci, cut short", (n, ci) => ciOf(n, { ...step, ci }).run(), true],
     ["ci without its log", (n, ci) => ciOf(n, { ...step, ci: `${ci}; rm "$0"` }).run(), false],
+    ["ci, cut short without its log", (n, ci) => ciOf(n, { ...step, ci: `rm -f "$0"; ${ci}` }).run(), true],
     ["check", (n, command) => checksOf(n, [{ command, why: "try" }], step).run(), false],
   ].map(([name, run, cut], n) => [name, (command) => run(n + 10, command), cut])) {
     const command = `echo generated > output${cut ? "; test -e ../again || { touch ../again; kill -9 $PPID; }" : ""}`;
     rmSync(join(worktree, "../again"), { force: true });
     await run(command);
     git("commit", "--allow-empty", "-qm", "docs: mine");
-    await assert.rejects(run(command), new RegExp(`Expected main in \\S+ at ${at.head}`), name);
+    await assert.rejects(run(command), new RegExp(`Expected \\S+ at ${at.head} after a script, found \\S+\\. Move your work away, then run t3 workflow resume paint`), name);
     git("reset", "-q", "--soft", at.head);
     await setTimeout(20); // the clock of a file system ticks every few milliseconds
     writeFileSync(personal, "mine");
@@ -156,6 +159,53 @@ test("a repeated script takes no commit and no file that somebody made after the
     await assert.rejects(run(command), /reply lost/).finally(() => { delete records.set; });
     for (let again = 0; again < 2; again++) assert.equal([await run(command)].flat()[0].left.dirty, 1, name);
     rmSync(output);
+  }
+});
+
+test("where nobody can tell what a script left from what came later, a person can say that it is all of the run, for that state alone", async () => {
+  const at = await tree(worktree).run();
+  // A file that is gone has the time of its folder, and nobody commits in place of a script.
+  for (const [n, ci, dirty] of [[20, "rm -f fixture", 1], [21, "git commit --allow-empty -qm generated", 0]]) {
+    const run = () => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at, ci }).run();
+    await run();
+    await setTimeout(20);
+    write("personal", "mine");
+    rmSync(join(worktree, "personal"));
+    const said = await run().then(assert.fail, ({ message }) => message);
+    const [, key] = /If all of it belongs to the run, first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(said) ?? assert.fail(said);
+    records.set(key, true);
+    write("personal", "mine");
+    await assert.rejects(run(), /Move your work away/);
+    rmSync(join(worktree, "personal"));
+    assert.equal((await run()).left.dirty, dirty);
+    git("reset", "-q", "--hard", at.head);
+  }
+});
+
+test("a script that has to wait for a place begins only where the checkout is still as the run saw it", async () => {
+  const at = await tree(worktree).run();
+  const places = runFiles("project-ci");
+  mkdirSync(places, { recursive: true });
+  const free = () => { try { execFileSync("flock", ["-n", worktree, "true"]); return true; } catch { return false; } };
+  for (const [change, back] of [
+    [() => write("personal", "mine"), () => rmSync(join(worktree, "personal"))],
+    [() => git("commit", "--allow-empty", "-qm", "docs: mine"), () => git("reset", "-q", "--soft", at.head)],
+  ]) {
+    const held = [0, 1].map((n) => spawn("flock", [join(places, String(n)), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] }));
+    await Promise.all(held.map((one) => once(one.stdout, "data")));
+    const run = () => ciOf(30, { ...options, setup: { worktree, branch: "main" }, at, ci: "echo ran > output" }).run();
+    const running = assert.rejects(run(), /Could not run the script in .*The checkout changed while the script waited/);
+    while (free()) await setTimeout(10);
+    change();
+    for (const one of held) one.stdin.end();
+    await running;
+    assert.ok(!existsSync(join(worktree, "output")));
+    // The script never began, so its next attempt needs the state of before as well.
+    await assert.rejects(run(), /^Error: Expected a clean main in/);
+    back();
+    assert.equal((await run()).left.dirty, 1);
+    rmSync(join(worktree, "output"));
+    records.clear();
   }
 });
 

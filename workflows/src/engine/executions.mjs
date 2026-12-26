@@ -6,9 +6,8 @@ import { exec } from "./exec.mjs";
 
 const executions = new Map();
 // `id`: the name of the present execution. `begun`: the sessions that this process knows T3 has started. `again`: the
-// process has seen the body before. The empty one is for what runs outside a run.
-const NONE = { id: "", begun: new Set(), again: true };
-export const executionOf = (runId) => executions.get(runId) ?? NONE;
+// process has seen the body before. An empty one is for what runs outside a run.
+export const executionOf = (runId) => executions.get(runId) ?? { id: "", begun: new Set(), again: true };
 export const beginExecution = (runId) => {
   const before = executions.get(runId);
   const execution = { id: randomUUID().slice(0, 8), begun: before?.begun ?? new Set(), again: !!before };

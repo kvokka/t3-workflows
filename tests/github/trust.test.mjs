@@ -107,7 +107,8 @@ test("an issue is a request only while trusted people wrote all of its title and
 test("the list, the issue and every call belong to the repository of the checkout's origin, whatever gh would choose", async () => {
   const hub = fakeGitHub("https://github.com/o/shop");
   const asked = [];
-  hub.on = (args, go, { env }) => (asked.push(env.GH_REPO), go());
+  // A query by the address of an issue names its repository itself.
+  hub.on = (args, go, { env }) => (asked.push(env?.GH_REPO ?? args.find((arg) => arg.startsWith("url="))?.split("/").slice(3, 5).join("/")), go());
   const url = `${hub.url}/issues/1`;
   await readRequest("/o/shop", url).run();
   assert.deepEqual(new Set(asked), new Set(["o/shop"]));

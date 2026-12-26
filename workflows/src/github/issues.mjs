@@ -6,7 +6,7 @@ import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
 import { beginningLine, createdText, CREATION, digestOf, newestOf, withoutBeginning } from "./proven.mjs";
-import { amend, isDue, noteText, sending } from "./texts.mjs";
+import { amend, noteText, sending, textAt } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -16,11 +16,11 @@ export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, 
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
 const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url title body ${HISTORY} ${RENAMES} } } }`;
 const resource = (cwd, query, url) => Effect.gen(function* () {
-  yield* ownUrl(cwd, url);
+  const origin = yield* ownUrl(cwd, url);
   const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
   if (!data.resource?.url) return yield* Effect.fail(new Error(`No issue at ${url}`));
   // By the address of an issue, GitHub also gives a pull request.
-  yield* ownUrl(cwd, data.resource.url);
+  yield* ownUrl(cwd, data.resource.url, origin);
   return data.resource;
 });
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
@@ -192,7 +192,11 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
     if (held.fresh) yield* noteText(url, url, words);
-    yield* (yield* isDue(cwd, url, url, words)) ? written(run, cwd, held, mark, words) : settled(run, cwd, url, mark);
+    const at = yield* textAt(cwd, url, url, words);
+    if (at === "due") yield* written(run, cwd, held, mark, words);
+    // An edit that brought words of the run has ended the creation as well.
+    else if (at === "arrived") yield* Effect.andThen(noteText(url, url, words), endBeginning(url, mark));
+    else yield* settled(run, cwd, url, mark);
     return url;
   });
 

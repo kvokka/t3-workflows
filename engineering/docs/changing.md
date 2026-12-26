@@ -32,7 +32,7 @@ stored results. The code between the steps runs once more after each pause and r
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
 - The T3 server starts a process for each command, and the larger the server, the longer that takes. Ask Git once for what
-  a step needs. `originOf` and `commonDir` answer without a process for as long as they can.
+  a step needs and pass the answer on.
 - Run a script that takes minutes through `live`. It adds what the script prints to the run's page once a minute.
 
 | You need | Use | On failure |
@@ -62,7 +62,9 @@ A step can run twice when T3 stops between the effect and the record of its resu
    They reserve its key first.
 8. Pass `checkout` to a session that writes in a worktree, with the state it has to find there as `at`. Its result has the
    state it left as `left`. `onBranch` with `creator` refuses another worktree in its place, also after a pause of days. Pass `lender` to a child that gets a worktree of its parent.
-9. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
+9. After a session or a script, accept the state of the checkout through `leftBy`, `afterScript`, or `setUp`. They find out
+   [who changed it](architecture.md#who-changed-a-checkout) after a stop.
+10. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
    made there in another way.
 
 ## Sessions
