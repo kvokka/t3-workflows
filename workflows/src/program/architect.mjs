@@ -102,8 +102,9 @@ export const architect = (c) =>
               quiet: QUIET,
               commits: commitsOf(PROGRAM, run.id, issue),
             }));
+        if (!draft) return draft; // the owner ended the run, whatever the last session left
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
-          programChanges(setup, branch, draft ? turn.left() : undefined, prd, draft?.done, run.id));
+          programChanges(setup, branch, turn.left(), prd, draft.done, run.id));
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {

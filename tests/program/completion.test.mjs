@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
-import { assertReviewBrief, beforeStep, fakeAgent, git, records } from "../support/runtime.mjs";
+import { assertReviewBrief, beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 const { checkedGate, ciOf } = await import("../../workflows/src/ci/ci.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
@@ -448,4 +448,18 @@ test("a roadmap that the architect left uncommitted goes back to the architect, 
   beforeStep("plan-files-1", () => write(p.platform, "ROADMAP.md", "Export more"));
   await assert.rejects(p.plans(text, () => (write(p.platform, "ROADMAP.md", "Export now"), plan), plan), /with 1 uncommitted paths as they were, found .*changed since\. Move your work away/);
   assert.equal(p.briefs.length, 1);
+});
+
+test("a program that the owner ends after a failed planning session ends, whatever that session left", async (t) => {
+  const p = product();
+  const { ask } = T3;
+  t.after(() => { T3.ask = ask; delete commands.threads.lost; });
+  commands.threads.lost = { threadId: "lost", status: "completed", activeRunId: null };
+  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+  const plans = p.plans(text);
+  T3.agent = fakeAgent(() => {
+    write(p.platform, "ROADMAP.md", "Half a plan");
+    return { outcome: "failed", reason: "the agent did not return a result: it ended", thread: { threadId: "lost" } };
+  });
+  await assert.rejects(plans, /architect gave no result/);
 });

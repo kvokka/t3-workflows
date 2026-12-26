@@ -49,8 +49,8 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
   for (const [repo, path] of Object.entries(places)) {
     const base = planning[repo];
     if (repo === PLATFORM) {
-      const { head } = yield* asLeft(id, onBranch({ worktree: path, branch, base, ...(left ? { left } : { clean: true }) }, left?.head));
-      if (left) refused.push(unfinished(path, left));
+      const { head } = yield* asLeft(id, onBranch({ worktree: path, branch, base, left }, left.head));
+      refused.push(unfinished(path, left));
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
         if (!prd) return false;
@@ -65,7 +65,7 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
       })));
       heads[PLATFORM] = head;
     } else {
-      const seen = left?.beside?.[path];
+      const seen = left.beside?.[path];
       if (seen) yield* asLeft(id, onBranch({ worktree: path, branch: seen.branch, creator: branch }, seen.head));
       if (seen && seen.branch !== branch) refused.push(`Planning left ${repo} on ${seen.branch}. Switch ${path} back to ${branch}.`);
       const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
