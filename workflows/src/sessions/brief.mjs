@@ -105,11 +105,14 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     const over = yield* step(`${at}/idle`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(ended?.threadId, busyAfter(runId, at)));
     return writes ? yield* leftBy(runId, at, began, over) : undefined;
   });
-  // `persist` has seen by now that the thread of the attempt before has stopped.
+  // `persist` has seen by now that the thread of the attempt before has stopped. The result says what that one left
+  // (`earlier`), since this attempt can fail to start.
+  let earlier;
   if (writes && checkout.since?.ended) {
     const { name: before, thread: id } = checkout.since.ended;
     const over = yield* step(`${before}/ended`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(id, busyAfter(runId, before)));
-    checkout = { ...checkout, since: { ...checkout.since, left: yield* leftBy(runId, before, { worktree: checkout.worktree }, over) } };
+    earlier = yield* leftBy(runId, before, { worktree: checkout.worktree }, over);
+    checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
   if (writes) yield* standsIn(runId, name, checkout);
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
@@ -144,6 +147,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
       result = { ...(why && (left.value || again.outcome === "done") ? { ...unstarted(why), ...(mended && { left: mended }) } : again), thread: again.thread ?? result.thread };
     }
   }
+  if (earlier) result = { ...result, earlier };
   return result.thread ? { ...result, thread: { ...result.thread, place } } : result;
 });
 

@@ -300,6 +300,7 @@ workflows never delete a value marked *stays*.
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt | Until the clean-up of the run |
 | `accepted/<run>/<state>` | `runs` | With `true`, a person says that this state of a checkout belongs to the run | Until the clean-up of the run |
+| `accepted/after-<run>/<state>` | `runs` | The same for a checkout that a cancelled loop left, when another loop goes on there | Stays |
 | `background/<run>/<session>` | `runs` | A look found the thread at work after the session had given its result | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |

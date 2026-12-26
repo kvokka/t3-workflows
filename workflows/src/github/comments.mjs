@@ -154,7 +154,10 @@ export const markRead = (cwd, batch) =>
 // one. Also its own account (`by`) and the number of the newest comment (`after`).
 const saidOn = (run, at, issue, mark) => Effect.gen(function* () {
   const { comments: { nodes }, account } = yield* issueComments(at, issue, OWN);
-  return { url: (yield* proven(issue, nodes, yield* identityOf(run))).find((c) => markerLine(c.body) === mark)?.url, by: account, after: newestIn(nodes) };
+  const said = (yield* proven(issue, nodes, yield* identityOf(run))).find((c) => markerLine(c.body) === mark);
+  // One whose reply got lost has its address from here on, or a copy could take its place later.
+  if (said) yield* noteSaid(issue, said.body, said.url);
+  return { url: said?.url, by: account, after: newestIn(nodes) };
 });
 export const commented = (...args) => Effect.map(saidOn(...args), ({ url }) => url);
 // A comment of the run `run` on an issue, one per marker; its address.

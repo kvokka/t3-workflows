@@ -25,17 +25,19 @@ beforeEach(async () => {
   rmSync(ciLogs("cut"), { recursive: true, force: true });
 });
 const write = (file, text) => writeFileSync(join(worktree, file), text);
-// The run `cut` kept its last word before the `steps`, and somebody cancelled it in the last one.
+// The run `cut` kept its last word before the `steps`, and somebody cancelled it in the last one. Its clean-up gave up, so each
+// run that goes on for it cleans up first.
 const cancelled = (steps, kept = at) => {
   records.set("review-loop/runs/cut", { task: "Paint", base: at.head, branch: "main", worktree, common: join(worktree, ".git"), history: [], gaps: [],
     evidence: [], feedback: "", answers: [], round: 1, ...(kept && { at: kept }) });
   commands.runs.cut = { run: { runId: "cut", workflow: "review-loop", status: "cancelled", endedAt: "then" },
-    steps: [{ name: "keep-coder-1", kind: "step", status: "completed" }, ...steps, { name: "onEnd", kind: "step", status: "completed" }] };
+    steps: [{ name: "keep-coder-1", kind: "step", status: "completed" }, ...steps, { name: "onEnd", kind: "step", status: "failed", attempts: 4 }] };
+  records.set("cancellation/cut", "draining");
 };
 const goOn = async () => (await placeOf({ project: worktree, parent: { branch: "main", epic: {} } }, await inherit("cut").run(), `next-${++tries}`).run().finally(() => {
   for (const key of [...records.keys()]) if (key.startsWith("worktrees/")) records.delete(key);
 })).at;
-const accept = (said) => records.set(/first run t3 workflow store set '(accepted\/cut\/\w+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
+const accept = (said) => records.set(/first run t3 workflow store set '(accepted\/after-cut\/\w+)' true$/.exec(said)?.[1] ?? assert.fail(said), true);
 // The log of Git has whole seconds, so right after the end it can leave open where HEAD stood.
 const MOVED = /^(?:Error: )?The run cut was cut short at \S+, and (?:HEAD in \S+ stood at \w+ then, and at \w+ since|Git does not show where HEAD in \S+ stood then)\./;
 const script = { status: "cancelled", kind: "step", threadId: null };

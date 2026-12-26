@@ -31,7 +31,7 @@ export const vouchedFor = (run, issue, text, { by, after }) => Effect.gen(functi
 // GitHub has given the comment with that text the address `url`.
 export const noteSaid = (issue, body, url) => {
   const digest = digestOf(body.trimEnd());
-  return note(issue, ({ said = [], ...held }) => ({ ...held, said: [...said.filter((one) => one.digest !== digest || one.url), { digest, url }] }));
+  return note(issue, ({ said = [], ...held }) => ({ ...held, said: [...said.filter((one) => one.digest !== digest || (one.url && one.url !== url)), { digest, url }] }));
 };
 // The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One
 // that is under way keeps its word and its place. `after`: the number of the newest issue there. `words`: the digest of the

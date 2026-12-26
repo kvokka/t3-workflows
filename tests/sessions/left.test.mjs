@@ -304,7 +304,8 @@ test("a session whose end nobody could see at first gives the next attempt its o
       return unseen ? { ...shown, status: "waiting", pendingBackgroundTasks: [{ taskId: "saving" }] } : refused("HTTP 503");
     };
     T3.agent = history.agent(() => {
-      if (started++) return { outcome: "done", value: "done", thread: { threadId: "second" } };
+      // The next attempt never starts, and the one after that does.
+      if (started++) return started === 2 ? { outcome: "failed", reason: "the agent could not be started: no sign-in" } : { outcome: "done", value: "done", thread: { threadId: "third" } };
       writeFileSync(join(project, "work"), "of the session");
       shown.updatedAt = new Date(Date.now() - 4999).toISOString();
       return { outcome: "failed", reason: "the agent's turn was cut short: the server went away", thread: { threadId: "writer" } };
@@ -315,7 +316,7 @@ test("a session whose end nobody could see at first gives the next attempt its o
     }), attempt(`unseen-${n}-run`, name, { client: "codex", preset: "coder", brief: `Paint it.${more}`, checkout: { ...checkout, since } })), { runId: `unseen-${n}-run`, cwd: project, where: "", who: "" }));
     if (theirs) await assert.rejects(going, /The session coder-1 ended at \S+, and personal in \S+ is newer/, `${n}`);
     else assert.equal((await going).left.dirty, 1, `${n}`);
-    assert.equal(started, theirs ? 1 : 2, `${n}`);
+    assert.equal(started, theirs ? 1 : 3, `${n}`);
   }
 });
 

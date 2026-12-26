@@ -57,10 +57,9 @@ const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
 const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
   r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new Error(`git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`)));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
-// For the `check` of a script that had to wait: whether the checkout is still as the run saw it, in all that `seen` names.
+// For the `check` of a script that had to wait: whether the checkout is still as the run saw it.
 export const stillAt = (cwd, seen) => async () => {
-  const now = await treeIn(cwd);
-  if (!Object.entries(seen).every(([field, value]) => isDeepStrictEqual(now[field], value))) throw new Error(`${cwd} changed while a script waited for its turn. Move your work away, then resume the run`);
+  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw new Error(`${cwd} changed while a script waited for its turn. Move your work away, then resume the run`);
 };
 
 // Whether somebody touched one of these files after `time`, in milliseconds.

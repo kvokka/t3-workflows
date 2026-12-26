@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { commands, records, validate } from "../support/runtime.mjs";
+import { commands, git, records, validate } from "../support/runtime.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
@@ -199,15 +199,18 @@ test("a script of a stand that has to wait for its turn begins only where each r
   const s = stand(t, { members: ["api"] });
   const say = (name) => `echo ${name} >> ../ran`;
   const { "stack-build": build, "stack-up": up, "stack-e2e": tests } = Object.fromEntries(["stack-build", "stack-up", "stack-e2e"].map((name) => [name, say(name)]));
-  for (const [n, [script, changed]] of [[build, s.root], [up, s.root], [up, s.repos.api], [tests, s.root]].entries()) {
+  const write = (path) => ({ change: () => writeFileSync(join(path, "personal"), "mine"), back: () => rmSync(join(path, "personal")) });
+  const move = (path) => ({ change: () => git(path, "switch", "-qc", "mine"), back: () => { git(path, "switch", "-q", "-"); git(path, "branch", "-qD", "mine"); } });
+  for (const [n, [script, changed, { change, back }]] of [[build, s.root, write(s.root)], [up, s.root, write(s.root)], [up, s.repos.api, write(s.repos.api)],
+    [tests, s.root, write(s.root)], [tests, s.repos.api, move(s.repos.api)]].entries()) {
     const at = s.milestone(n + 1, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } }, { "stack-build": build, "stack-up": up, "stack-e2e": tests, "stack-down": "true" });
     writeFileSync(join(s.root, "../ran"), "");
     // The run has seen the repositories by then, and the shell of the script waits for the lock.
-    commands.on = (file, args) => { if (file === "sh" && args.includes(script)) writeFileSync(join(changed, "personal"), "mine"); };
+    commands.on = (file, args) => { if (file === "sh" && args.includes(script)) change(); };
     await assert.rejects(s.check(at), new RegExp(`${changed} changed while a script waited for its turn\\. Move your work away`), script);
     commands.on = null;
     assert.ok(!readFileSync(join(s.root, "../ran"), "utf8").includes(script.split(" ")[1]), script);
-    rmSync(join(changed, "personal"));
+    back();
     // Once the work has gone, the step runs again and the script begins.
     s.restart();
     s.qa = states("pass");

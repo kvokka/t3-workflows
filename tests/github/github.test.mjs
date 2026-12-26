@@ -159,6 +159,11 @@ test("a comment counts by its own address or by what the run was about to send, 
   await assert.rejects(say("abc"), /offline/);
   hub.on = null;
   assert.deepEqual([await say("abc"), hub.written.length, await found()], [hub.written[0].url, 1, "abc"]);
+  // Nobody's copy takes its place later, now that the run has found it.
+  assert.equal(await say("def"), hub.written[1].url);
+  hub.comment(url, hub.written[0].body, { forged: true });
+  hub.issues.get(url).comments.shift();
+  assert.equal(await found(), "def");
   // Somebody had the same words there before a request that never arrived.
   records.clear();
   hub = shop();

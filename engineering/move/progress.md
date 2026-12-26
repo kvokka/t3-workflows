@@ -2,29 +2,35 @@
 
 A session with a compacted context goes on from here. This page gives the newest state alone.
 
-## Cycle 7, implementer turn
+## Cycle 8, implementer turn
 
-The [latest review](reviews/6.md) left six findings open. Each one holds, so the review file has no objection.
+The [latest review](reviews/7.md) left five findings open. Each one holds, so the review file has no objection.
 
 ### Done
 
 | Finding | What holds now |
 | --- | --- |
-| 36 | A run looks at when the paths of a checkout and its `HEAD` changed. Whatever came after the end of a session or a script belongs to a person, and the run asks before it goes on. The [architecture](../docs/architecture.md) has this under "Who changed a checkout" |
-| 37 | An edit that restores a marker or a signature works on the newest text of the person and keeps the whole of it. T3's store has each such edit before it goes out. Without room for both, the run leaves the text alone and says why |
-| 38 | The run tries every address the store knows for a task before it opens another issue. The check before a run does the same |
-| 39 | The state that setup expects stays in the store until the script has begun |
-| 40 | The suite and the trial start far fewer processes, and the played runs no longer start T3's command line to ask for each other. The full check passes three times in a row beside the work under which the last cycle's code failed. See the [measurements](../docs/tests.md#limits-of-a-scenario) |
-| 41 | The test puts the writes of the server between the two queries of the reader by itself |
+| 36 | The five seconds follow the end of the session, which T3's journal has beside the last word of the thread. A pin or a new title has no effect on it |
+| 37 | The store has the account of each edit. A look and the write after it go out with one token, so no change of account can come between |
+| 39 | Each script of a setup begins from the state that the run compared, also after its wait for the lock. The shell with the locks notes the end of a script, whatever ended it. Where that shell went down too, a person decides |
+| 42 | The value `true` in the store says that a checkout belongs to a run. No other value does |
+| 43 | A run makes at most six edits in one attempt. It then stops with an error and keeps what the next attempt needs to put the last words back |
 
-Independent attacks followed on these changes in two rounds. Each serious case they found has a fix with a test. The
-[decisions](../docs/decisions.md) and the architecture have the limits that stay.
+Independent reviews of these changes found the same mistakes elsewhere:
 
-The [evidence](evidence.md) comes from the commit `517d67e`, the last one that changes the workflows.
+- The last CI of an epic and of a program looked at the checkout twice, and the scripts of a stand didn't look after their
+  wait.
+- A failed session that T3 couldn't show, and a cancelled loop, handed their checkout on without a check.
+- A comment counted by its text and by any account of the server. It now counts by its address.
+- Settings of Git hid changes from the run.
+
+Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift.
+
+The [evidence](evidence.md) comes from the last commit that changes the workflows.
 
 ### Next
 
-The reviewer turn of cycle 7.
+The reviewer turn of cycle 8.
 
 ### To tell the owner
 

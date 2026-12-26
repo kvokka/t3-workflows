@@ -105,7 +105,8 @@ export const afterScript = (id, place, at, trace) => Effect.gen(function* () {
 // it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (worktree, found, { run: id, at, end }) => Effect.gen(function* () {
   if (isDeepStrictEqual(found, at) || (!found.dirty && found.head === at?.head)) return;
-  const { yes, command } = yield* acceptanceOf(id, worktree, found);
+  // The clean-up of that run can come after this word, so it has a place of its own.
+  const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, found);
   if (yes) return;
   const path = end === null ? null : yield* newerPath(worktree, end);
   const { head, now } = end === null ? {} : yield* headAt(worktree, end);
