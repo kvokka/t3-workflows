@@ -235,7 +235,7 @@ List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave
 | `checkouts/<branch><path>` | How the last session or script of a run left a checkout |
 
 The remaining prefixes hold data the workflows need to recover: `children/`, `started-by/`, `cancellation/`, `ci-proof/`,
-`run-settings/`, `scripts/`, `stashes/`, `left/`, `setup/`, `background/`, `accepted/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
+`run-settings/`, `scripts/`, `stashes/`, `left/`, `setup/`, `background/`, `accepted/`, `closed/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
 `program-stops/`, `github-starts/`, `github-stops/`, and `github-commands/`.
 
 ## Issues and pull requests

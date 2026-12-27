@@ -98,6 +98,12 @@ test("an epic that this machine or GitHub stops at its start keeps its input for
   assert.deepEqual(kept("unread"), { planReviewers: [], ciCycles: 7 });
 });
 
+test("an epic that gets a worktree for a repository it doesn't have starts no session and leaves every checkout alone", async (t) => {
+  const { api, platform, run, sessions } = stage(t);
+  await assert.rejects(run("astray", { worktrees: { platform, appi: api } }), /`worktrees` has appi, and the repositories of the epic are platform, api/);
+  assert.deepEqual([sessions.size, git(api, "branch", "--show-current"), git(api, "worktree", "list").split("\n").length], [0, "main", 1]);
+});
+
 test("the text of an issue that trusted people wrote is the task of the epic, kept with the owner's input", async (t) => {
   const { hub, run, sessions } = stage(t);
   hub.issue(issue, { title: "build", body: "in blue", lastEditedAt: "2025-01-02T00:00:00Z", edits: ["Owner"], renames: ["owner"] });

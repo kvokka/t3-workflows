@@ -17,7 +17,7 @@ beforeEach(() => {
   records.clear();
   closed = false;
   beginExecution("run");
-  watch("run", "https://github.com/o/shop/issues/1", Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+  watch("run", "https://github.com/o/shop/issues/1", Effect.sync(() => closed), () => new Error("closed"));
 });
 afterEach(() => {
   commands.on = null;

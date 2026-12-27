@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { delimiter, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git } from "../support/runtime.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 
+const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
 const { checkPushAddress, hostOf } = await import("../../workflows/src/project/host.mjs");
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const { TESTED } = await import("../../workflows/src/project/programs.mjs");
@@ -216,4 +217,26 @@ test("a push may go to the repository of the pull request under another name of 
     if (passes) await checked;
     else await assert.rejects(checked, /A push from \S+shop to its origin goes to git@work:o\/shop\.git, and its pull request belongs to https:\/\/github\.com\/o\/shop\.git/);
   }
+});
+
+test("a loop asks for an author in the checkout it works in, and an epic on the branch it switches that to", async (t) => {
+  const { add, dir, project } = machine(t);
+  add("mkdir", "rmdir");
+  const linked = join(dir, "linked");
+  git(project, "worktree", "add", "-qb", "work", linked);
+  git(project, "config", "extensions.worktreeConfig", "true");
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tuseConfigOnly = true\n");
+  const named = (path) => { for (const [key, value] of [["name", "t"], ["email", "t@example.org"]]) git(path, "config", "--worktree", `user.${key}`, value); };
+  const place = () => placeOf({ project, worktree: linked, task: "Work" }, undefined, "loop").run();
+  named(project);
+  await assert.rejects(place(), /Git has no author for commits in \S+linked/);
+  git(project, "config", "--worktree", "--unset", "user.name");
+  named(linked);
+  assert.equal((await place()).worktree, linked);
+  // The settings can give an author for one branch.
+  records.clear();
+  git(linked, "config", "--worktree", "--unset", "user.name");
+  writeFileSync(join(dir, "main"), "[user]\n\tname = t\n");
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[user]\n\tuseConfigOnly = true\n[includeIf "onbranch:work"]\n\tpath = ${join(dir, "main")}\n`);
+  await assert.rejects(worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), linked, { id: "test" }).run(), /Git has no author for commits in \S+linked/);
 });

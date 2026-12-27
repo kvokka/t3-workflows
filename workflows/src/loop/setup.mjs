@@ -2,9 +2,10 @@
 import { exec } from "../engine/exec.mjs";
 import { patiently } from "../engine/network.mjs";
 import { parsed } from "../engine/secrets.mjs";
-import { forPerson } from "../engine/step.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
+import { authorIn } from "../project/host.mjs";
 import { lastWord, noted, takenOver } from "../runs/checkouts.mjs";
 import { ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
@@ -28,6 +29,7 @@ export const placeOf = (input, inherited, id, { again } = {}) =>
     const checked = verifyTree(project, worktree);
     const common = yield* parent ? asLeft(id, checked) : checked;
     if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
+    yield* tryPromise(() => authorIn(worktree)); // a checkout can have an author of its own
     yield* claim(worktree, { id, parent: parent?.run, workflow: LOOP, key: parent?.key });
     // The run that lends a worktree says which branch it handed over (`onBranch` below).
     const branch = parent?.branch ?? (again ? inherited.branch : yield* git(worktree, "branch", "--show-current"));

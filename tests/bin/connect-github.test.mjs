@@ -55,7 +55,8 @@ esac\n`, 0o755);
 case "$*" in
   'api --paginate --slurp repos/'*'/hooks?per_page=100') test -e '${home}/fault' && rm '${home}/fault' && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
     cat '${home}/hooks';;
-  'api --method '*' --input -') ${echoes ? `{ ${echoes}; } >&${echoTo}; exit 1` : "true"}; echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
+  'api --method '*' --input -') test -e '${home}/cut' && { test -s '${home}/cut' && cp '${home}/cut' '${home}/hooks'; echo "connection reset by peer" >&2; exit 1; }
+    ${echoes ? `{ ${echoes}; } >&${echoTo}; exit 1` : "true"}; echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
   *) echo "unexpected gh $*" >&2; exit 1;;
 esac\n`, 0o755);
   for (const [name, origin] of Object.entries(repositories)) {
@@ -64,7 +65,7 @@ esac\n`, 0o755);
   }
   write(file(".config/t3-workflows/settings.toml"), "[commands.repositories]\n" +
     Object.keys(repositories).map((name) => `"${name}" = "~/code/${name}"\n`).join(""));
-  const connect = () => new Promise((resolve) => execFile(process.execPath, [TOOL],
+  const connect = (...args) => new Promise((resolve) => execFile(process.execPath, [TOOL, ...args],
     { cwd: home, env: { HOME: home, T3CODE_HOME: "~/server", GH_TOKEN: "gho_private", PATH: `${file("bin")}:${process.env.PATH}` } },
     (error, stdout, stderr) => {
       assert.doesNotMatch(stdout + stderr, /(?<!\[)secret|gho_/); // whoever has the address may call it, and the token is the person's
@@ -72,7 +73,8 @@ esac\n`, 0o755);
       const sent = lines.flatMap((line, i) => i % 2 ? [] : [{ args: line, hook: JSON.parse(lines[i + 1]) }]);
       resolve({ code: error?.code ?? 0, stdout, stderr, sent });
     }));
-  return { connect, requests, url, fault: () => write(file("fault"), "") };
+  // `cut(hooks)`: the next write loses its answer, and GitHub has these webhooks after it, or those of before.
+  return { connect, requests, url, fault: () => write(file("fault"), ""), cut: (hooks) => write(file("cut"), hooks ? JSON.stringify(hooks) : "") };
 };
 
 test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async (t) => {
@@ -97,6 +99,26 @@ test("a webhook at the address that was off or got no comments is told as connec
 test("a list of webhooks that GitHub gives at the second try connects the repository", async (t) => {
   const { connect, fault } = await setup(t);
   fault();
+  const { code, stdout } = await connect();
+  assert.deepEqual([code, stdout], [0, "o/shop: connected\n"]);
+});
+
+test("an argument, and a call for help, change nothing", async (t) => {
+  const { connect, requests } = await setup(t, { hooks: [[{ id: 33, active: true, events: ["issue_comment"], config: { url: OLD } }]] });
+  for (const [arg, code] of [["--help", 0], ["-h", 0], ["--dry-run", 2], ["o/shop", 2]]) {
+    const said = await connect(arg);
+    assert.deepEqual([said.code, said.sent, requests], [code, [], []], arg);
+    assert.match(said.stdout + said.stderr, /It takes no arguments/);
+  }
+});
+
+test("a webhook that GitHub took without an answer is connected, and one that it never got is not", async (t) => {
+  const { connect, cut, url } = await setup(t);
+  cut();
+  const lost = await connect();
+  assert.equal(lost.code, 1);
+  assert.match(lost.stderr, /^o\/shop: not connected: connection reset by peer/);
+  cut([[other, { id: 2, active: true, events: ["issue_comment"], config: { url } }]]);
   const { code, stdout } = await connect();
   assert.deepEqual([code, stdout], [0, "o/shop: connected\n"]);
 });

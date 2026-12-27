@@ -47,7 +47,7 @@ A test must finish within `TEST_BUDGET_SECONDS`, 20 seconds by default. Make a s
 belong to the owner.
 
 `tests/reporter.mjs` prints the failures, their captured output, and the counts. It also fails the run for a skipped
-test, a `test.todo`, a file without a test, and a test that took longer than its budget.
+test and for a `test.todo`. A file has to run a test and to end after its last one. A test that took longer than its budget fails too.
 
 ## Find the place for a test
 

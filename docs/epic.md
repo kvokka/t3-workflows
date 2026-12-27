@@ -87,8 +87,8 @@ again for a [request](#requests).
 ### Requests
 
 A repository that needs something from another one sends a request. The other repository builds it and answers
-`done`, or answers `refused` with a reason. No review begins in a repository while a request to it has no answer. A request that comes
-during the review goes to the next loop there.
+`done`, or answers `refused` with a reason. Once the CI of a loop passes, each open request to it needs an answer before
+the review. The next loop there takes a later one.
 
 After the loops the epic starts those again that owe an answer or haven't read one, up to three times.
 

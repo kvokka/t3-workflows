@@ -63,7 +63,7 @@ export const checkPush = async (path, tries = 1) => {
 export const accessOf = (paths, { pushes } = {}) => tryPromise(async () => {
   const authors = await Promise.all(paths.map(authorIn));
   if (pushes) await Promise.all(paths.map((path) => checkPush(path)));
-  return forPeople(`commits by ${[...new Set(authors)].join(", ")}`);
+  return forPeople(authors.length ? `commits by ${[...new Set(authors)].join(", ")}` : "its programs are there");
 });
 export const hostOf = (paths, { pushes, ...needs }) =>
   Effect.andThen(tryPromise(() => checkPrograms(needs)), accessOf(paths, { pushes }));

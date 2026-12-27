@@ -62,7 +62,7 @@ test("no run starts another one once somebody has closed its issue, and one that
   beginExecution("w1");
   t.after(() => endExecution("w1"));
   let closed = false;
-  watch("w1", "https://github.com/o/shop/issues/1", Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+  watch("w1", "https://github.com/o/shop/issues/1", Effect.sync(() => closed), () => new Error("closed"));
   const inputs = [];
   T3.start = fakeStart((_, input) => (inputs.push(input), { runId: `c${inputs.length}` }));
   const start = (name) => launch(waiting, name, LOOP, `w1/${name}`, { project: "/o/app", task: "t", parent: { branch: "main" } }).run();
@@ -220,10 +220,10 @@ test("a result counts only from a run that completed, or that stopped and says s
 });
 
 test("the end of a run takes what it noted of its scripts, its sessions and the word of a person with it, and nothing of another run", async () => {
-  const kept = ["scripts/w10/ci-1", "accepted/w10/1a2b", "background/w10/coder-1", "left/w10/coder-1", "looks/w10/coder-1/hints"];
+  const kept = ["scripts/w10/ci-1", "accepted/w10/1a2b", "background/w10/coder-1", "left/w10/coder-1", "looks/w10/coder-1/hints", "closed/w10"];
   // A person can have typed something else than the command from the error gives.
-  for (const [key, value] of [["scripts/w1/ci-1", { logs: ["/logs/ci.log"] }], ["accepted/w1/1a2b", "yes"], ["background/w1/coder-1", true], ["left/w1/coder-1", { head: "a", branch: "main", dirty: 0 }], ["looks/w1/coder-1/hints", "(none)"],
-    [kept[0], { logs: ["/logs/ci.log"] }], [kept[1], true], [kept[2], true], [kept[3], { head: "a", branch: "main", dirty: 0 }], [kept[4], "(none)"]]) records.set(key, value);
+  for (const [key, value] of [["scripts/w1/ci-1", { logs: ["/logs/ci.log"] }], ["closed/w1", true], ["accepted/w1/1a2b", "yes"], ["background/w1/coder-1", true], ["left/w1/coder-1", { head: "a", branch: "main", dirty: 0 }], ["looks/w1/coder-1/hints", "(none)"],
+    [kept[0], { logs: ["/logs/ci.log"] }], [kept[1], true], [kept[2], true], [kept[3], { head: "a", branch: "main", dirty: 0 }], [kept[4], "(none)"], [kept[5], true]]) records.set(key, value);
   await finishWork({ id: "w1", outcome: "completed" }).run();
-  assert.deepEqual([...records.keys()].filter((key) => /^(?:scripts|accepted|background|left|looks)\//.test(key)), kept);
+  assert.deepEqual([...records.keys()].filter((key) => /^(?:scripts|accepted|background|left|looks|closed)\//.test(key)), kept);
 });

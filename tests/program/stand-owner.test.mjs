@@ -194,6 +194,24 @@ for (const left of ["no file", "an empty file"]) test(`a milestone that leaves $
   assert.equal(s.git("show", `${PROGRAM}:PRD.md`), "# Export and import");
 });
 
+test("a milestone of a program whose branch had lost the goal before is merged only once the goal is back", async (t) => {
+  const s = stand(t);
+  const start = s.commit("PRD.md", "# Export and import");
+  s.git("rm", "-q", "PRD.md");
+  s.git("commit", "-qm", "docs: move the goal");
+  const at = s.milestone(1, {});
+  Object.assign(at.c, { input: { ...at.c.input, goal: "PRD.md" }, setup: { ...at.c.setup, bases: { platform: start } } });
+  const end = await s.check(at);
+  assert.equal((await s.settle(at, end, (spec, _, details) => (assert.match(details, /PRD\.md has no text at \w+/), "again"))).choice, "again");
+  s.restart();
+  s.git("restore", "--source", start, "--", "PRD.md");
+  s.git("add", "PRD.md");
+  s.git("commit", "-qm", "docs: put the goal back");
+  const mended = await s.check({ c: at.c, stored: end.stored }, undefined, end.next);
+  s.restart();
+  assert.equal((await s.settle(at, mended, () => "merge", { round: 1 })).choice, "merge");
+});
+
 test("a milestone that leaves a link in the place of the roadmap is not offered for merge, since no other one could start", async (t) => {
   const s = stand(t);
   const at = s.milestone(1, {});

@@ -157,7 +157,8 @@ export default workflow(
       if (!request.trim())
         return yield* end(issue && input.task === undefined && read.value.text === null ? untrusted(read.value) : "the run has no task: give `task`, or `issue` to take it from");
       const { repos } = config.value;
-      const names = Object.keys(repos);
+      const names = Object.keys(repos), astray = Object.keys(input.worktrees ?? {}).filter((name) => !names.includes(name));
+      if (astray.length) return yield* end(`\`worktrees\` has ${astray.join(", ")}, and the repositories of the epic are ${names.join(", ")}`);
       // The plan can give any of them a task, and it costs sessions. The step `host` has tried the platform.
       const access = parent ? null : yield* step.try("access", { returns: S.String, asks: true }, accessOf(names.filter((name) => name !== PLATFORM).map((name) => repos[name].path), { pushes }));
       if (access?.outcome === "failed") return yield* end(access.reason);

@@ -34,7 +34,7 @@ import { endStuck, Resume, resumeOf } from "./src/program/resume.mjs";
 import { stopOnCancel, stopStands } from "./src/program/stack.mjs";
 import { checkOf } from "./src/program/stand.mjs";
 import { cancelHandoff, chainOf, stopUrl, successorKey } from "./src/program/stop.mjs";
-import { goalPath, ROADMAP } from "./src/project/goal.mjs";
+import { checkGoalText, goalPath, ROADMAP } from "./src/project/goal.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
@@ -93,7 +93,7 @@ export default workflow(
       const input = { ...request };
       const settings = yield* settingsOf(input, run);
       const { identity } = settings.commands;
-      const invalid = invalidLimits(input);
+      const invalid = invalidLimits(input) ?? (input.goal.trim() ? undefined : "The program has no goal: give a text, or the file of the repository that holds it, as `goal`");
       if (invalid) return yield* stop(invalid);
       const id = input.program ?? run.id.slice(0, 8);
       const chain = input.chain?.first ?? run.id;
@@ -114,7 +114,8 @@ export default workflow(
       });
       // This machine or GitHub can lack something, and the next run needs the input all the same.
       if (input.issue && !input.chain) yield* keepInput("keep-request", { workflow: PROGRAM, id, run: run.id, issue: input.issue }, ProgramInput, input);
-      const host = yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: true, pushes: true, identity }));
+      const host = yield* step.try("host", { returns: S.String }, Effect.tap(hostOf([input.project], { github: true, pushes: true, identity }),
+        () => input.program ? Effect.void : tryPromise(() => checkGoalText(input.project, input.goal, input.base))));
       if (host.outcome === "failed") return yield* refuse(input.issue, host.reason, publicStep(run.id, "host", "This machine lacks something the program needs"));
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
@@ -195,6 +196,8 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
+      // An earlier run can have reached the goal, or ended while it delivered that. A merge from here on would take in the half of what this one plans and builds.
+      if (input.program) yield* step("gh-drafts", { returns: S.Array(S.String) }, draftsAgain(run.id, branch, [input.project, ...Object.values(setup.repos)], issue));
       const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx));
       const refs = plans[PLATFORM] ?? null;
       // Every repository of the product, for the milestones that follow may give any of them a session.
@@ -268,8 +271,6 @@ export default workflow(
             `issue, which holds 100 already, and GitHub takes no more. A new program goes on from here, with \`"base": "${branch}"\` and the same goal. ${where}`,
         );
       yield* step.try(`gh-sign-${n}`, { returns: S.String }, sign(input.project, ticket, { type: "Feature", status: "In progress" }));
-      // An earlier run can have reached the goal, or ended while it delivered that. A merge now would take in the half of this milestone.
-      if (input.program) yield* step(`gh-drafts-${n}`, { returns: S.Array(S.String) }, draftsAgain(run.id, branch, [input.project, ...Object.values(setup.repos)], issue));
       // Whoever reads the milestone that was cut finds where the program went on.
       if (before)
         yield* step.try(
@@ -287,7 +288,7 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
+        const pushed = yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
         yield* step.try(
           `gh-plan-${n}`,
           { returns: S.String, asks: endsWork },
@@ -297,7 +298,7 @@ export default workflow(
             issue,
             marker("program", id, m, "plan"),
             `## Milestone ${n} planned: ${milestone.title}\n\n${plan}\n\n` +
-              `📎 The milestone: ${ticket} · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${ROADMAP}\n\n` +
+              `📎 The milestone: ${ticket}${pushed.outcome === "failed" ? ` · ${publicStep(run.id, `gh-push-plan-${n}`, "Roadmap unavailable")}` : pushed.value ? ` · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${ROADMAP}` : ""}\n\n` +
               `An answer is a comment here: the architect of the next milestone reads it and marks it with 👀.`,
             wanted(run.id),
           ),

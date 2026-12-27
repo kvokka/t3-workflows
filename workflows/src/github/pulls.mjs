@@ -151,15 +151,21 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
 
 // Before more work goes to `branch`: each open pull request of it in the repositories at `paths` is a draft again, whoever made it ready, and closes `issue` no more.
 export const draftsAgain = (run, branch, paths, issue) => Effect.gen(function* () {
-  const ready = [];
+  yield* wanted(run);
+  const back = [];
   for (const path of paths) {
     const pages = yield* queryPulls(path, LIST, `branch=${branch}`, "-f", `ref=refs/heads/${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
-    const open = pages.flatMap((page) => page.data.repository.pullRequests.nodes).find((p) => matches(p, target, branch));
-    if (open && !open.isDraft) ready.push({ path, url: open.url, head: open.headRefOid, changed: true });
+    // A person can have opened one beside it, such as into the branch of a release.
+    const own = pages.flatMap((page) => page.data.repository.pullRequests.nodes).filter((p) => p.state === "OPEN" && p.headRepository?.id === target.id && p.headRefName === branch);
+    const open = own.find((p) => matches(p, target, branch)) ?? own[0];
+    if (!open) continue;
+    if (!matches(open, target, branch)) return yield* mismatch(open.url, branch, open.headRefOid);
+    // An attempt before this one can have made the draft, or a person.
+    if (!open.isDraft || open.body.includes(closes(issue))) back.push({ path, url: open.url, head: open.headRefOid, changed: true });
   }
-  if (ready.length) yield* setPulls(run, branch, ready, issue);
-  return ready.map(({ url }) => url);
+  if (back.length) yield* setPulls(run, branch, back, issue);
+  return back.map(({ url }) => url);
 });
 
 // GitHub has no transaction across repositories. Revalidate the whole set on both

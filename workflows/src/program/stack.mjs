@@ -5,7 +5,7 @@
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { quoted, runScript } from "../engine/exec.mjs";
-import { stillWanted, wanted } from "../engine/executions.mjs";
+import { inTurn, wanted } from "../engine/executions.mjs";
 import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
@@ -66,13 +66,13 @@ export const printed = (stand, name) =>
 export const ran = (stand, name, command, prints, seen) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
-    const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
-      env: stand.env, lock: stand.lock,
-      check: seen && (async () => { await stillWanted(seen.run); for (const { place, tree } of seen.trees) await stillHere(place, tree, seen.run)(); }),
+    const script = (check) => runScript(command, stand.cwd, {
+      env: stand.env, lock: stand.lock, check,
       secrets: BUILD_ENV,
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
     });
+    const { code, timedOut, out, unsaved, warning } = yield* seen ? inTurn(seen.run, async () => { for (const { place, tree } of seen.trees) await stillHere(place, tree, seen.run)(); }, script) : script();
     const tail = out.slice(-3000);
     return {
       said: `exited ${code}: ${tail.trim().split("\n").at(-1)}`, code, timedOut, tail,

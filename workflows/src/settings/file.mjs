@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { parse } from "smol-toml";
+import { parseToml } from "../engine/toml.mjs";
 import { CLIENTS, roleErrors, ROLES } from "./roles.mjs";
 
 const table = (x) => typeof x === "object" && x !== null && !Array.isArray(x) && !(x instanceof Date);
@@ -55,12 +55,7 @@ export const chooseRoles = (base, chosen = {}) => {
 };
 
 export const settingsFrom = (source, file) => {
-  let data;
-  try {
-    data = parse(source);
-  } catch (cause) {
-    throw new Error(`${file} does not parse as TOML: ${cause.message.split("\n")[0]}`, { cause });
-  }
+  const data = parseToml(source, file);
   const errors = [];
   for (const [group, value] of Object.entries(data)) {
     if (!Object.hasOwn(KEYS, group)) errors.push(misplaced(group));

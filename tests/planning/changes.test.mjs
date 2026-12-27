@@ -7,7 +7,7 @@ import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
 const { epicChanges, programChanges } = await import("../../workflows/src/planning/changes.mjs");
-const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
+const { openGoal } = await import("../../workflows/src/program/completion.mjs");
 const { dir, repo, cleanup } = sandbox("changes");
 after(cleanup);
 
@@ -29,8 +29,8 @@ const commit = () => {
 };
 // What the check of an epic's plan and that of a program's say of the commits since `base`; "" allows them.
 const ofEpic = (repo = "web") => epicChanges({ path, base }, git(path, "rev-parse", "HEAD"), { repos: [{ repo }] }).run();
-const ofProgram = async ({ prd = false, done = false, from = base, places = {} } = {}) =>
-  (await programChanges({ planning: { platform: from, web: from }, places: { platform: path, ...places }, bases: { platform: base } }, "main", { head: git(path, "rev-parse", "HEAD"), dirty: 0 }, prd, done, "run").run()).refused;
+const ofProgram = async ({ prd = false, done = false, from = base, places = {}, goalFile = prd ? "PRD.md" : undefined } = {}) =>
+  (await programChanges({ planning: { platform: from, web: from }, places: { platform: path, ...places }, bases: { platform: base }, goalFile }, "main", { head: git(path, "rev-parse", "HEAD"), dirty: 0 }, prd, done, "run").run()).refused;
 
 test("planning may commit the documents the repositories share, a program its roadmap too, and nothing else", async () => {
   const refused = (file) => new RegExp(`^Planning changed ${file.replaceAll(".", "\\.")}\\..*restore the file to ${base}.*review loop of the platform`);
@@ -68,17 +68,24 @@ test("whoever plans can put the text of the start back into an empty goal, and n
 
 test("the file of a goal keeps its text while the program goes on, also where planning may change that file", async () => {
   const goal = "engineering/map.md";
-  const said = async (goalFile = goal) => (await checkGoal({ input: { project: path, goal }, branch: "main", setup: { worktree: path, heads: { platform: base } }, goalFile }, { done: false },
-    { platform: git(path, "rev-parse", "HEAD") }).run().then((none) => none, ({ message }) => message));
+  // `more`: what the run knows beside the commit that the plan began at.
+  const said = (from = base, more) => openGoal({ input: { project: path, goal }, setup: { worktree: path, heads: { platform: from }, bases: {} }, ...more }, git(path, "rev-parse", "HEAD")).run();
   write(goal, "A clearer map.");
   commit();
-  assert.equal(await said(), null);
+  assert.equal(await said(), "");
   for (const change of [() => git(path, "mv", goal, "engineering/plan.md"), () => write(goal, " \n")]) {
     git(path, "reset", "-q", "--hard", base);
     change();
+    const lost = commit();
+    const restore = /^Restore the open goal in engineering\/map\.md before planning more work\.$/;
+    assert.match(await said(), restore);
+    // A run before can have let the loss pass. What it had pinned tells of it, or the start of the program.
+    assert.equal(await said(lost), ""); // a goal in words can look like the name of a file
+    assert.match(await said(lost, { goalFile: goal }), restore);
+    assert.match(await said(lost, { setup: { worktree: path, heads: { platform: lost }, bases: { platform: base } } }), restore);
+    write(goal, files[goal]);
     commit();
-    assert.match(await said(), /Restore the open goal in engineering\/map\.md before planning more work/);
-    assert.equal(await said(null), null); // a goal in words can look like the name of a file
+    assert.deepEqual([await said(lost, { goalFile: goal }), await ofProgram({ from: lost, goalFile: goal })], ["", ""]);
   }
 });
 

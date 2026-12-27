@@ -16,11 +16,11 @@ const commit = (path, file, text = "text") => {
   return git(path, "rev-parse", "HEAD");
 };
 // The run of the owner that goes on with the program of an ended one.
-const next = async (p) => {
+const next = async (p, more) => {
   if (!p.next) await program.onEnd(p.input, { ...run, outcome: "failed" }).run();
   if (!p.next) p.history.journal.clear();
   p.next = { id: "next5678" };
-  return p.play({ milestones: 1, program: run.id }, p.next);
+  return p.play({ milestones: 1, program: run.id, ...more }, p.next);
 };
 const DONE = "the goal is reached";
 
@@ -186,6 +186,57 @@ test("a program that goes on after it had reached its goal takes its pull reques
   assert.deepEqual(there, [true, "CSV"]);
 });
 
+test("a question about the plan of a program that goes on after its goal comes once its pull request is a draft, which closes the issue no more", async () => {
+  for (const [value, more] of [[{ title: "", task: "", question: "Which column?" }, {}], [{}, { approvePlan: true }]]) {
+    const p = await reached();
+    p.heal();
+    assert.equal(await p.go(), "Export complete");
+    p.pull.body = `Mine\n\nCloses ${p.issue}.`; // as where the program has opened its issue itself
+    T3.agent = p.history.agent(() => {
+      commit(placeOf(p), "ROADMAP.md", "CSV");
+      return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "", ...value } };
+    });
+    const seen = [];
+    T3.ask = () => Effect.sync(() => (seen.push(p.pull.isDraft, p.pull.body.includes("Closes "), git(`${p.project}.git`, "show", `${branch}:ROADMAP.md`)), { value: { choice: "stop" } }));
+    // GitHub makes the draft and fails before the text of it.
+    const { on } = p.hub;
+    let cut = false;
+    p.hub.on = (args, go) => args[1] === "edit" && !cut ? (cut = true, refused("no answer")) : on(args, go);
+    await assert.rejects(next(p, more), /no answer/);
+    assert.ok(p.pull.isDraft);
+    await assert.rejects(next(p, more), /owner/);
+    assert.deepEqual(seen, [true, false, "CSV"]);
+  }
+});
+
+test("a plan whose push GitHub refuses is told without a link to a roadmap that nobody can see", async () => {
+  const p = product();
+  mkdirSync(join(`${p.project}.git`, "hooks"), { recursive: true });
+  writeFileSync(join(`${p.project}.git`, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  T3.agent = p.history.agent(() => {
+    commit(placeOf(p), "ROADMAP.md", "CSV");
+    return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
+  });
+  T3.start = fakeStart(() => { throw new Error("cut"); });
+  await assert.rejects(p.play({ milestones: 1 }), /cut/);
+  const plan = p.said().find((body) => body.includes("planned: CSV"));
+  assert.match(plan, /Roadmap unavailable/);
+  assert.doesNotMatch(plan, /blob\/program/);
+});
+
+test("a program without a word of a goal starts no session and writes nothing", async () => {
+  for (const [goal, says] of [["", /The program has no goal/], [" \n", /The program has no goal/], ["PRD.md", /PRD\.md, the goal of the program, has no text/]]) {
+    const p = product();
+    writeFileSync(join(p.project, "PRD.md"), " \n");
+    git(p.project, "add", "PRD.md");
+    git(p.project, "commit", "-qm", "docs: goal");
+    T3.agent = p.history.agent(() => assert.fail("a session"));
+    p.input.goal = goal;
+    await assert.rejects(p.play({ milestones: 1 }), says);
+    assert.equal(p.said().filter((body) => !body.includes("cannot go on")).length, 0);
+  }
+});
+
 test("a program tells no plan whose push it held back since somebody had closed the issue, and does once it is open again", async () => {
   const p = product();
   T3.agent = p.history.agent(() => {
@@ -220,6 +271,11 @@ test("a plan that moves the goal's own file goes back to the architect, and no b
   });
   T3.start = fakeStart(() => { throw new Error("cut"); });
   await assert.rejects(p.play({ milestones: 1 }), /cut/);
+  assert.match(briefs[1], /Restore the open goal in engineering\/goal\.md before planning more work/);
+  // Another T3 doesn't have the name that this one pinned.
+  briefs.length = 0;
+  records.delete(`program/${run.id.slice(0, 8)}/name`);
+  await assert.rejects(next(p), /cut/);
   assert.match(briefs[1], /Restore the open goal in engineering\/goal\.md before planning more work/);
 });
 

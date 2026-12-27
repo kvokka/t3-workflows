@@ -77,7 +77,10 @@ test("the file lies under $XDG_CONFIG_HOME, and under .config of the home direct
 });
 
 test("a file that cannot be read or does not parse is named in the error and never taken for a missing one", async () => {
-  assert.throws(() => read('[owner]\nlanguage = "Dutch'), new RegExp(`${FILE} does not parse as TOML`));
+  for (const [lines, place] of [
+    [["[owner]", 'language = "Dutch'], "line 2, owner\\.language: "], [["[roles.coder]", 'effort = "high', 'model = "PRIVATE"'], "line 2, roles\\.coder\\.effort: "],
+    [["[owner]", 'language = "PRIVATE"', 'language = "b"'], "line 3, owner\\.language: "], [["[owner]", "language = ", "", "[commands]"], "line 2, owner\\.language: "], [["[owner"], "line 1, owner: "],
+  ]) assert.throws(() => read(...lines), ({ message }) => new RegExp(`^${FILE} does not parse as TOML at ${place}`).test(message) && !message.includes("PRIVATE"), lines[1]);
   const blocked = join(home, "blocked");
   mkdirSync(join(blocked, "t3-workflows", "settings.toml"), { recursive: true });
   await assert.rejects(loadFrom(blocked), /Cannot read the settings in .*blocked.*: EISDIR/);

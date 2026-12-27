@@ -136,8 +136,8 @@ const policyFiles = (cwd) => Effect.gen(function* () {
   const hooks = outside ? yield* tryPromise(async () => {
     const found = [];
     for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
-      const at = join(folder, name), info = await stat(at);
-      found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
+      const at = join(folder, name), info = await stat(at).catch(optional); // a link can lead nowhere
+      if (info) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
     }
     return digest(JSON.stringify(found));
   }) : null;

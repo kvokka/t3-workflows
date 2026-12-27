@@ -58,6 +58,8 @@ for (const workflow of ["epic", "program"]) {
     writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
     await assert.rejects(make(), /changed while its setup waited, and the scripts could overwrite that\. Move your work away/);
     git(path, "restore", "t3.json");
+    git(project, "worktree", "unlock", path); // a person can take the lock away, which ends no setup
+    await assert.rejects(make(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head, created: true, creator: "epic/test" }
@@ -66,7 +68,7 @@ for (const workflow of ["epic", "program"]) {
     git(project, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await make(), result);
     assert.ok((await worktreesIn(project)).some((entry) => entry.path === path && entry.lock === "owner"));
-    assert.deepEqual(attempts(path), ["first", "setup", "first", "setup"]);
+    assert.deepEqual(attempts(path), ["first", "setup", "first", "setup", "first", "setup"]);
   });
 }
 

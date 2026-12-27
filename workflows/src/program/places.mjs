@@ -6,7 +6,7 @@ import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
-import { checkRoadmap, goalStands } from "../project/goal.mjs";
+import { checkRoadmap, goalPath, goalStands } from "../project/goal.mjs";
 import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
@@ -75,7 +75,8 @@ export const startable = (c, repos) => Effect.gen(function* () {
   const { places } = c.setup, { head } = repos.find((r) => r.repo === PLATFORM);
   if (yield* git(places[PLATFORM], "diff", "--name-only", `refs/heads/${c.branch}`, head, "--", MAP)) yield* checkMap(c.input, head, c.setup, c.branch);
   const goal = (at) => tryPromise(() => goalStands(c.input.project, c.input.goal, at));
-  if ((yield* goal(`refs/heads/${c.branch}`)) && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} has no text at ${head}, and the program has not reached that goal`));
+  const known = (c.goalFile && c.goalFile === goalPath(c.input.project, c.input.goal)) || (yield* goal(`refs/heads/${c.branch}`)) || (c.setup.bases && (yield* goal(c.setup.bases[PLATFORM])));
+  if (known && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} has no text at ${head}, and the program has not reached that goal`));
   yield* tryPromise(() => checkRoadmap(places[PLATFORM], head, c.input.goal, c.input.project));
   yield* tryPromise(() => checkGates(Object.fromEntries(repos.map((r) => [r.repo, { path: places[r.repo], base: r.head }]))));
 });

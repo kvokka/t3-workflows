@@ -42,6 +42,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `c893422` | A loop of a member and a publication went on after somebody had closed the issue of the whole. A switch could leave the commit of a person in a submodule without a branch |
 | `626dd04` | A push could go to a fork by an address of its own. Recovery moved a branch that somebody rebased or bisected elsewhere, and a repeated failure of CI counted as a new one |
 | `1798c5c` | A program that went on after its goal pushed half a milestone to a ready pull request. The setup of a new clone left out the hook for commit messages, and a run of the tests passed over a missing file |
+| `3ff1005` | A question about the next plan still went to a ready pull request, and a restart forgot that somebody had closed the issue. `connect-github.mjs --help` replaced a webhook |
 
 ### Next
 

@@ -52,7 +52,7 @@ test("the owner's stop ends the program after the merge, and the architect's wor
   await assert.rejects(p.play({ milestones: 2, thread: "owner" }), /owner stopped/);
   assert.match(p.said().at(-1), /owner stopped.*\/t3 resume/s);
   const plan = p.said().find((body) => body.startsWith("## Milestone 1 planned: Export"));
-  assert.match(plan, /💬 CSV comes first\n\n🙋 \*\*Needs you\*\*[^]*- Pick a currency\n\n📎 The milestone: \S+\/issues\/2 · the roadmap: \S+\/blob\/program\/abcd1234\/ROADMAP\.md\n\nAn answer is a comment here/);
+  assert.match(plan, /💬 CSV comes first\n\n🙋 \*\*Needs you\*\*[^]*- Pick a currency\n\n📎 The milestone: \S+\/issues\/2\n\nAn answer is a comment here/);
   assert.match(records.get("notifications/owner/abcd1234/plan"), /💬 CSV comes first[^]*Pick a currency\n\nAn answer is a comment on \S+\/issues\/1:/);
   delivered(p);
 });

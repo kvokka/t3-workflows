@@ -48,7 +48,7 @@ export const astray = (path, now, branch) => now.branch === branch ? "" : `Your 
 
 // `left`: the worktree of the platform as the architect left it, with the commits of the others beside it. What came after that is
 // of somebody else, whom the run `id` waits for.
-export const programChanges = ({ planning, places, bases }, branch, left, prd, done, id) => Effect.gen(function* () {
+export const programChanges = ({ planning, places, bases, goalFile }, branch, left, prd, done, id) => Effect.gen(function* () {
   const heads = {};
   const refused = [];
   for (const [repo, path] of Object.entries(places)) {
@@ -64,13 +64,13 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
       }
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
+        // Nobody can plan without the text of the goal, so whoever finds it gone puts back the one of the start. An owner can have changed that of a PRD before it retired.
+        const same = (from) => Effect.map(git(path, "diff", "--name-only", from, head, "--", file), (changed) => !changed);
+        const lost = file === goalFile && !(yield* tryPromise(() => goalStands(path, file, base))) && (file !== PRD || !!(yield* git(path, "ls-tree", base, "--", file)));
+        if (lost && (yield* same(bases[PLATFORM]))) return true;
         if (!prd) return false;
         if (file === PRD) {
           if (status === "D") return done;
-          // Nobody can plan without its text, so whoever finds it empty puts back the one of the start.
-          const same = (from) => Effect.map(git(path, "diff", "--name-only", from, head, "--", file), (changed) => !changed);
-          const empty = (yield* git(path, "ls-tree", base, "--", file)) && !(yield* tryPromise(() => goalStands(path, PRD, base)));
-          if (empty && (yield* same(bases[PLATFORM]))) return true;
           const retired = yield* retirement(path, bases[PLATFORM], head);
           return retired && (yield* same(`${retired}^`));
         }

@@ -424,7 +424,7 @@ test("a request for an issue goes out again after a failure of GitHub only while
   const hub = shop();
   let closed = false;
   beginExecution("run");
-  watch("run", url, Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+  watch("run", url, Effect.sync(() => closed), () => new Error("closed"));
   try {
     const { on } = hub;
     hub.on = (args, go) => args[1] === "create" ? (closed = true, refused("HTTP 503: Service Unavailable")) : on(args, go);

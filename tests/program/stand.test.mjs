@@ -65,7 +65,7 @@ test("a stand that waited for a person starts nothing once somebody has closed t
     let closed = false;
     beginExecution("run1");
     t.after(() => endExecution("run1"));
-    watch("run1", "issue", Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+    watch("run1", "issue", Effect.sync(() => closed), () => new Error("closed"));
     beforeStep(name, () => { closed = true; });
     await assert.rejects(s.check(at), /closed/, name);
     const ran = existsSync(join(s.dir, "ran")) ? readFileSync(join(s.dir, "ran"), "utf8").trim().split("\n") : [];

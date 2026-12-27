@@ -2,7 +2,7 @@
 // session whether a launch would hold. The revisions of the other repositories that a task works with: refs.mjs.
 import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { parse } from "smol-toml";
+import { parseToml } from "../engine/toml.mjs";
 import { forPeople, parsed } from "../engine/secrets.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
@@ -16,13 +16,7 @@ const SETTINGS = ".engineering-principles.toml";
 const connection = async (path, commit) => {
   const source = await textAt(path, commit, SETTINGS);
   if (source === undefined) return null;
-  let settings;
-  try {
-    settings = parse(source);
-  } catch (cause) {
-    throw new Error(`${SETTINGS} of ${path} does not parse: ${cause.message.split("\n")[0]}`, { cause });
-  }
-  const { platform, platformPath } = settings;
+  const { platform, platformPath } = parseToml(source, `${SETTINGS} of ${path}`);
   return typeof platform === "string" ? { platform, ...(typeof platformPath === "string" && { platformPath }) } : null;
 };
 // A session takes the revision file only in a repository that is connected to the platform. The plugin refuses the

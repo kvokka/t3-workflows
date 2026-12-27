@@ -18,23 +18,39 @@ export const beginExecution = (runId) => {
   return execution;
 };
 export const endExecution = (runId) => executions.delete(runId);
-// The issue whose closing ends the work of the run. `wanted` fails then. Whatever costs much or lasts begins with it: a session, another run, a
-// script of a stand, a question, a publication. So it also counts for a step that has waited for a person.
-export const watch = (runId, issue, wanted) => { Object.assign(executions.get(runId) ?? {}, { issue, wanted }); };
+// The issue whose closing ends the work of the run. `look`: an effect with whether somebody has closed it, undefined where nobody can tell. `refusal()`: what
+// `wanted` fails with then. Whatever costs much or lasts begins with that: a session, another run, a question, a publication. So it also counts for a step
+// that has waited for a person. Only an answer opens again what a run has seen closed, also after a restart (`closed/<run>`).
+export const watch = (runId, issue, look, refusal) => { Object.assign(executions.get(runId) ?? {}, { issue, look, refusal }); };
 export const watched = (runId) => executionOf(runId).issue;
-// What the last answer about that issue was, for a look that gets none: only an answer opens again what this process has seen closed.
-export const knownClosed = (runId, closed) => {
-  const execution = executions.get(runId);
-  if (execution && closed !== undefined) execution.closed = closed;
-  return execution?.closed ?? false;
-};
-export const wanted = (runId) => executionOf(runId).wanted ?? Effect.void;
-// The same for the `check` of a script, which can wait an hour for its turn.
-export const stillWanted = async (runId) => {
+const kept = (runId) => T3.store.entry(`closed/${runId}`, Schema.Boolean);
+export const forgetClosed = (runId) => kept(runId).delete;
+const recall = (runId) => Effect.gen(function* () {
+  const execution = executionOf(runId);
+  if (execution.closed === undefined) execution.closed = Option.getOrNull(yield* kept(runId).get) === true;
+});
+const looked = (runId) => Effect.map(executionOf(runId).look, (seen) => {
+  const execution = executionOf(runId);
+  if (seen !== undefined) execution.closed = seen;
+  return execution.closed;
+});
+export const wanted = (runId) => Effect.gen(function* () {
   if (!watched(runId)) return;
-  const refusal = await Effect.runPromise(Effect.catch(Effect.as(wanted(runId), null), Effect.succeed));
-  if (refusal) throw refusal;
-};
+  yield* recall(runId);
+  const before = executionOf(runId).closed, closed = yield* looked(runId);
+  if (closed !== before) yield* kept(runId).set(closed);
+  if (closed) return yield* Effect.fail(executionOf(runId).refusal());
+});
+// The same for a script, which can wait an hour for its turn and looks after that. `still`: its other look at that moment. `run(check)`: the script.
+export const inTurn = (runId, still, run) => Effect.gen(function* () {
+  if (!watched(runId)) return yield* run(still);
+  yield* recall(runId);
+  const closed = Symbol("closed");
+  return yield* Effect.catch(run(async () => {
+    if (await Effect.runPromise(looked(runId))) throw Object.assign(executionOf(runId).refusal(), { [closed]: true });
+    await still();
+  }), (cause) => Effect.andThen(cause[closed] ? kept(runId).set(true) : Effect.void, Effect.fail(cause)));
+});
 
 // The sessions with a last look before their start (sessions/brief.mjs) that T3 has started in this run, by its own list.
 export const startedSessions = (runId) => Effect.flatMap(patiently(exec("t3", ["workflow", "show", runId, "--json"])), ({ code, stdout, out }) => {

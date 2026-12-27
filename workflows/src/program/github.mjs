@@ -39,7 +39,7 @@ export const reporting = (c) => {
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
-      for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
+      for (const [name, path] of [[PLATFORM, input.project], ...Object.entries(c.setup.repos)]) { // an object puts a name like 1 first
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));

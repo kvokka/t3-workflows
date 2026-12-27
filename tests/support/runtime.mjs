@@ -98,7 +98,7 @@ const WRITES = {
   t3: /^(?:thread send|workflow (?:start|cancel|resume))\b/,
 };
 // What a repeated look may write into the store, since the last write alone counts.
-const AGAIN = /^(?:background|checkouts|comment-reads|records|run-settings|scratch|looks|left)\//;
+const AGAIN = /^(?:background|checkouts|closed|comment-reads|records|run-settings|scratch|looks|left)\//;
 const rewritten = (key) => { if (!AGAIN.test(key)) never(`the store at ${key}`); };
 const checkRepeat = (file, args) => {
   // A locked command follows its shell.

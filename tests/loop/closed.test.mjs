@@ -200,10 +200,24 @@ test("a loop that has seen its issue closed goes on only once GitHub says that i
   const { gh } = commands;
   commands.gh = () => refused("HTTP 401");
   assert.match(await s.go(), WAITS);
+  endExecution("closed"); // the server starts again
+  assert.match(await s.go(), WAITS);
   assert.deepEqual([s.did, ran(s)], [["coder-1"], []]);
   commands.gh = gh;
   s.open();
   assert.match(await s.go(), /^passed/);
+});
+
+test("a loop that has seen its issue closed right before a question still waits after a restart while GitHub is away", async () => {
+  const value = { status: "blocked", question: "Which colour?", report: "", observations: [] };
+  const s = stage("", { acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value }) } });
+  let closed = false;
+  beforeStep("gh-owner-coder-1", () => { if (!closed) s.close(); closed = true; });
+  assert.match(await s.go(), WAITS);
+  endExecution("closed");
+  commands.gh = () => refused("HTTP 401");
+  assert.match(await s.go(), WAITS);
+  assert.deepEqual(s.did, ["coder-1"]);
 });
 
 test("a loop keeps an issue that GitHub can't show for open", async () => {

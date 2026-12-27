@@ -6,13 +6,14 @@
 // The address of the hook of github-comment.mjs lives as long as T3's data and its link to T3 Connect. The script puts
 // the present one in place of an older one, or makes the webhook. So it may run at any time and any number of times,
 // for example at each start of the server. It prints no address: whoever has it may call it. Exit code 1: a repository
-// is not connected, and the message says why.
+// is not connected, or nobody can tell, and the message says why. 2: an argument, since the settings say all.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout } from "node:timers/promises";
+import { parseArgs } from "node:util";
 import { t3Path } from "../src/engine/files.mjs";
-import { retried } from "../src/engine/network.mjs";
+import { pauseAfter, retried } from "../src/engine/network.mjs";
 import { forPeople, hide } from "../src/engine/secrets.mjs";
 import { nameOf } from "../src/project/platform.mjs";
 import { loadSettings, settingsPath } from "../src/settings/file.mjs";
@@ -35,7 +36,7 @@ const secrets = new Set();
 const keep = (...values) => { for (const value of values) if (value.length >= 6) secrets.add(value); };
 // The cause of a failure as a person may read it: what the program said, or else the message, without the address and
 // without a token of this environment.
-const causeOf = (error) => forPeople(hide(error.stderr?.trim() || error.stdout?.trim() || error.message.split("\n")[0], [...secrets], "[address of the hook]"));
+const causeOf = (error) => forPeople(hide((error.what ? `${error.what}: ` : "") + (error.stderr?.trim() || error.stdout?.trim() || error.message.split("\n")[0]) + (error.tried ?? ""), [...secrets], "[address of the hook]"));
 
 // T3 prints the path of a hook, and the public start of its address only for a scheduled task. That start ends with the
 // end of the tunnel's name, which T3 logs at each connection; the log before holds it when this one is just begun.
@@ -73,16 +74,39 @@ const waited = async (until) => {
 const connect = async (repo, path, url) => {
   const origin = nameOf(run("git", ["remote", "get-url", "origin"], { cwd: realpathSync(path) }));
   if (origin.toLowerCase() !== repo) throw new Error(`${path} is a checkout of ${origin}`);
-  const hooks = parsed("gh api", await retried(async () => run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`]))).flat();
-  const ours = hooks.filter((h) => h.config.url?.includes(OURS));
+  const look = async () => {
+    const said = await retried(async () => run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`])).catch((error) => {
+      throw Object.assign(error, { what: `The webhooks of ${repo}`, tried: / \(after \d+ attempts\)$/.exec(error.message)?.[0] });
+    });
+    return parsed("gh api", said).flat().filter((h) => h.config.url?.includes(OURS));
+  };
+  const ours = await look();
   const old = ours.find((h) => h.config.url === url) ?? ours[0];
   const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
-  run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
   const heard = (h) => h.events.some((event) => ["issue_comment", "*"].includes(event));
+  try {
+    run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
+  } catch (error) {
+    // GitHub can have taken a request whose answer got lost.
+    const lost = pauseAfter(1, causeOf(error)) !== undefined;
+    const now = lost && await look().catch(() => { throw Object.assign(error, { what: `Nobody can tell whether GitHub has taken the webhook of ${repo}. Run this again` }); });
+    if (!now || !now.some((h) => h.config.url === url && h.active && heard(h))) throw error;
+  }
   const others = ours.filter((h) => h !== old && h.active && heard(h));
   return (!old ? "connected" : old.config.url === url ? (old.active && heard(old) ? "connected already" : "connected again, since this webhook was off or got no comments") : "connected anew, in place of an older address") +
     (others.length ? `. GitHub still reports each comment to ${others.length} more of these webhooks. Delete those you no longer need at https://github.com/${repo}/settings/hooks: ${others.map(({ id }) => id).join(", ")}` : "");
 };
+
+const USAGE = `Connects the repositories under [commands.repositories] in ${settingsPath()} to this T3 server. It takes no arguments.`;
+try {
+  if (parseArgs({ options: { help: { type: "boolean", short: "h" } } }).values.help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
+} catch (error) {
+  console.error(`${error.message.split("\n")[0]}\n${USAGE}`);
+  process.exit(2);
+}
 
 try {
   const { commands: { repositories } } = await loadSettings();

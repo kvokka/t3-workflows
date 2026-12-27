@@ -83,7 +83,7 @@ export default workflow(
       const root = parent ? parent.issue : input.issue;
       if (root) watchIssue(run.id, input.project, root);
       const host = parent ? null : yield* step.try("host", { returns: S.String },
-        hostOf([input.project], { github: !!input.issue, identity: settings.commands.identity }));
+        hostOf([], { github: !!input.issue, identity: settings.commands.identity }));
       if (input.issue && host?.outcome === "done") yield* step("gh-start", { returns: S.String },
         comment(run.id, input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);

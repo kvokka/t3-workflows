@@ -8,7 +8,7 @@ import { requested } from "../github/issues.mjs";
 import { planningHints } from "../hints/hints.mjs";
 import { planningOf, programChanges } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
-import { ROADMAP } from "../project/goal.mjs";
+import { goalPath, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
 import { asLeft, asRecorded, lookingAt, onBranch, unlessMoved, whileThere } from "../runs/ownership.mjs";
@@ -20,7 +20,7 @@ import { existingWorktree, QUIET, REVIEW_TIMEOUT } from "../sessions/limits.mjs"
 import { oneShot } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
-import { checkGoal, finalGate, Goal, prdGoal, verifyGoal } from "./completion.mjs";
+import { checkGoal, finalGate, Goal, openGoal, prdGoal, verifyGoal } from "./completion.mjs";
 import { answersOf, completionReview, milestonePlan, milestoneResult } from "./keys.mjs";
 import { milestonesOf } from "./told.mjs";
 
@@ -135,7 +135,9 @@ export const architect = (c) =>
         if (!draft) return draft; // the owner ended the run, whatever the last session left
         forgetWithheld();
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
-          programChanges(setup, branch, turn.left(), prd, draft.done, run.id));
+          Effect.flatMap(programChanges({ ...setup, goalFile: goalPath(input.project, input.goal) }, branch, turn.left(), prd, draft.done, run.id), ({ heads, refused }) =>
+            // If a retry uncovers unfinished work after retirement, the next planner still needs the goal. So does one after a planner that moved its file.
+            Effect.map(refused || draft.done ? Effect.succeed(refused) : openGoal(c, heads[PLATFORM]), (refused) => ({ heads, refused }))));
         // Nothing else of the branch goes to origin, such as what this refuses or somebody commits meanwhile. A claim that the goal is reached
         // has checks of its own ahead, and `land` then publishes its commits.
         if (!files.refused && !draft.done) accept?.(files.heads);
@@ -152,11 +154,10 @@ export const architect = (c) =>
           const said = `Milestone ${n} is still open at ${again.ticket}. Plan it again, including verification of any work already on ${branch}.${restore}`;
           return back(last, said, said);
         }
-        if (!draft.done && !prd && !c.goalFile) return {};
+        if (!draft.done) return {};
         const there = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, creator: branch }, files.heads[repo]))));
         const reaches = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY, asks: true }, unlessMoved(there, checkGoal(c, draft, files.heads)));
         if (reaches.outcome === "failed") return back(last, `The workflow refused this plan. ${reaches.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
-        if (!draft.done) return {};
         const { prdDiff, ...reached } = reaches.value;
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         // The architect gets the worktrees as CI left them, with the reason.

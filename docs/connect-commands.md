@@ -59,7 +59,8 @@ unset GH_TOKEN
 ```
 
 The address of the webhook contains a secret of this server. Run the script again after you replace the server or connect it to
-T3 Connect anew. It puts the new address in place of the old one, so you can also run it at each start.
+T3 Connect anew. It puts the new address in place of the old one, so you can also run it at each start. It reads
+the settings alone and refuses an argument.
 When two servers connect the same repository, the last one gets the comments.
 
 GitHub can't deliver a comment while the server has stopped. To receive those of the last 24 hours at the next start, turn on
@@ -119,3 +120,4 @@ as a file and pass its path. For an epic, link the full description in a shorter
 | `the hook's address answers` with a status | Read `t3 connect status`. |
 | `is a checkout of` another repository | Correct the path in the settings. |
 | `not connected` with an error of `gh` | Use an account or a token that administers the repository. |
+| `Nobody can tell whether GitHub has taken the webhook` | Run the script again once GitHub answers. |

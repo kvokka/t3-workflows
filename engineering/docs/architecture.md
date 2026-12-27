@@ -420,11 +420,12 @@ The run also keeps one that a person has merged at the accepted commit.
 
 A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
 can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
-each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push and each repeated request does the same. A script can wait an hour for its turn, and looks after that (`stillWanted`). `wanted` pauses the step until somebody opens the issue again. `launch` hands the
+each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push and each repeated request does the same. A script can wait an hour for its turn, and looks after that (`inTurn`). `wanted` pauses the step until somebody opens the issue again. `launch` hands the
 issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look. A run
-that has seen the issue closed waits for an answer that shows it open.
+that has seen the issue closed waits for an answer that shows it open, also after a restart.
 
-A program that goes on takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`), before it pushes the next plan there.
+A program that goes on first takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`). A question about the next plan already
+pushes that plan.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line
@@ -507,6 +508,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it | Until the clean-up of the run |
+| `closed/<run>` | `engine` | Whether the run has seen its issue closed, for a later look without an answer | Until the clean-up of the run |
 | `looks/<run>/<session>/<part>` | `runs` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
 | `stashes/<run>` | `commands` | The worktrees whose work a command has put into a stash, for its answer | Until the clean-up of the run |
 | `left/<run>/<session>` | `runs` | The checkout as the run saw it after this session | Until the clean-up of the run |

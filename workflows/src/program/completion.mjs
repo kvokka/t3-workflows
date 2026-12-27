@@ -23,14 +23,14 @@ const blob = (path, spec) =>
 // instructions can also point to the goal by name. A rule about the PRD lifecycle can still mention the name.
 const pointers = (cwd, ref) =>
   Effect.gen(function* () {
-    const found = yield* exec("git", ["grep", "-IlzF", PRD, ref, "--", "*.md", "*.mdx", "*.markdown", "*.html"], cwd);
+    const found = yield* exec("git", ["grep", "-IlzF", PRD, ref, "--", ...["md", "mdx", "markdown", "html"].map((end) => `:(icase)*.${end}`)], cwd);
     if (found.code === 1) return [];
     if (found.code !== 0) return yield* refuse(found.out.trim());
     const left = [];
     for (const spec of found.stdout.split("\0").filter(Boolean)) {
       const file = spec.slice(ref.length + 1);
       const text = yield* blob(cwd, spec);
-      const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:|\b(?:href|src)=)\s*[<"']?([^\s<>()#?"']*PRD\.md)(?=[#?>)\s"']|$)/gm);
+      const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:|\b(?:href|src)\s*=)\s*[<"']?([^\s<>()#?"']*PRD\.md)(?=[#?>)\s"']|$)/gm);
       const linked = [...links].some(([, link]) => join(link.startsWith("/") ? "." : dirname(file), link) === PRD);
       const named = [ROADMAP, "AGENTS.md", "CLAUDE.md"].includes(file) && /(?:^|[\s`'"@])(?:\.\.?\/)*PRD\.md\b/m.test(text);
       if (linked || named) left.push(file);
@@ -52,17 +52,21 @@ export const verifyGoal = ({ setup, branch }, { heads }) =>
     }
   });
 
-export const checkGoal = ({ input, branch, setup, goalFile }, { done, note, coverage, prdSource }, heads) =>
+// What to tell a planner whose commit `head` leaves the program without the text of its open goal, "" for nothing. A goal in words can look like the name of a
+// file. It was one where the run that began the program found it (`goalFile`), or where the program starts or this plan began.
+export const openGoal = ({ input, setup, goalFile }, head) => Effect.gen(function* () {
+  const file = goalPath(input.project, input.goal);
+  const stands = (at) => Effect.map(exec("git", ["cat-file", "blob", `${at}:${file}`], setup.worktree), ({ code, stdout }) => code === 0 && !!stdout.trim());
+  if (!file || (yield* stands(head))) return "";
+  let known = prdGoal(input) || goalFile === file;
+  for (const at of [setup.bases?.[PLATFORM], setup.heads[PLATFORM]]) known ||= !!at && (yield* stands(at));
+  return known ? `Restore the open goal in ${file} before planning more work.` : "";
+});
+
+export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }, heads) =>
   Effect.gen(function* () {
     const cwd = setup.worktree;
-    if (!done) {
-      // If a retry uncovers unfinished work after retirement, the next planner still needs the goal. So does a planner after one that moved its file.
-      const file = goalPath(input.project, input.goal);
-      const stands = (at) => Effect.map(exec("git", ["cat-file", "blob", `${at}:${file}`], cwd), ({ code, stdout }) => code === 0 && !!stdout.trim());
-      if ((prdGoal(input) || (goalFile && (yield* stands(setup.heads[PLATFORM])))) && !(yield* stands(heads[PLATFORM])))
-        return yield* refuse(`Restore the open goal in ${file} before planning more work.`);
-      return null;
-    }
+    if (!done) return null;
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
     if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
     const ref = heads[PLATFORM];

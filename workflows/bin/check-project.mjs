@@ -180,7 +180,8 @@ for (const [name, source] of Object.entries(known || program === undefined ? pro
     const { ci, test } = await budgetsIn(path, commit);
     return `\`${await gateIn(path, commit, alone)}\` within ${ci} seconds, one test within ${test}`;
   });
-  await check(`${name} author`, () => authorIn(path));
+  // A run commits in a linked worktree, for which the settings of a person can name another author, or none.
+  await check(`${name} author`, async () => alone ? authorIn(path) : inCopy(path, await startOf(source), authorIn));
   if (!alone) await onGitHub(`${name} push`, async () => {
     await checkPush(path);
     return "a dry run reaches its origin with your credentials and passes the local hooks. Branch protection and hooks on the server show only at a real push";

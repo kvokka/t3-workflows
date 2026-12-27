@@ -2,7 +2,7 @@
 // Engineering Principles (docs/platform-laws.md and docs/platform-revisions.md there). A run works in the local copies.
 import { realpath } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import { parse } from "smol-toml";
+import { parseToml } from "../engine/toml.mjs";
 import { commitOf, commonDir, git, regularPath, textAt } from "../git/read.mjs";
 
 export const PLATFORM = "platform"; // the name of the platform repository among its members, and of a single one
@@ -37,13 +37,8 @@ const table = (value) => typeof value === "object" && value !== null && !Array.i
 const text = (value) => typeof value === "string" && value.trim() !== "";
 const REPOSITORY = /^[a-z0-9-]+\/(?!\.\.?$)[\w.-]+$/i;
 const mapIn = (source, owner) => {
-  const refuse = (what, cause) => { throw new Error(`${MAP}${what}`, { cause }); };
-  let map;
-  try {
-    map = parse(source);
-  } catch (cause) {
-    refuse(` does not parse: ${cause.message.split("\n")[0]}`, cause);
-  }
+  const refuse = (what) => { throw new Error(`${MAP}${what}`); };
+  const map = parseToml(source, MAP);
   const unknown = Object.keys(map).filter((key) => !["repositoriesPath", "repositories"].includes(key));
   if (unknown.length) refuse(`: unknown key ${unknown.join(", ")}. The keys are repositoriesPath and the table [repositories]`);
   const { repositoriesPath: folder, repositories = {} } = map;

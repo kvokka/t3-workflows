@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
-import { stillWanted } from "../engine/executions.mjs";
+import { inTurn } from "../engine/executions.mjs";
 import { patiently } from "../engine/network.mjs";
 import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { changedIn, isAncestor, movedAlone, optional, statusIn, textOf } from "../git/read.mjs";
@@ -126,6 +126,7 @@ export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(funct
 export const forward = (path, to, { seen, id }) => Effect.andThen(
   gitAfter({ seen, id, check: () => beforeMove(path, to) }, path, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(path));
 
+const lockOf = (creator) => `T3 worktree setup ${creator}`; // the reason of the lock during a setup
 // Who the mark of a worktree names. An epic has its whole id there, since the branch has only the beginning.
 const creatorOf = (branch, { id }) => branch.startsWith("epic/") ? `epic/${id}` : branch;
 
@@ -168,7 +169,7 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   // A script can change the file that lists them.
   for (const script of (yield* tryPromise(() => scriptsIn(path, base))).filter((s) => s.runOnWorktreeCreate)) {
     const still = stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id);
-    const ran = yield* runScript(script.command, path, { trace, check: async () => { await stillWanted(owner.id); await still(); } });
+    const ran = yield* inTurn(owner.id, still, (check) => runScript(script.command, path, { trace, check }));
     if (ran.code !== 0) {
       const said = `${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
       // The next attempt compares with what this one left, where that is known. A person has to answer first where it is not.
@@ -178,7 +179,7 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
     at = yield* ready;
   }
   // Both callers check the tree again once the lock is gone, so none follows the last script here.
-  yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
+  if ((yield* worktrees(repo)).find((entry) => entry.path === path)?.lock === lockOf(creatorOf(branch, owner))) yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
   yield* tryPromise(() => rm(file, { force: true }));
 });
 
@@ -214,8 +215,10 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
       return yield* Effect.fail(new Error(`${path} has uncommitted changes: commit or stash them before starting the epic`));
     const epic = branch.startsWith("epic/");
     const creator = creatorOf(branch, owner);
-    const setupLock = `T3 worktree setup ${creator}`;
-    const pending = !listed || listed.lock === setupLock;
+    const setupLock = lockOf(creator);
+    // A person can have taken the lock away. Only the end of a setup takes its file as well.
+    const pending = !listed || listed.lock === setupLock ||
+      (!place && !!(yield* Effect.flatMap(privateDir(path), (dir) => tryPromise(() => stat(join(dir, "t3-setup")).catch(optional)))));
     if (listed && !place && epic && listed.branch !== branch)
       return yield* Effect.fail(forPerson(new Error(`${path} is not on ${branch}. Switch it back, then run t3 workflow resume ${owner.id}`)));
     if (!place && listed && !(yield* madeFor(path, creator)))
@@ -227,9 +230,10 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(forPerson(new Error(`${branch} in ${repo} is no longer at ${base}. Move it back, then run t3 workflow resume ${owner.id}`)));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
-    yield* tryPromise(() => authorIn(path)); // a person can have given it to the main checkout alone
+    // A person can have given it to the main checkout alone, or to a branch.
+    if (!place) yield* tryPromise(() => authorIn(path));
     if (!place && pending) yield* setUp(repo, path, branch, base, owner);
-    if (place) yield* switchTo(path, branch, listed.branch ?? "", owner.lender);
+    if (place) yield* Effect.andThen(switchTo(path, branch, listed.branch ?? "", owner.lender), tryPromise(() => authorIn(path)));
     return path;
   });
 

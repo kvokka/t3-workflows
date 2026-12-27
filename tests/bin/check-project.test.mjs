@@ -326,6 +326,16 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.match(fresh.note.program, /^no issue names it as its own, so a run opens one\. If it has an issue, give the address with --issue$/);
 });
 
+test("an author that a person gave to the main checkout alone is none for the worktree of a run", (t) => {
+  const { at, check, shop, write } = ready(t);
+  write(at("own"), "[user]\n\tname = t\n\temail = t@example.org\n");
+  write(at(".gitconfig"), `[user]\n\tuseConfigOnly = true\n[includeIf "gitdir:${shop}/.git"]\n\tpath = ${at("own")}\n`);
+  const { status, fail } = check(["--workflow", "program", "--goal", "PRD.md"]);
+  assert.equal(status, 1);
+  assert.match(fail["platform author"], /Git has no author for commits in \S+shop at \w+/);
+  assert.equal(check([]).fail["platform author"], undefined); // a loop works in the checkout itself
+});
+
 test("a member without a local copy, a base a repository lacks and a tool that is not installed are named", (t) => {
   const { api, at, check, shop } = ready(t);
   git(shop, "branch", "stable");

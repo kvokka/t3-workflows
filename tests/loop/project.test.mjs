@@ -83,6 +83,12 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("detail", { ci: 'echo "FAILED test_jobs.py::test_job - AssertionError: assert $(date +%N)"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
   const times = 'test -f "$HOME/late" && echo "✖ expires after 2s (0.3ms)" || echo "✖ expires after 1s (0.2ms)"; touch "$HOME/late"; exit 1';
   await assert.rejects(run("times", { ci: times, ciCycles: 5 }), /no progress.*3\/5/);
+  // Tests of two files can have the same name, and unittest of Python counts below the names.
+  for (const name of ["csv", "xml"]) writeFileSync(join(tmp, `${name}.test.mjs`), `import { existsSync } from "node:fs"; import { test } from "node:test";
+    test("rejects invalid input", () => { if (existsSync(new URL("other", import.meta.url)) === ${name === "xml"}) throw new Error("accepted"); });`);
+  await assert.rejects(run("same", { ci: `status=0; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${tmp}/csv.test.mjs' '${tmp}/xml.test.mjs' || status=1; touch '${tmp}/other'; exit $status`, ciCycles: 5 }), /no progress.*3\/5/);
+  const python = 'test -f "$HOME/rate" && t=shipping || t=rate; touch "$HOME/rate"; echo "ERROR: test_$t (test_price.Price.test_$t)"; echo "FAILED (errors=1)"; exit 1';
+  await assert.rejects(run("python", { ci: python, ciCycles: 5 }), /no progress.*3\/5/);
   // Two suites side by side fail in another order the second time.
   const beside = 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8';
   await assert.rejects(run("beside", { ci: beside, ciCycles: 5 }), /no progress.*2\/5/);
@@ -97,7 +103,7 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   writeFileSync(join(tmp, "wrong.test.mjs"), `import { test } from "node:test"; ${handles} test("adds tax", () => { throw "wrong"; });`);
   const random = `echo . >>"$HOME/seeds"; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec --test-randomize --test-random-seed=$(wc -l <"$HOME/seeds") '${join(tmp, "wrong.test.mjs")}'`;
   await assert.rejects(run("random", { ci: random, ciCycles: 5 }), /no progress.*2\/5/);
-  await assert.rejects(run("folder", { ci: 'cat "$(TMPDIR= mktemp -d)/prices.json"', ciCycles: 5 }), /no progress.*2\/5/);
+  await assert.rejects(run("folder", { ci: 'cat "$(TMPDIR= mktemp -u)/prices.json"', ciCycles: 5 }), /no progress.*2\/5/);
 });
 
 test("an unchanged green checkpoint survives the loss of its temporary files, a new check still runs, and asking for CI again is no progress", async () => {
