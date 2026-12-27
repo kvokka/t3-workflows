@@ -24,11 +24,12 @@ export const shelve = (path, current, id) =>
     const { branch, dirty } = current;
     if (!dirty) return;
     const ignored = yield* ignoredBefore(path, branch, current);
-    yield* askingAway(path, branch, ignored, tryPromise(() => beforeStash(path, { look: true })));
+    const place = { worktree: path, branch };
+    yield* askingAway(id, place, current, tryPromise(() => beforeStash(path, { look: true })));
     // A person can have changed the work, or said that it can go on without a part. The stash has it as it is now, for an attempt after a stop as well.
-    yield* noted(id, { worktree: path, branch }, current, undefined, ignored);
-    yield* askingAway(path, branch, ignored, gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch)));
-    yield* stashed(id, { worktree: path, branch });
+    yield* noted(id, place, current, undefined, { ignored });
+    yield* askingAway(id, place, current, gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch)));
+    yield* stashed(id, place);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one. `check(build, current)`: a look at the work of the branch `build` before it goes.

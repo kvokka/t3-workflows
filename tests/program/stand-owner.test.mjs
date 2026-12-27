@@ -232,6 +232,27 @@ test("a drop goes on after a stop between the stash of a session's work and the 
   assert.equal(s.git("rev-parse", "stash"), saved);
 });
 
+test("a drop goes on after the commit that its error asks for, which stays on the branch with the rest of the work", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, all, UP);
+  s.loops["e2e-write-1"] = () => {
+    writeFileSync(join(s.root, ".gitattributes"), "*.txt text eol=lf\n");
+    writeFileSync(join(s.root, "draft.txt"), "work\n");
+    return false;
+  };
+  const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
+  await assert.rejects(drop(), /No stash can keep \.gitattributes in \S+ and bring it back, since .*\. Commit it, then resume the run/);
+  // The branch keeps the work of the builds in any case.
+  const head = s.git("rev-parse", "HEAD");
+  s.git("reset", "-q", "HEAD~");
+  await assert.rejects(drop(), new RegExp(`platform: expected ${at.stored.branch} at ${head} or a later commit, found \\w+\\. Move that branch back, then resume the run`));
+  s.git("reset", "-q", head);
+  s.git("add", ".gitattributes");
+  s.git("commit", "-qm", "chore: keep rules");
+  assert.equal(await drop(), "drop");
+  assert.deepEqual([s.git("branch", "--show-current"), s.git("show", "stash^3:draft.txt"), s.git("show", `${at.stored.branch}:.gitattributes`)], [PROGRAM, "work", "*.txt text eol=lf"]);
+});
+
 for (const place of ["part", "t3.json"]) test(`a drop waits on the milestone's branch while another repository lies at ${place} in its worktree, which no stash takes`, async (t) => {
   const s = stand(t);
   const at = s.milestone(1, all, UP);

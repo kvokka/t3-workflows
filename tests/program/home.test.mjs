@@ -39,8 +39,11 @@ for (const [what, make, advise, kept] of [
   s.write("notes", "work");
   records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
   const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  const { time } = records.get(wordKey(s.path, "epic/11111111"));
   for (const act of advise) {
     const { message, advice } = await going().then(assert.fail, (cause) => cause);
+    const word = records.get(wordKey(s.path, "epic/11111111"));
+    assert.deepEqual([word.run, word.time], ["one", time], "a stash since then can have the work");
     assert.match(message, /^(?:No stash can keep |Git can't take an uncommitted file in )/);
     act(s, advice);
   }
@@ -120,6 +123,48 @@ test("a file that Git ignored before a person took a merge back with the rule fo
   assert.equal(s.git("stash", "show", "--include-untracked", "--name-only"), "notes");
 });
 
+for (const recorded of [true, false]) test(`a file that Git ignored by a commit of a cherry-pick goes to no stash once a person took that back${recorded ? "" : ", also without a word of the run before"}`, async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.write(".gitignore", ".env\n");
+  s.git("add", ".gitignore");
+  s.git("commit", "-qm", "chore: ignore the settings");
+  s.write("f", "roadmap");
+  s.git("commit", "-qam", "roadmap");
+  s.git("switch", "-q", "epic/11111111");
+  assert.throws(() => s.git("cherry-pick", `${program}~`, program));
+  s.write(".env", "local");
+  assert.equal(s.git("status", "--porcelain"), "UU f");
+  if (recorded) records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  await assert.rejects(going(), /Nobody has ended the cherry-pick/);
+  s.git("cherry-pick", "--abort");
+  await assert.rejects(going(), /Git ignored \.env in /);
+  assert.equal(readFileSync(join(s.path, ".env"), "utf8"), "local");
+  rmSync(join(s.path, ".env"));
+  await going();
+  assert.equal(s.git("stash", "list"), "");
+});
+
+test("a file that the index only meant to have before a rule ignored it goes to no stash", async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", "epic/11111111");
+  s.git("rm", "-q", "f");
+  s.git("commit", "-qm", "feat: remove the sample");
+  s.write(".env", "local");
+  s.git("add", "-N", ".env");
+  s.write(".gitignore", ".env\n");
+  s.write(".git/info/exclude", "f\n");
+  s.write("f", "local");
+  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  await assert.rejects(going(), /Git would write over f/);
+  rmSync(join(s.path, "f"));
+  await assert.rejects(going(), /Git ignored \.env in /);
+  assert.equal(s.git("stash", "list").split("\n").length, 1);
+});
+
 test("a recovery asks once about a local file under the name of one that the work no longer tracks", async () => {
   const s = store();
   s.branch("epic/11111111", "one");
@@ -173,7 +218,7 @@ test("a file that Git ignored before a stash took the rule for it goes to no lat
     rmSync(join(s.path, "f"));
     for (const [files, act] of [[".env, cache/", () => s.write(".git/info/exclude", ".env\n")], ["cache/", () => renameSync(join(s.path, "cache"), join(s.dir, `cache-${i}`))]]) {
       const { message, advice } = await going().then(assert.fail, (cause) => cause);
-      assert.equal(message, `Git ignored ${files} in ${s.path}, and a stash has taken the rule for that`);
+      assert.equal(message, `Git ignored ${files} in ${s.path}, and the rule for that has gone`);
       assert.equal(advice, `Move that away, or give each of these a line in ${join(realpathSync(s.path), ".git/info/exclude")}`);
       act();
     }

@@ -132,7 +132,7 @@ test("a resume stashes no file that Git ignored before an earlier resume stashed
   const seed = Object.fromEntries([...records].filter(([key]) => key.startsWith("checkouts/")));
   assert.deepEqual([git(api, "status", "--porcelain"), git(api, "stash", "show", "--include-untracked", "--name-only")], ["?? cache/", ".gitignore\nopen"]);
   // The epic that this resume started has ended as well.
-  await assert.rejects(on("/t3 resume", { seed }), /^Error: Git ignored cache\/ in \S+epic-e1, and a stash has taken the rule for that\. Move that away, or give each of these a line in \S+\/\.git\/info\/exclude, then resume the run$/);
+  await assert.rejects(on("/t3 resume", { seed }), /^Error: Git ignored cache\/ in \S+epic-e1, and the rule for that has gone\. Move that away, or give each of these a line in \S+\/\.git\/info\/exclude, then resume the run$/);
   assert.equal(git(api, "stash", "list").split("\n").length, 1);
   renameSync(join(api, "cache"), join(home, "cache-away"));
   await on("/t3 resume", { seed });

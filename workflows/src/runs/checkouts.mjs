@@ -15,7 +15,7 @@ import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ow
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
 import { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
 
-export { askingAway, forgetWord, lastWord, noted } from "./words.mjs";
+export { forgetWord, lastWord, noted } from "./words.mjs";
 
 // The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
 // nobody can tell. Each attempt of it has a folder.
@@ -80,22 +80,39 @@ const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.g
   const paths = yield* vanished(cwd, found, at, branch, { time: end, stashes: yield* stashesSince(cwd, branch, time) });
   return paths.filter((path) => !isIn(away, path));
 });
+// The paths that Git gives in a status with this mark: "? " for a file it shows and nobody has added, "! " for what it ignores. A folder counts as one if
+// a rule is about it.
+const marked = (worktree, mark, ...options) => Effect.map(tryPromise(() => bytesOf(worktree, [...STATUS, ...options, "--porcelain=v2", "-z"])), (said) =>
+  textOf(said).split("\0").filter((row) => row.startsWith(mark)).map((row) => row.slice(mark.length)));
+const ignoredIn = (worktree) => marked(worktree, "! ", "--ignored=matching");
+const union = (some = [], more = []) => [...new Set([...some, ...more])];
 // What Git ignores in the checkout and shows once a stash has taken `current`, the uncommitted work there: a file with such a rule can be a part of that. No
 // later stash may take these files, so this fails for a person while Git shows one.
 export const ignoredBefore = (worktree, branch, current) => Effect.gen(function* () {
   const paths = uncommitted(current), { ignored = [] } = (yield* lastWord(worktree, branch)) ?? {};
   const untracked = (current.work ?? []).map(partOf).filter(({ letters }) => letters === "??").map(({ path }) => textOf(path));
   const shown = ignored.filter((at) => untracked.some((path) => isIn([at], path)));
-  if (shown.length) return yield* Effect.fail(forPerson(withAdvice(forPeople(`Git ignored ${shown.join(", ")} in ${worktree}, and a stash has taken the rule for that`),
+  if (shown.length) return yield* Effect.fail(forPerson(withAdvice(forPeople(`Git ignored ${shown.join(", ")} in ${worktree}, and the rule for that has gone`),
     `Move that away, or give each of these a line in ${join(commonAt(worktree) ?? ".git", "info/exclude")}`)));
-  if (!paths.some((path) => /(?:^|\/)\.gitignore$/.test(path))) return ignored;
-  const found = yield* tryPromise(() => bytesOf(worktree, [...STATUS, "--ignored=matching", "--porcelain=v2", "-z"]));
-  return [...new Set([...ignored, ...textOf(found).split("\0").filter((row) => row.startsWith("! ")).map((row) => row.slice(2))])];
+  return paths.some((path) => /(?:^|\/)\.gitignore$/.test(path)) ? union(ignored, yield* ignoredIn(worktree)) : ignored;
 });
-// The work of `branch` in `worktree` is in a stash now, so nobody misses it there.
+const CLEAN = { dirty: 0, work: undefined };
+// Runs a check before a stash of `current`, the uncommitted work of `place`. Its error can ask a person to take something out, which then is no loss. The
+// rule for what Git ignores there can go with that, also one of a commit.
+export const askingAway = (id, place, current, check) => Effect.catch(check, (cause) => Effect.gen(function* () {
+  if (cause?.forPerson) {
+    const word = yield* lastWord(place.worktree, place.branch);
+    const ignored = union(word?.ignored, yield* Effect.catch(ignoredIn(place.worktree), () => Effect.succeed([])));
+    if (word || ignored.length) yield* noted(word?.run ?? id, place, word?.at ?? { ...current, ...CLEAN }, word?.writer, { ...(word?.time && { time: word.time }), away: union(word?.away, cause.away), ignored });
+  }
+  return yield* Effect.fail(cause);
+}));
+// The work of `place` is in a stash now, so nobody misses it there. What the stash has left and Git shows, Git ignored before.
 export const stashed = (id, place) => Effect.gen(function* () {
-  const { at, ignored } = (yield* lastWord(place.worktree, place.branch)) ?? {};
-  return yield* ignored ? noted(id, place, { head: at.head, branch: at.branch, dirty: 0 }, undefined, ignored) : forgetWord(place.worktree, place.branch);
+  const word = yield* lastWord(place.worktree, place.branch);
+  const { ignored = [] } = word ?? {};
+  const left = word ? (yield* marked(place.worktree, "? ")).filter((path) => !isIn(ignored, path)) : [];
+  yield* ignored.length || left.length ? noted(id, place, { ...word.at, ...CLEAN }, undefined, { ignored: union(ignored, left) }) : forgetWord(place.worktree, place.branch);
 });
 // The last word on the work of `branch` in `worktree`, where that left something uncommitted; null for none. A loop of an earlier version kept it
 // with its own position.

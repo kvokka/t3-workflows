@@ -16,18 +16,11 @@ export const lastWord = (worktree, branch) => Effect.map(wordOf(worktree, branch
 export const forgetWord = (worktree, branch) => wordOf(worktree, branch).delete;
 // The run `id`, whose work needs `branch` in `worktree`, found that at `at`: right after a session or a script of its own, or before the one named
 // `writer` begins there. It says so at once, since somebody can cancel it before its next step.
-export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work }, writer, ignored) =>
+export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work }, writer, more) =>
   Effect.gen(function* () {
     const repo = commonAt(worktree);
-    return yield* wordOf(worktree, branch ?? on).set({ run: id, ...(repo && { repo }), at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now(), ...(ignored?.length && { ignored }) });
+    return yield* wordOf(worktree, branch ?? on).set({ run: id, ...(repo && { repo }), at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now(), ...more });
   });
-// Runs a check before a stash of the work of `branch` in `worktree`. Its error can ask a person to take something out, which then is no loss. The rule
-// for what Git ignores there, `ignored`, can go with that.
-export const askingAway = (worktree, branch, ignored, check) => Effect.catch(check, (cause) => Effect.gen(function* () {
-  const word = cause?.away?.length ? yield* lastWord(worktree, branch) : null;
-  if (word) yield* wordOf(worktree, branch).set({ ...word, away: [...new Set([...(word.away ?? []), ...cause.away])], ...(ignored.length && { ignored }) });
-  return yield* Effect.fail(cause);
-}));
 // All of them on the work of `branch`, as `[worktree, word]`.
 export const wordsOn = (branch) => {
   const prefix = `checkouts/${encodeURIComponent(branch)}`;

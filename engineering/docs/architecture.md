@@ -307,6 +307,7 @@ Out of the index and still in the folder, a file comes back as well, though `git
 
 A stash can take a `.gitignore` with a new rule. Git then shows the files that this rule hid, such as local settings, and another stash would take them.
 For this reason, the record keeps their paths as `ignored`, and the next recovery waits while Git shows one (`ignoredBefore` in `runs/checkouts.mjs`).
+A person who takes back a merge or a cherry-pick by the advice of an error can take out such a rule as well. `askingAway` adds the paths before that.
 
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.

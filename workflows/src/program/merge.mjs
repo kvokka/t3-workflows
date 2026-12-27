@@ -13,7 +13,7 @@ import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home } from "./places.mjs";
@@ -116,8 +116,11 @@ const homeAll = ({ input, run, setup, branch, stored }) =>
       yield* verifyMade(worktree, branch);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
-      const saved = stored.repos.find((r) => r.repo === repo);
-      yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` }, saved?.head);
+      const saved = stored.repos.find((r) => r.repo === repo)?.head;
+      const { head } = yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` });
+      // A person can have committed what no stash can keep. The branch has that as well.
+      if (saved && head !== saved && !(yield* ancestor(worktree, saved, head)))
+        return yield* Effect.fail(withAdvice(`${repo}: expected ${stored.branch} at ${saved} or a later commit, found ${head}`, "Move that branch back"));
     }
     for (const place of new Set(Object.values(setup.places))) yield* home(place, branch, [stored.branch], run.id);
     return Object.keys(setup.places).length;
