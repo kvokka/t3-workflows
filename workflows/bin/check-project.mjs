@@ -11,7 +11,9 @@
 // Exit code 0: a run can start. 1: something is missing. 2: wrong arguments.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { forPeople } from "../src/engine/secrets.mjs";
 import { commitOf, git } from "../src/git/read.mjs";
@@ -22,7 +24,7 @@ import { atCommit, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
 import { checkRoadmap, goalFile, PRD } from "../src/project/goal.mjs";
 import { authorIn, checkPush } from "../src/project/host.mjs";
 import { ghRepoOf, membersAt, PLATFORM } from "../src/project/platform.mjs";
-import { connectedTo, presetsIn, sessionsIn } from "../src/project/principles.mjs";
+import { connectedTo, presetsIn, refsText, sessionsIn } from "../src/project/principles.mjs";
 import { checkReaders } from "../src/project/reader.mjs";
 import { checkPrograms } from "../src/project/programs.mjs";
 import { gateIn, scriptsIn } from "../src/project/scripts.mjs";
@@ -141,6 +143,26 @@ const filesAt = async (source, use) => {
   const { path } = source, commit = await startOf(source);
   return alone ? use(path, commit) : atCommit(path, commit, (folder) => use(folder, commit));
 };
+// A session of an epic or a program gets the commits of the other repositories in a file, as `writeRefs` makes it. Without a commit there the check of
+// that repository says so.
+const revisionsBeside = async (name) => {
+  const refs = {};
+  for (const [other, source] of Object.entries(projects)) {
+    const commit = other !== name && await startOf(source).catch(() => null);
+    if (commit) refs[other] = commit;
+  }
+  return refs;
+};
+const withRefs = async (refs, use) => {
+  if (!Object.keys(refs).length) return use();
+  const folder = await mkdtemp(join(tmpdir(), "t3-refs-"));
+  try {
+    await writeFile(join(folder, "refs.toml"), refsText(refs));
+    return await use(join(folder, "refs.toml"));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+};
 // A program whose history is unknown has no commits to look at.
 for (const [name, source] of Object.entries(known || program === undefined ? projects : {})) {
   const { path } = source;
@@ -170,9 +192,11 @@ for (const [name, source] of Object.entries(known || program === undefined ? pro
   });
   if (settings) await check(`${name} laws`, () => filesAt(source, async (folder, commit) => {
     const member = name !== PLATFORM;
-    const { said, note } = await presetsIn(folder, sessionsIn(settings, presetOf, { workflow, member, alone: known && !membersOf().length }));
+    const connected = !member || await connectedTo(path, commit, project);
+    const { said, note } = await withRefs(connected ? await revisionsBeside(name) : {}, (refs) =>
+      presetsIn(folder, sessionsIn(settings, presetOf, { workflow, member, alone: known && !membersOf().length }), { refs }));
     const lines = [said, note && `note ${name} laws: ${note}`];
-    if (said && member && !await connectedTo(path, commit, project))
+    if (said && !connected)
       lines.push(`note ${name}: .engineering-principles.toml names no platform and platformPath, so its sessions do not get the shared laws`);
     return lines.filter(Boolean);
   }));

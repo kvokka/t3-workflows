@@ -228,11 +228,16 @@ test("a hint made in an epic reaches a run that works alone unconfirmed, until t
   commit("introduce the platform", platform);
   publish();
   assert.match(await recall(session("same-laws")), /in-epic/);
+  // Also for a run that got the project by a link, whose own neighbours are others.
+  const by = join(root, "by-link");
+  symlinkSync(project, by);
+  assert.match(await recall(session("same-laws-by-link", { by })), /in-epic/);
   write(law, "Test all filters together.", platform);
   commit("change a law", platform);
   assert.match(await recall(session("unpublished")), /in-epic/);
   publish();
   assert.equal(await recall(session("published")), "(none)");
+  assert.equal(await recall(session("published-by-link", { by })), "(none)");
   // The presets of the platform are for the sessions of a member as well.
   assert.equal((await learn(session("under-presets"), [{ ...report, symptom: "Another omission" }])).accepted, 1);
   assert.match(await recall(session("same-presets")), /under-presets/);

@@ -1,7 +1,7 @@
 // The hints of whole review loops, alone and in a wave of an epic: played agents, and the project's CI run for real.
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, test } from "node:test";
 import {
@@ -84,8 +84,10 @@ test("a hint that a loop of an epic offers is in the brief of the next loop that
 
 test("every session of a round, its retries included, looks hints up and has its observations recorded, and the end of the run leaves its offers and drops its receipt", async () => {
   // The loop is given another spelling of the project's path than the sessions that read its hints.
-  symlinkSync(project, `${project}-alias`);
-  const input = { project: `${project}-alias`, task: `${task}. Its CI printed ${more}`, reviews: 1 };
+  // Beside it, the path from the project to its platform leads nowhere.
+  const alias = join(dirname(dirname(project)), "alias");
+  symlinkSync(project, alias);
+  const input = { project: alias, task: `${task}. Its CI printed ${more}`, reviews: 1 };
   commands.threads.lost = { threadId: "lost", status: "failed", activeRunId: null };
   const cut = { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
   play({

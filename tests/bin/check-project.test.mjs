@@ -65,6 +65,7 @@ test "$0 $*" = '${at("bin/codex")} app-server' && while read -r line; do case "$
   write(at("plugin/hooks/session/start.py"), `import pathlib, sys
 notes = pathlib.Path(sys.argv[2], "mise.toml")
 print(sys.argv[4], notes.read_text().strip() if notes.exists() else "", file=open('${at("asked")}', "a"))
+print(*(pathlib.Path(sys.argv[6]).read_text().split("\\n")[1:-1] if len(sys.argv) > 6 else ["none"]), sep=", ", file=open('${at("revisions")}', "a"))
 print('{"interfaceVersion": 1, "split": []}')\n`);
   write(at("store"), "[]");
   write(at("records"), "[]");
@@ -109,6 +110,20 @@ test("a platform that is ready passes for an epic and a program, and each line s
   const program = check(["--workflow", "program", "--goal", "PRD.md"]);
   assert.deepEqual([program.status, program.note, program.fail], [0, {}, {}]);
   assert.deepEqual([program.ok.plan, program.ok.stand], ["the goal is PRD.md", "stack-up and stack-down"]);
+});
+
+test("the plugin gets the commits of the other repositories, as in a run, and none for a review loop or a repository without the shared laws", (t) => {
+  const { api, at, check, commit, shop } = ready(t);
+  const asked = (...args) => {
+    rmSync(at("revisions"), { force: true });
+    assert.deepEqual(check(...args).fail, {});
+    return [...new Set(readFileSync(at("revisions"), "utf8").trim().split("\n"))].sort();
+  };
+  const [ofShop, ofApi] = [shop, api].map((path) => git(path, "rev-parse", "HEAD"));
+  for (const args of [["--workflow", "epic"], ["--workflow", "program", "--goal", "PRD.md"]]) assert.deepEqual(asked(args), [`api = "${ofApi}"`, `platform = "${ofShop}"`]);
+  assert.deepEqual(asked([], { cwd: api }), ["none"]);
+  const without = commit(api, { ".engineering-principles.toml": "" });
+  assert.deepEqual(asked(["--workflow", "epic"]), [`api = "${without}"`, "none"]);
 });
 
 test("a review loop asks nothing of GitHub, and its check reads the checkout it is run in", (t) => {

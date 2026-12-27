@@ -53,7 +53,8 @@ stored results. The code between the steps runs once more after each pause and r
 A step can run twice when T3 stops between the effect and the record of its result.
 
 1. Add `retry: READ_RETRY` to a step that reads. T3 then makes one more attempt at once.
-2. Omit `retry` from a step that writes, starts a run, or cancels one.
+2. Omit `retry` from a step that writes, starts a run, or cancels one. A look may note what it saw in the store, if the last note alone
+   counts. `tests/support/runtime.mjs` lists the prefixes of such records in `AGAIN` and fails a test for any other write.
 3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
    Take a marker, a key, a tag, a file name, or an empty file for a hint alone. Before the write, record a random word in
    the store and put it into what you make. A match proves it. Read a list or a history back to the thing itself. The newest

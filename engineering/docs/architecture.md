@@ -72,8 +72,8 @@ A review loop passes through the modules in this order:
    program keeps the result in the store for the runs it starts. A child doesn't read the file: `runs` waits until the
    parent has recorded the start, and `settings` then takes those of the parent.
 2. `project/host.mjs` looks for the programs a run starts and for the Git name and email of its commits. It also tries a
-   push where the run will push later, and the key that signs its comments. A child run skips this, since its parent has
-   looked on the same machine.
+   push where the run will push later, and the key that signs its comments. An epic or a program tries each repository of its map, since
+   the plan can give any of them a task. A child run skips this, since its parent has looked on the same machine.
 3. `loop/setup.mjs` reserves and verifies the checkout.
 4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
    has it.

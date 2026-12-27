@@ -141,6 +141,9 @@ export default workflow(
         return yield* end(issue && input.task === undefined && read.value.text === null ? untrusted(read.value) : "the run has no task: give `task`, or `issue` to take it from");
       const { repos } = config.value;
       const names = Object.keys(repos);
+      // The plan can give any of them a task, and it costs sessions.
+      const access = parent ? null : yield* step.try("access", { returns: S.String, asks: true }, accessOf(names.map((name) => repos[name].path), { pushes }));
+      if (access?.outcome === "failed") return yield* end(access.reason);
       const about = (list) => bullets(list.map((name) => `\`${name}\`${repos[name].repository ? ` (${repos[name].repository})` : ""}`));
 
       // A worktree for each of `list` that has none, made together: each repository has its own checkout and claim.
@@ -177,10 +180,6 @@ export default workflow(
       if (planning.stop) return yield* end(planning.stop);
       const { plan, head: planned } = planning;
       const working = plan.repos.map((r) => r.repo);
-      if (!parent) {
-        const access = yield* step.try("access", { returns: S.String, asks: true }, accessOf(working.map((name) => repos[name].path), { pushes }));
-        if (access.outcome === "failed") return yield* end(access.reason);
-      }
       Object.assign(ctx, { plan, planned, working });
       ctx.refs = yield* refsAt("refs-build", Object.fromEntries(names.map((name) =>
         [name, name === PLATFORM ? planned : working.includes(name) ? branch : repos[name].base])));

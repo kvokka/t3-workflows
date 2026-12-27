@@ -106,7 +106,12 @@ export const buildOf = (c) => (suffix, more, before) =>
       if (!found) return null;
       const { left: at, ...result } = found;
       // The loop can have ended on another branch.
-      if (at) result.repos[0].head = (yield* stillAsLeft(run.id, { project: input.project, worktree: setup.worktree, branch: result.branch }, at)).head;
+      if (at) {
+        const { head } = yield* stillAsLeft(run.id, { project: input.project, worktree: setup.worktree, branch: result.branch }, at);
+        // It can also have ended before it worked, such as without the hooks of a client. The build that it goes on from still stands then.
+        if (!result.repos.length && before) result.repos.push(...before.stored.repos);
+        result.repos = result.repos.map((r) => ({ ...r, head }));
+      }
       for (const { repo, path, worktree, head } of result.repos) {
         const project = repo === PLATFORM ? input.project : setup.repos[repo];
         if (!project || project !== path || setup.places[repo] !== worktree)

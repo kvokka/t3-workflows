@@ -66,6 +66,16 @@ test("limits that are no positive integers stop an epic and a program before any
   await assert.rejects(program.body({ project: "/platform", goal: "build", milestones: 0 }, { id: "program" }).run(), /milestones/);
 });
 
+test("an epic that will push ends before its first session while a repository of the map takes no push, and one that won't goes on", async (t) => {
+  const { api, dir, run, sessions, told } = stage(t);
+  git(api, "remote", "set-url", "--push", "origin", join(dir, "gone"));
+  await assert.rejects(run("access"), /Git cannot push from \S+api to its origin: .*gone/);
+  assert.equal(sessions.size, 0);
+  assert.match(told().at(-1)[1], /Epic stopped/);
+  await assert.rejects(run("kept", { push: false }), /the owner ended the run/);
+  assert.ok(sessions.has("plan-1"));
+});
+
 test("the text of an issue that trusted people wrote is the task of the epic, kept with the owner's input", async (t) => {
   const { hub, run, sessions } = stage(t);
   hub.issue(issue, { title: "build", body: "in blue", lastEditedAt: "2025-01-02T00:00:00Z", edits: ["Owner"], renames: ["owner"] });

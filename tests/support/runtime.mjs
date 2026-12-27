@@ -93,6 +93,9 @@ const WRITES = {
   gh: /^(?:issue|pr) (?:create|comment|edit|close|reopen|ready)\b|\bmutation\b|(?:-X|--method) ?(?:POST|PATCH|PUT|DELETE)/,
   t3: /^(?:thread send|workflow (?:start|cancel|resume))\b/,
 };
+// What a repeated look may write into the store, since the last write alone counts.
+const AGAIN = /^(?:background|checkouts|records|run-settings|scratch|looks|left)\//;
+const rewritten = (key) => { if (!AGAIN.test(key)) never(`the store at ${key}`); };
 const checkRepeat = (file, args) => {
   // A locked command follows its shell.
   const at = file === "sh" ? args.findIndex((arg, i) => i > 3 && ["git", "gh"].includes(arg)) : -1;
@@ -429,6 +432,7 @@ globalThis.T3 = {
       return {
         get: effect(read),
         update: (f) => effect(() => {
+          rewritten(key);
           const value = f(read());
           if (value === undefined) {
             records.delete(key);
@@ -437,8 +441,8 @@ globalThis.T3 = {
           records.set(key, encode(value));
           return { value };
         }),
-        set: (value) => effect(() => { records.set(key, encode(value)); }),
-        delete: effect(() => { records.delete(key); }),
+        set: (value) => effect(() => { rewritten(key); records.set(key, encode(value)); }),
+        delete: effect(() => { rewritten(key); records.delete(key); }),
       };
     },
     entries: (prefix, schema) => effect(() => {

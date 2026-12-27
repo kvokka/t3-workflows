@@ -1,6 +1,6 @@
 // Engineering Principles in a project: the plugin gives each session the laws of its preset. A run asks it before the first
 // session whether a launch would hold. The revisions of the other repositories that a task works with: refs.mjs.
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parse } from "smol-toml";
 import { forPeople, parsed } from "../engine/secrets.mjs";
@@ -32,12 +32,15 @@ export const connectedTo = async (path, commit, platform) => {
   if (!connected) return false;
   return connected.platform.toLowerCase() === (await originOf(platform)).toLowerCase();
 };
+// The text of the file that gives a session these branches or commits of the other repositories.
+export const refsText = (refs) => `[refs]\n${Object.entries(refs).map(([repo, ref]) => `${repo} = ${JSON.stringify(ref)}`).join("\n")}\n`;
 // The laws and the presets a repository takes from its platform, as the Git objects that hold them; "" without any. `checkout` is the
 // platform's worktree in an epic. Otherwise its default branch counts, as for a session that names no revision.
 export const sharedLaws = async (project, commit, checkout) => {
   const connected = await connection(project, commit);
   if (!connected) return "";
-  const cwd = checkout ?? resolve(project, connected.platformPath);
+  // By a link to the project, its neighbours are elsewhere.
+  const cwd = checkout ?? resolve(await realpath(project), connected.platformPath);
   if (!await stat(cwd).catch(optional)) return "";
   const at = async (ref, path) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], 1))?.trim() ?? "";
   const [ref] = checkout ? ["HEAD"] : await git(cwd, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"], 1) ? ["refs/remotes/origin/HEAD"] : ["HEAD"];
