@@ -48,11 +48,21 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `4e97e5c` | The marks of failed tests behind the prefix of a task in mise didn't count. A push that went out again relied on an old look at the pull request, and a comparison could still go to a fork |
 | `f624d0b` | Tests of one name in two tasks of mise counted as the same failure. A goal in words could look like the path of a file, and the log of a Git hook ended the hints |
 
+### Known and left as minor
+
+Each case needs two faults at once or a change within seconds:
+
+- T3 loses the result of the same CI step twice. An unstable attempt can then count as a stable one.
+- Another repository has the same path and branch. Its record replaces the one of the first repository.
+- Somebody replaces a worktree between the look at its mark and the next command of Git.
+- The server stops between the notice of a question and the question. After a restart, it can still go out although somebody closed the issue.
+- A push fails for a moment and goes out again after five seconds. A pull request that somebody made ready meanwhile gets it.
+- The reply to the attachment of a sub-issue gets lost, and a person detaches that issue. The retry attaches it again.
+- A failed epic lists drafts as drafts though somebody has closed or merged them since.
+
 ### Next
 
-1. Take in the reviews of the last commit.
-2. Repeat the live scenarios at the last commit that changes `workflows/`, and write the [evidence](evidence.md).
-3. Measure the check, stop the servers, and hand over to the reviewer.
+The reviewer carries out the last review.
 
 ### To tell the owner
 
@@ -69,11 +79,12 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 7. The Codex homes of the owner's instances need the hook of `docs/clients.md` before an `epic` or a `program` can start
    there, or the settings give the roles `architect` and `seam_reviewer` to Claude.
 8. After each update of Engineering Principles, Codex waits for the owner to trust its hooks again. Until then every run on
-   that instance stops with this reason. The program `codex-trusted` of the owner's instance `codex-coder` does this by
-   itself at the start of a session there. After an update, start one session on that instance first.
+   that instance stops with this reason. The instance `codex-coder` stops after the last update too. Its program `codex-trusted`
+   reports `missing signed files`, since the plugin has a link under `.claude/skills/` that no signature covers. The owner has to take
+   that link out of the plugin or let the program accept it. Runs on the other Codex instance work.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. In this cycle the owner gave `mise run check` 600 seconds. A runner of GitHub took 163 to 270 of them. On this machine it depends on what
+10. In this cycle the owner gave `mise run check` 600 seconds. A runner of GitHub took 142 to 404 of them. On this machine it depends on what
     else runs there, and one test still has 20 seconds. See the [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
@@ -86,3 +97,6 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
     committed into the local `main` here as well. Nobody pushed that, and the helper of the tests now refuses such a call.
 15. The owner's instance `codex-coder` reads its key from the variable `MY_CLI_LLM_PROXY_API_KEY`. The T3 server that starts it
     needs this variable. Without it, each session there fails at once, and the run waits for the owner.
+16. On 2026-12-27 the experiment of a reviewer wrote `test` as the name and address for commits into the owner's global Git settings. It
+    had changed `HOME` and not `XDG_CONFIG_HOME`. For this reason, the eight commits from `626dd04` to `56690f0` show that name.
+    This turn put both values back. To give these commits the right name, somebody has to force a push to `main`, which the owner decides.

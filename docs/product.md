@@ -7,7 +7,7 @@ tags: [projects, setup, epic, program]
 
 # Connect the repositories of a product
 
-Verified `2026-12-26T16:24:35Z` on commit `db842be7f9898a0d593e53bb4968fa1399f8c16f`.
+Verified `2026-12-27T12:17:49Z` on commit `56690f0b5bc92daa2ef5cedfb54c959e6186fcd3`.
 
 An `epic` works across repositories. One of them, the platform repository, lists the others in a map.
 In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an API for it.
