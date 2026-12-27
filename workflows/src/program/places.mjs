@@ -14,7 +14,7 @@ import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { askingAway, forgetWord, ignoredBefore, noted, stashed, stashName } from "../runs/checkouts.mjs";
-import { asLeft, freeIn, onBranch, treeOfOwn, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
+import { asLeft, freeIn, onBranch, treeOfOwn, verifyMade, verifyStill, wayBack, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo, takeAlong } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
@@ -28,6 +28,7 @@ export const shelve = (own, current, id) =>
     const { branch, dirty } = current;
     if (!dirty) return;
     const { worktree: path } = own, place = { ...own, branch };
+    yield* verifyStill(own); // the look at the work can have taken its time
     const ignored = yield* ignoredBefore(place, current);
     yield* stashing(id, path, (check) => Effect.gen(function* () {
       yield* askingAway(id, place, current, tryPromise(() => check({ look: true })));

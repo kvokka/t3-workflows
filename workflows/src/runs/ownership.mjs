@@ -47,10 +47,13 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
 // A person can have put another worktree at the place of one that a workflow made.
 const foreign = (path, creator) => Effect.fail(forPerson(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`)));
 export const verifyMade = (path, creator) => Effect.flatMap(madeFor(path, creator), (made) => made ? Effect.void : foreign(path, creator));
+const stands = ({ worktree, creator, common }) => Effect.flatMap(tryPromise(() => isStill(worktree, { creator, common })), (still) =>
+  still ? Effect.void : creator ? foreign(worktree, creator) : Effect.fail(lost(`${worktree} is in another repository now`, "Restore the original repository there")));
 // The state of the checkout `place`, whose creator or repository the caller has just verified. That can have gone right before this look at its files, and
 // what the run then takes for its own work would be of somebody else.
-export const treeOfOwn = ({ worktree, creator, common }) => Effect.tap(tree(worktree), () => Effect.flatMap(tryPromise(() => isStill(worktree, { creator, common })), (still) =>
-  still ? Effect.void : creator ? foreign(worktree, creator) : Effect.fail(lost(`${worktree} is in another repository now`, "Restore the original repository there"))));
+export const treeOfOwn = (place) => Effect.tap(tree(place.worktree), () => stands(place));
+// The same once more before the run writes something about that state or beside it, when nothing works there any more.
+export const verifyStill = (place) => Effect.andThen(privateDir(place.worktree), stands(place));
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 // Why the work of a run can't go on from `head`, null for nothing: it belongs on top of `base`.

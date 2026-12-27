@@ -1,12 +1,13 @@
 // A resume of an ended epic where somebody has put another checkout in the place of the epic's, and what others keep in Git's folder of a checkout.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { apiRepo, at, did, home, made, on, removeFiles, root, run, save, scene, stage } from "../support/commands.mjs";
-import { commands, git } from "../support/runtime.mjs";
+import { apiRepo, at, command, did, home, made, on, removeFiles, root, run, save, scene, stage } from "../support/commands.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
+const { workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const feature = () => at(made("Feature", false), [made("<!-- t3 epic e1 started e1 -->")]);
 const played = commands.on;
@@ -64,4 +65,14 @@ test("a resume looks at a checkout that somebody had lent and leaves what they k
   writeFileSync(join(own, "mine"), "personal");
   await assert.rejects(on("/t3 resume"), /Uncommitted changes in \S+lent on epic\/e1/);
   assert.equal(readFileSync(join(own, "mine"), "utf8"), "personal");
+});
+
+test("the end of a command takes the copies that a stop of the server left in Git's folder of a checkout, and nothing of others there", async () => {
+  const path = await left(), own = git(path, "rev-parse", "--absolute-git-dir");
+  const cut = await workingCopy("run", "t3-stash", own).run();
+  writeFileSync(join(cut, "index"), "copy");
+  mkdirSync(join(own, "t3-stash-mine"));
+  await command.onEnd({}, { id: "run", outcome: "completed" }).run();
+  assert.deepEqual(readdirSync(own).filter((name) => name.startsWith("t3-stash")), ["t3-stash-mine"]);
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/")), []);
 });

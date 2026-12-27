@@ -1,6 +1,6 @@
 // A recovery where somebody has put another checkout in the place of the program's: nothing there changes, and nothing goes into a stash.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { provenTo, sandbox } from "../support/repos.mjs";
@@ -63,6 +63,20 @@ for (const [when, is, draft] of [["before the first look at it", look, false], [
     assert.equal(git(s.own, "stash", "list", "--format=%gs"), draft ? `On ${build}: left on ${build}` : "");
     assert.equal(existsSync(join(s.place, "draft")), false);
   });
+
+test("a recovery writes nothing about a checkout, or into it, that takes the place of the program's while the run looks at what the last one had left there", async () => {
+  const s = two();
+  writeFileSync(join(s.place, "draft"), "work");
+  const own = () => join(git(s.place, "rev-parse", "--absolute-git-dir"));
+  let before, then;
+  await assert.rejects(home(s.place, program, [build], "next", () => Effect.sync(() => {
+    s.swap();
+    before = [...records.keys()];
+    then = statSync(own()).mtimeMs;
+  })).run(), /was not created by program\/p, so nothing in it changes/);
+  assert.deepEqual([[...records.keys()], statSync(own()).mtimeMs], [before, then]);
+  assert.deepEqual([git(s.own, "stash", "list"), git(s.other, "stash", "list"), readFileSync(join(s.place, "mine"), "utf8")], ["", "", "personal"]);
+});
 
 test("a clone that takes the place of the program's checkout while its branch waits to go ahead stays at its commit, though it has the same one", async () => {
   const s = two(), clone = join(dir, `clone-${made}`), tree1 = `${clone}-tree`;

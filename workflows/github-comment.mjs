@@ -23,7 +23,7 @@ import { goalFile } from "./src/project/goal.mjs";
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
-import { EPIC, findRun, LOOP, PROGRAM, starterOf } from "./src/runs/runs.mjs";
+import { discard, EPIC, findRun, LOOP, PROGRAM, starterOf } from "./src/runs/runs.mjs";
 import { ROLES_OF } from "./src/settings/roles.mjs";
 import { chosenIn, forgetSettings, settingsOf } from "./src/settings/run.mjs";
 
@@ -78,6 +78,7 @@ export default workflow(
     payload: WebhookRequest,
     onEnd: (_, end) => Effect.gen(function* () {
       yield* release(end.id);
+      yield* discard(end.id);
       yield* stashedBy(end.id).delete;
       yield* finishCommand(end);
       yield* forgetSettings(end.id);

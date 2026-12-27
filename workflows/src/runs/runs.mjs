@@ -283,7 +283,7 @@ export const acceptanceOf = (id, worktree, state) => Effect.gen(function* () {
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
 // runs it started may read them until each has stopped with its helpers. What others put among them stays, and the log of
 // the server names it.
-const discard = (id) => Effect.gen(function* () {
+export const discard = (id) => Effect.gen(function* () {
   for (const { path, made, record } of yield* scratchOf(id)) {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;

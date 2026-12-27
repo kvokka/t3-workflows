@@ -13,7 +13,7 @@ import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
 import { askingAway, ignoredBefore, noted, stashed, stashName, strayed } from "../runs/checkouts.mjs";
-import { afterRun, claim, madeFor, treeOfOwn, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { afterRun, claim, madeFor, treeOfOwn, verifyStill, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -116,6 +116,7 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
         if (current.dirty) yield* stashedBy(self).update((known) => [...new Set([...(Option.getOrNull(known) ?? []), cwd])]);
         yield* stashed(self, { ...place, branch });
       } else if (current.dirty) {
+        yield* verifyStill(place);
         const ignored = yield* ignoredBefore({ ...place, branch }, current);
         yield* askingAway(self, { ...place, branch }, current, stashing(self, cwd, (check) => tryPromise(() => check({ other: true }))));
         yield* noted(self, { ...place, branch }, current, undefined, { ignored }); // what the commit or the stash of the person has to have
