@@ -432,8 +432,9 @@ While GitHub can't answer, the step fails and
 T3 repeats it. A run that has seen the issue closed waits for an answer that shows it open, also after a restart. An issue that somebody deleted or moved doesn't
 stop the run.
 
-Before each push of a plan or a milestone, a program takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`). A question about the next plan already
-pushes that plan.
+Before each push of a plan or a milestone, a program takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`).
+A push that goes out again after a fault does this once more, since a person can have made one ready meanwhile. If GitHub refuses that, the
+commit stays here. A question about the next plan already pushes that plan.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line

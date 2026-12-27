@@ -146,7 +146,7 @@ export const finishOf = (ctx, disposition, outcome) =>
           yield* checkout(name, repo.head);
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === PLATFORM && publish.some((r) => r.head !== places[r.repo].base)))
-            yield* pushCommit(run.id, repo.worktree, branch, repo.head, name === PLATFORM ? null : publish[0]);
+            yield* pushCommit(run.id, repo.worktree, branch, repo.head, { platform: name !== PLATFORM && publish[0] });
           return changed;
         }));
         if (pushed.outcome === "done" && !pushed.value) continue;

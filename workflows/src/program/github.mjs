@@ -36,7 +36,7 @@ export const reporting = (c) => {
     const tip = yield* tryPromise(() => tipOf(path, branch));
     return tip && (yield* ancestor(path, start, tip)) ? tip : start;
   });
-  // Before the program pushes more work. A person can have made a pull request ready since the last time.
+  // Before each push of more work. A person can have made a pull request ready since the last time.
   const unready = (goal) => draftsAgain(run.id, branch, [input.project, ...Object.values(c.setup.repos)], issue,
     goal && { [input.project]: goal.heads[PLATFORM], ...Object.fromEntries(Object.entries(c.setup.repos).map(([name, path]) => [path, goal.heads[name]])) });
   const branches = (tag, published, goal) =>
@@ -47,8 +47,8 @@ export const reporting = (c) => {
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
-          if (!published) yield* unready(goal); // no repository gets more work while the pull request of one is ready
-          const changed = yield* (published ? hasCommits(path, head, base) : push(run.id, path, branch, base, head));
+          // No repository gets more work while the pull request of one is ready.
+          const changed = yield* (published ? hasCommits(path, head, base) : push(run.id, path, branch, base, head, unready(goal)));
           return changed ? head : null;
         }));
         pushed.push({ name, path, ...result });

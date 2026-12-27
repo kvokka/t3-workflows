@@ -47,7 +47,7 @@ const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
       const diff = yield* step.try(name, { returns: S.NullOr(S.String), asks: endsWork }, Effect.gen(function* () {
         // The stand can change a checkout after the diff. A dirty index still permits this exact commit.
         yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
-        yield* pushCommit(run, path, stored.branch, head, repo === PLATFORM ? null : publish[0]);
+        yield* pushCommit(run, path, stored.branch, head, { platform: repo !== PLATFORM && publish[0] });
         if (!from) return null;
         const { target } = yield* originOf(path);
         return `${yield* gh(path, "repo", "view", target, "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
@@ -327,8 +327,7 @@ export const settle = (c) =>
       const note = outcome + word + (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : "");
       const repos = stored.repos.map(({ repo, head, issue }) => ({ repo, head, issue: issue ?? null }));
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.gen(function* () {
-        yield* unready();
-        yield* publishHeads(c.run.id, branch, stored.repos, setup.places);
+        yield* publishHeads(c.run.id, branch, stored.repos, setup.places, unready());
         yield* closingOf(branch).set({ n, ticket, mark, note, repos });
       }));
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);

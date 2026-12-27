@@ -291,9 +291,9 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        const pushed = yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, Effect.andThen(unready(),
-          Effect.flatMap(push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]), (sent) => !sent ? Effect.succeed(false)
-            : Effect.map(exec("git", ["cat-file", "-e", `${milestone.heads[PLATFORM]}:${ROADMAP}`], input.project), ({ code }) => !code))));
+        const pushed = yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork },
+          Effect.flatMap(push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM], unready()), (sent) => !sent ? Effect.succeed(false)
+            : Effect.map(exec("git", ["cat-file", "-e", `${milestone.heads[PLATFORM]}:${ROADMAP}`], input.project), ({ code }) => !code)));
         yield* step.try(
           `gh-plan-${n}`,
           { returns: S.String, asks: endsWork },

@@ -20,20 +20,22 @@ export const hasCommits = (cwd, head, base) =>
 // A member push can trigger hosted CI that pins the platform's commit. Check origin inside the member's step, even
 // when the platform's push was recorded before a pause.
 export const platformFirst = (repos) => repos.toSorted((a, b) => Number(b.repo === PLATFORM) - Number(a.repo === PLATFORM));
-// A push of the run `run` goes out while somebody wants its work.
-export const pushCommit = (run, cwd, branch, head, platform) => lookingAgain(Effect.gen(function* () {
+// A push of the run `run` goes out while somebody wants its work. `before`: what each attempt does first, such as `draftsAgain`. A person can change a pull
+// request while GitHub fails for a moment.
+export const pushCommit = (run, cwd, branch, head, { platform, before = Effect.void } = {}) => lookingAgain(Effect.gen(function* () {
   yield* wanted(run);
   const ref = `refs/heads/${branch}`;
   if (platform && (platform.repo !== PLATFORM || (yield* tryPromise(() => tipOf(platform.path, branch))) !== platform.head))
     return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
+  yield* before;
   yield* checkOrigin(run, cwd);
   yield* tryPromise(() => checkPushAddress(cwd)); // a person can have changed it since the run began
   yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
 }));
-export const push = (run, cwd, branch, base, head = `refs/heads/${branch}`) =>
+export const push = (run, cwd, branch, base, head, before) =>
   Effect.gen(function* () {
     if (!(yield* hasCommits(cwd, head, base))) return false;
-    yield* pushCommit(run, cwd, branch, head);
+    yield* pushCommit(run, cwd, branch, head, { before });
     return true;
   });
 
@@ -150,7 +152,7 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
   return lines.length ? `\n\n## Pull requests at cancellation\n\n${bullets(lines)}` : "";
 });
 
-// Before more work goes to `branch`: each open pull request of it in the repositories at `paths` is a draft again, whoever made it ready, and closes `issue` no more.
+// Before each attempt to push more work to `branch`: each open pull request of it in the repositories at `paths` is a draft again, whoever made it ready, and closes `issue` no more.
 // `heads`: the commit that goes to each, where one that has it already stays as it is.
 export const draftsAgain = (run, branch, paths, issue, heads) => Effect.gen(function* () {
   yield* wanted(run);

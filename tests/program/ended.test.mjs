@@ -207,6 +207,26 @@ test("a milestone that is merged after somebody made the pull request ready gets
   assert.equal(there, true);
 });
 
+test("each push of a program that goes out again finds its pull request as a draft, though somebody made it ready while GitHub was away", async () => {
+  const p = product();
+  T3.agent = p.history.agent(() => (commit(placeOf(p), "ROADMAP.md"), { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "Export comes next." } }));
+  T3.ask = () => Effect.succeed({ value: { choice: "approve" } });
+  const { on } = commands, seen = [];
+  let away = false;
+  commands.on = (file, args, ...rest) => {
+    if (file !== "git" || args[0] !== "push" || args.includes("--dry-run") || !p.hub.pulls.length) return on(file, args, ...rest);
+    [p.pull] = p.hub.pulls;
+    seen.push(p.pull.isDraft);
+    away = !away;
+    if (!away) return on(file, args, ...rest);
+    p.pull.isDraft = false;
+    return refused("remote: HTTP 503: Service Unavailable");
+  };
+  await assert.rejects(p.play({ milestones: 1, approvePlan: true }), /limit of milestones/);
+  assert.ok(seen.length >= 4 && seen.every(Boolean), JSON.stringify(seen)); // the plan and the milestone, twice each
+  assert.equal(p.pull.isDraft, true);
+});
+
 test("the last work of a program that goes on gets to a pull request that somebody made ready meanwhile once that is a draft again", async () => {
   const p = await reached();
   p.heal();

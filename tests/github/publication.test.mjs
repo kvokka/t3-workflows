@@ -9,6 +9,7 @@ const { beginExecution, endExecution, watch } = await import("../../workflows/sr
 const { draftsAgain } = await import("../../workflows/src/github/pulls.mjs");
 const { accessOf } = await import("../../workflows/src/project/host.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
+const { publishHeads } = await import("../../workflows/src/program/publish.mjs");
 
 test("epic: no write to GitHub goes out once somebody has closed its issue, also where GitHub failed for a moment or took one of several", async (t) => {
   for (const [first, then, after] of [["pr create", null, []], ["pr ready", null, ["pr create api"]], [null, "pr ready shop", ["pr create api", "pr ready shop"]]]) {
@@ -100,6 +101,44 @@ test("no repository gets more work of a program while GitHub refuses to take one
   assert.match(said, /unavailable/);
   assert.equal(git(origins.shop, "rev-parse", "program/demo"), heads.platform);
 });
+
+// Each push of more work of a program, as it finds the pull requests. Somebody makes both ready while the first push to `failing` waits for GitHub, which
+// fails for a moment.
+for (const [what, publish] of [
+  ["its plan", ({ program, run }, later) => run(reporting({ ...program, input: { ...program.input, program: "demo" }, accepted: later }).publish("more"))],
+  ["a milestone", ({ branch, paths, program }, later) => {
+    const { unready } = reporting({ ...program, input: { ...program.input, program: "demo" } });
+    return publishHeads("program", branch, ["platform", "api"].map((repo) => ({ repo, path: paths[repo], head: later[repo] })), paths, unready()).run();
+  }],
+]) for (const failing of ["platform", "api"]) for (const back of [true, false])
+  test(`a second push of ${what} to ${failing} ${back ? "goes out once" : "stays here while GitHub refuses that"} each pull request that somebody made ready meanwhile is a draft again`, async (t) => {
+    const scene = await accepted(t, "program");
+    const { finish, heads, hub, origins, paths } = scene;
+    await finish();
+    const later = { ...heads };
+    for (const repo of ["platform", "api"]) {
+      git(paths[repo], "commit", "-q", "--allow-empty", "-m", "docs: more");
+      later[repo] = git(paths[repo], "rev-parse", "HEAD");
+    }
+    const { gh, on } = commands, seen = [];
+    t.after(() => { commands.on = on; });
+    let refusing = false;
+    commands.gh = (args, options) => refusing && args[1] === "ready" && args.includes("--undo") ? refused("unavailable") : gh(args, options);
+    commands.on = (file, args, options) => {
+      if (file !== "git" || args[0] !== "push") return on?.(file, args, options);
+      const repo = Object.keys(paths).find((name) => paths[name] === options.cwd);
+      seen.push([repo, hub.pulls.shop.isDraft, hub.pulls.api.isDraft]);
+      if (repo !== failing || seen.filter(([name]) => name === failing).length > 1) return;
+      hub.pulls.shop.isDraft = hub.pulls.api.isDraft = false;
+      refusing = !back;
+      return refused("remote: HTTP 503: Service Unavailable");
+    };
+    const said = await publish(scene, later).catch(({ message }) => message);
+    const at = (repo) => git(origins[repo === "platform" ? "shop" : repo], "rev-parse", "program/demo");
+    if (back) assert.deepEqual([at("platform"), at("api")], [later.platform, later.api]);
+    else assert.deepEqual([at(failing), String(said).includes("unavailable")], [heads[failing], true]);
+    for (const push of seen) assert.deepEqual(push.slice(1), [true, true], JSON.stringify(seen));
+  });
 
 test("a push goes nowhere but to the repository of the pull request, also where somebody gives origin another address for it meanwhile", async (t) => {
   const { finish, hub, origins, paths, pushed, tmp } = await accepted(t, "epic");

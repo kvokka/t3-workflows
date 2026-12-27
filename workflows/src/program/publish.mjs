@@ -34,8 +34,8 @@ export const recover = (path, names) =>
 const remoteTip = (path, branch) => tryPromise(() => tipOf(path, branch));
 
 // A paused publication may find earlier pushes already on origin, even under newer commits.
-// Push only the accepted SHA. A normal push refuses divergence and concurrent unrelated changes.
-export const publishHeads = (run, branch, repos, places) =>
+// Push only the accepted SHA. A normal push refuses divergence and concurrent unrelated changes. `before`: as `pushCommit` takes it.
+export const publishHeads = (run, branch, repos, places, before) =>
   Effect.gen(function* () {
     if (!repos.some((r) => r.repo === PLATFORM) || repos.some((r) => !/^[0-9a-f]{40}$/.test(r.head)))
       return yield* Effect.fail(new Error(`Cannot publish ${branch} without the accepted commits`));
@@ -43,7 +43,7 @@ export const publishHeads = (run, branch, repos, places) =>
       const tip = yield* remoteTip(path, branch);
       if (!tip || !(yield* ancestor(path, head, tip))) {
         yield* onBranch({ project: path, worktree: places[repo], branch, clean: true }, head);
-        yield* pushCommit(run, path, branch, head);
+        yield* pushCommit(run, path, branch, head, { before });
       }
     }
   });
