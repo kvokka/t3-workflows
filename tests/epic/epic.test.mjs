@@ -74,7 +74,7 @@ test("an epic that will push ends before its first session while a repository of
   assert.match(told().at(-1)[1], /Epic stopped/);
   git(dir, "clone", "-q", "--bare", `${api}.git`, join(dir, "fork/api.git"));
   git(api, "remote", "set-url", "--push", "origin", join(dir, "fork/api.git"));
-  await assert.rejects(run("fork"), /A push from \S+api to its origin goes to fork\/api, and its pull request belongs to o\/api/);
+  await assert.rejects(run("fork"), /A push from \S+api to its origin goes to \S+fork\/api\.git, and its pull request belongs to \S+o\/api\.git/);
   assert.equal(sessions.size, 0);
   git(api, "remote", "set-url", "--push", "origin", join(dir, "gone"));
   await assert.rejects(run("kept", { push: false }), /the owner ended the run/);
@@ -88,6 +88,10 @@ test("an epic that this machine or GitHub stops at its start keeps its input for
   git(platform, "remote", "set-url", "--push", "origin", join(platform, "gone"));
   await assert.rejects(run("pushes", { task: "Export", ciCycles: 7, begun }), /Git cannot push/);
   assert.deepEqual(kept("pushes"), { task: "Export", planReviewers: [], ciCycles: 7, given: begun });
+  // By this word of it a command finds the run.
+  assert.ok(hub.issues.get(issue).comments.some(({ body }) => body.includes("<!-- t3 epic pushes input pushes -->")));
+  await assert.rejects(run("asked", { ciCycles: 7 }), /Git cannot push/);
+  assert.equal(kept("asked").task, "build");
   git(platform, "config", "--unset", "remote.origin.pushurl");
   hub.issues.get(issue).author = { login: "stranger" };
   await assert.rejects(run("unread", { ciCycles: 7, begun, given: null }), /stranger/);

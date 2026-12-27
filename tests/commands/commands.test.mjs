@@ -179,6 +179,14 @@ test("a stop waits for the milestone and a shouted one does not: both find the r
   }
 });
 
+test("a resume takes no stop back on an issue that somebody closes meanwhile", async () => {
+  scene(issueOf(), [run("program", "r2", { tags })]);
+  const stop = { url: `${URL}#issuecomment-1`, hard: false, command: 1 };
+  const play = fakeStep((name, _, body) => (name === "no-stop" && (stage.issue.state = "CLOSED"), body));
+  await assert.rejects(on("/t3 resume", { step: play, seed: { "program-stops/r2": stop } }), /This issue is closed/);
+  assert.deepEqual(records.get("program-stops/r2"), stop);
+});
+
 test("a resume wakes what a failed step holds, however deep, and nothing of another program; with nothing failed it only takes a stop back", async () => {
   scene(issueOf(), deep());
   await on('/t3 resume {"reviews":2}');

@@ -1,7 +1,7 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { lookingAgain } from "../engine/network.mjs";
-import { wanted, watch } from "../engine/executions.mjs";
+import { knownClosed, wanted, watch } from "../engine/executions.mjs";
 import { forPerson, READ_RETRY, step } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
@@ -35,7 +35,7 @@ const STATE_OF = "query($url: URI!) { resource(url: $url) { ... on Issue { url s
 export const closedNow = (cwd, issue) => Effect.map(anywhere(cwd, STATE_OF, issue), ({ state }) => state === "CLOSED");
 export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY }, closedNow(cwd, issue)), ({ value }) => value === true);
 // The same for whatever the run `id` begins from here on, also in a step that had to wait for a person (`wanted`).
-export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.flatMap(Effect.orElseSucceed(closedNow(cwd, issue), () => false), (closed) => closed
+export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.flatMap(Effect.orElseSucceed(closedNow(cwd, issue), () => undefined), (seen) => knownClosed(id, seen)
   ? Effect.fail(Object.assign(forPerson(new Error(`Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`)), { closed: true })) : Effect.void));
 // For a `step.try` whose write waits for such a person, while the run goes on after any other failure (`asks`).
 export const endsWork = (cause) => !!cause?.closed;

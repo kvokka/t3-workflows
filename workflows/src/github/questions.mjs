@@ -5,6 +5,7 @@ import { step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { comment } from "./comments.mjs";
 import { marker } from "./gh.mjs";
+import { endsWork } from "./issues.mjs";
 
 // The kinds of questions, which T3 lists them by: what the owner is to do. Every workflow declares them all, as T3 has
 // one label per kind for all workflows.
@@ -30,7 +31,7 @@ export const questions = (cwd, issue, runId, { thread }) => (name, { title, kind
         ...more,
       );
     if (issue)
-      yield* step.try(`gh-${name}`, { returns: Schema.String, asks: true }, comment(runId, cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it."), wanted(runId)));
+      yield* step.try(`gh-${name}`, { returns: Schema.String, asks: endsWork }, comment(runId, cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it."), wanted(runId)));
     yield* notify(`notify-${name}`, thread, runId, text(""), watched(runId) && wanted(runId));
     return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
   });

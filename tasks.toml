@@ -5,6 +5,9 @@ run = [
   "npm ci --ignore-scripts --prefix workflows",
   # A hooks path of the machine already hands both stages to prek.
   "git config core.hooksPath > /dev/null || prek install",
+  """for hook in pre-commit commit-msg; do
+  git hook list "$hook" > /dev/null 2>&1 || test -x "$(git rev-parse --git-path hooks)/$hook" || { echo "The hooks folder $(git rev-parse --git-path hooks) has no $hook. Call prek from there, or unset core.hooksPath and run this again." >&2; exit 1; }
+done""",
   "prek prepare-hooks",
 ]
 
@@ -13,8 +16,8 @@ description = "Run every check of the project within its time budget and report 
 run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: structure ::: unused ::: actions ::: audit ::: docs ::: test ::: trial'
 
 [lint]
-description = "Check the JavaScript for mistakes and files over 500 lines"
-run = "eslint ."
+description = "Check the JavaScript for mistakes, and all source for files over 500 lines"
+run = ["eslint .", "node tests/lines.mjs"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
@@ -37,7 +40,7 @@ description = "Check the prose with Vale and the links with Lychee"
 run = "node tests/docs.mjs"
 
 [test]
-description = "Run the tests in a random order. Arguments select files, --seed repeats an order"
+description = "Run the tests in a random order. Arguments select files, --name selects by a part of the name, --seed repeats an order"
 run = "node tests/run.mjs"
 
 [trial]

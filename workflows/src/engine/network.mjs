@@ -25,7 +25,7 @@ export const retried = async (look) => {
     return await look();
   } catch (error) {
     const pause = pauseAfter(tries, `${error.stderr ?? ""}\n${error.message}`);
-    if (pause === undefined) throw error;
+    if (pause === undefined) throw tries > 1 ? Object.assign(error, { message: error.message + attempts(tries) }) : error;
     await delay(pause);
   }
 };

@@ -1,6 +1,6 @@
 // The book of hints of a project: what enters it, who reads it and when a hint ends, on a synthetic clock.
 import assert from "node:assert/strict";
-import { chmodSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, mock, test } from "node:test";
 import {
@@ -194,6 +194,17 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
   assert.equal(await recall(session("scripts")), "(none)");
 });
 
+test("a hint ends with a change to the Git hooks that a checkout takes from a folder outside, such as that of the main one", async () => {
+  const folder = join(other, "tools"), hook = join(folder, "pre-commit");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });
+  git(project, "config", "core.hooksPath", folder);
+  await share("local");
+  assert.match(await recall(session("same")), /acceptance/);
+  writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+  assert.equal(await recall(session("changed")), "(none)");
+});
+
 test("an agent map that is a link in the checkout counts by its text, and one that leads out of it stops an offer", async () => {
   symlinkSync("AGENTS.md", join(project, "CLAUDE.md"));
   commit("link the map");
@@ -314,11 +325,29 @@ test("an acknowledgement lost after publication changes nothing on the retry, an
     assert.deepEqual(result, { proposed: 3, accepted: 1, rejected: 2, confirmed: 0, reused: 0, withdrawn: 1 });
     return yield* body;
   });
-  assert.equal((await learn(slow, [confirm(originalId, last)], "reviewer-1")).conflict, 1);
+  assert.deepEqual(await learn(slow, [confirm(originalId, last)], "reviewer-1"), { proposed: 1, accepted: 0, rejected: 1, confirmed: 0, reused: 0, withdrawn: 0 });
   assert.equal(await recall(session("later")), "(none)");
   assert.equal((await learn(session("reoffer"), [report])).rejected, 1);
   assert.equal((await learn(fast, [withdraw(originalId)], "reviewer-1")).withdrawn, 1);
   assert.equal(book().notes[0].withdrawn.length, 1);
+});
+
+test("a withdrawal counts also where another run confirms the hint while it is on its way", async () => {
+  const original = session("original"), slow = session("slow"), fast = session("fast");
+  await learn(original);
+  const id = firstId(await recall(original));
+  await recall(slow);
+  await recall(fast);
+  const { transaction } = T3.store;
+  T3.store.transaction = (body) => Effect.gen(function* () {
+    T3.store.transaction = transaction;
+    assert.equal((yield* Effect.promise(() => learn(fast, [confirm(id)], "reviewer-1"))).confirmed, 1);
+    return yield* body;
+  });
+  const counts = await learn(slow, [withdraw(id)], "reviewer-1");
+  assert.deepEqual([counts.withdrawn, counts.conflict], [1, undefined]);
+  assert.equal(await recall(session("later")), "(none)");
+  assert.equal((await learn(session("reoffer"), [report])).rejected, 1);
 });
 
 test("two runs that confirm a hint on branches of their own give it a month once both are merged", async () => {

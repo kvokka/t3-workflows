@@ -8,7 +8,8 @@ import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git } from "../support/runtime.mjs";
 
-const { hostOf } = await import("../../workflows/src/project/host.mjs");
+const { checkPushAddress, hostOf } = await import("../../workflows/src/project/host.mjs");
+const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const { TESTED } = await import("../../workflows/src/project/programs.mjs");
 
 const { PATH } = process.env;
@@ -121,6 +122,8 @@ test("a repository without an author, or whose origin refuses a push, stops the 
   const { dir, project } = machine(t);
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tuseConfigOnly = true\n");
   await assert.rejects(hostOf([project], {}).run(), /no author for commits in .*git config --global user\.name/);
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tuseConfigOnly = true\n[committer]\n\tname = t\n\temail = t@example.org\n");
+  await assert.rejects(hostOf([project], {}).run(), /no author for commits in/);
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n");
   // The scheme stands apart, or the link check takes the invented address for a link.
   git(project, "remote", "set-url", "origin", `${"file"}://octocat:secret@localhost${join(dir, "gone")}`);
@@ -191,5 +194,26 @@ test("an origin that fails for a moment is asked again, and one that refuses is 
         assert.deepEqual([all, said.includes("(after 3 attempts)")], [count, attempts]);
       }
     }
+  }
+});
+
+test("a worktree that has no author for commits, though the main checkout has one, starts no run", async (t) => {
+  const { dir, project } = machine(t);
+  const own = join(dir, "own");
+  writeFileSync(own, "[user]\n\tname = t\n\temail = t@example.org\n");
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[user]\n\tuseConfigOnly = true\n[includeIf "gitdir:${project}/.git"]\n\tpath = ${own}\n`);
+  await hostOf([project], {}).run();
+  await assert.rejects(worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run(), /Git has no author for commits in \S+epic-test/);
+});
+
+test("a push may go to the repository of the pull request under another name of its host, and to no other host with a repository of that name", async (t) => {
+  const { play, project } = machine(t);
+  git(project, "remote", "set-url", "origin", "https://github.com/o/shop.git");
+  git(project, "remote", "set-url", "--push", "origin", "git@work:o/shop.git");
+  for (const [host, passes] of [["github.com", true], ["ssh.github.com", true], ["mirror.example.org", false]]) {
+    play("ssh", `test "$1 $2" = "-G work" && echo "user git" && echo "hostname ${host}"`);
+    const checked = checkPushAddress(project);
+    if (passes) await checked;
+    else await assert.rejects(checked, /A push from \S+shop to its origin goes to git@work:o\/shop\.git, and its pull request belongs to https:\/\/github\.com\/o\/shop\.git/);
   }
 });

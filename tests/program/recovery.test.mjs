@@ -2,7 +2,7 @@
 // its issue, the map they are read from, and the checkouts and branches the run before left.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -19,6 +19,7 @@ const { home, setupOf } = await import("../../workflows/src/program/places.mjs")
 const { syncProgram } = await import("../../workflows/src/program/publish.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { freeIn } = await import("../../workflows/src/runs/ownership.mjs");
 const { noted } = await import("../../workflows/src/runs/words.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
@@ -331,6 +332,23 @@ for (const [what, take, advice, end] of [
   end(at);
   await resume();
   assert.equal(git(s.project, "rev-parse", branch), next);
+});
+
+test("a program leaves its branch where it is while Git can't tell who has it", async (t) => {
+  const s = store(), branch = "program/p";
+  git(s.project, "branch", branch);
+  const theirs = join(s.dir, "o", "theirs"), look = () => freeIn(s.project, branch, join(s.dir, "own")).run();
+  await look();
+  // The look needs no transport, whatever a person allows.
+  git(s.project, "config", "protocol.file.allow", "never");
+  git(s.project, "worktree", "add", "-q", theirs, branch);
+  stuck(theirs, "rebase", "-q", "--exec", "false", "--root");
+  await assert.rejects(look(), /theirs has program\/p/);
+  const bin = join(s.dir, "bin"), real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *--dry-run*) echo "fatal: no memory" >&2; exit 128;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  t.mock.property(process, "env", { ...process.env, PATH: `${bin}:${process.env.PATH}` });
+  await assert.rejects(look(), /Git can't tell in \S+store who has program\/p: fatal: no memory/);
 });
 
 test("the draft of a stopped milestone stays where it is while the main checkout has the program's branch, and goes to a stash after that", async () => {

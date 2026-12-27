@@ -5,7 +5,8 @@ import { step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
-import { checkPushAddress, PLATFORM } from "../project/platform.mjs";
+import { checkPushAddress } from "../project/host.mjs";
+import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
 import { endsWork } from "./issues.mjs";
 import { amend, createdAt, noteText, sending, textAt } from "./texts.mjs";
@@ -90,7 +91,9 @@ export const pullRequest = (cwd, branch, head, { title, body, draft, closing, be
       const own = list.filter((p) => p.headRepository?.id === target.id && p.headRefName === branch), numberOf = ({ url }) => Number(url.split("/").at(-1));
       // T3 can have lost the reply to its creation or the end of this step, and by now a person can have closed it or given it another target.
       const before = yield* createdAt(place);
-      const made = own.find((p) => (p.url === before.url || numberOf(p) > before.after) && !matches(p, target, branch, ["MERGED"]));
+      // A T3 that knows nothing of the branch can have lost its store, and no person makes a branch of this name.
+      const since = (p) => before.url === undefined && before.after === undefined ? true : p.url === before.url || numberOf(p) > before.after;
+      const made = own.find((p) => since(p) && !matches(p, target, branch, ["MERGED"]));
       if (made) return yield* mismatch(made.url, branch, head);
       // A pull request shows the branch as origin has it. Somebody can have pushed there since the run did.
       const tip = target.pushed?.target.oid;
@@ -146,8 +149,21 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
   return lines.length ? `\n\n## Pull requests at cancellation\n\n${bullets(lines)}` : "";
 });
 
+// Before more work goes to `branch`: each open pull request of it in the repositories at `paths` is a draft again, whoever made it ready, and closes `issue` no more.
+export const draftsAgain = (run, branch, paths, issue) => Effect.gen(function* () {
+  const ready = [];
+  for (const path of paths) {
+    const pages = yield* queryPulls(path, LIST, `branch=${branch}`, "-f", `ref=refs/heads/${branch}`, "--paginate", "--slurp");
+    const target = pages[0].data.repository;
+    const open = pages.flatMap((page) => page.data.repository.pullRequests.nodes).find((p) => matches(p, target, branch));
+    if (open && !open.isDraft) ready.push({ path, url: open.url, head: open.headRefOid, changed: true });
+  }
+  if (ready.length) yield* setPulls(run, branch, ready, issue);
+  return ready.map(({ url }) => url);
+});
+
 // GitHub has no transaction across repositories. Revalidate the whole set on both
-// sides of the writes, and each head immediately before its own transition.
+// sides of the writes, and each head immediately before its own transition. `changed` of one in `given`: it goes back to draft though this run never made it ready.
 export const setPulls = (run, branch, given, backToDraft) =>
   lookingAgain(Effect.gen(function* () {
     const pulls = [];
@@ -156,8 +172,8 @@ export const setPulls = (run, branch, given, backToDraft) =>
     if (!pulls.length) return;
     const entry = publication(run);
     const prior = Option.getOrNull(yield* entry.get) ?? [];
-    const tracked = pulls.map(({ head, url }) => ({
-      head, url, changed: prior.some((p) => p.url === url && p.head === head && p.changed),
+    const tracked = pulls.map(({ head, url, changed }) => ({
+      head, url, changed: !!changed || prior.some((p) => p.url === url && p.head === head && p.changed),
     }));
     yield* entry.set(tracked);
     const read = ({ path, head, url }) => Effect.gen(function* () {
@@ -171,11 +187,12 @@ export const setPulls = (run, branch, given, backToDraft) =>
     for (const pull of pulls) yield* read(pull);
     for (const [i, pull] of pulls.entries()) {
       const { path, url } = pull;
-      const open = yield* read(pull);
+      let open = yield* read(pull);
+      // That look can take long, and the last one before the change is at the head.
+      if (!draft && open.isDraft) open = yield* Effect.andThen(wantedReady(run, pulls), read(pull));
       if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
         // The reply can get lost. The way back has to know of the change all the same.
         if (!draft) {
-          yield* wantedReady(run, pulls);
           tracked[i].changed = true;
           yield* entry.set(tracked);
         }

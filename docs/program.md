@@ -174,6 +174,7 @@ t3 workflow start program --key "$key" \
   nothing, say so in a comment.
 - **It refuses to start** while another run of the program works. The message says
   `the program <id> is still under way`. Resume a paused run instead. It cancels runs of an older workflow version itself.
+- **It takes ready pull requests back to draft** before it adds more work to them.
 - **It keeps the repositories.** You can add one to `engineering/platform.toml`. Removing or renaming one stops the
   program.
 - **It moves to another server** with its branches on GitHub. Clone and connect the repositories there, and give the new

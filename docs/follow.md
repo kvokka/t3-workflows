@@ -194,7 +194,7 @@ The paths in this section start in T3's data directory: the value of `T3CODE_HOM
 | Evidence of QA | `qa/<id>/m<n>-<k>` on GitHub, in the platform repository | None |
 
 When a run takes over an interrupted checkout, uncommitted work goes to a stash named `left on <branch>`. Apply it
-with `git stash apply --index <stash>`. For a file that somebody took out of the index, Git can end with `already exists, no checkout`. The checkout has
+with `git -c apply.whitespace=nowarn stash apply --index <stash>`, so no setting of yours changes its spaces. For a file that somebody took out of the index, Git can end with `already exists, no checkout`. The checkout has
 everything then too. Files that Git ignores stay in the checkout. If the last commit still has a file of that name, the run waits until yours has moved or the removal has a commit.
 
 Leave a checkout alone while its run still works, waits, or pauses. Other runs have to wait for its end too.

@@ -76,6 +76,7 @@ export const startable = (c, repos) => Effect.gen(function* () {
   if (yield* git(places[PLATFORM], "diff", "--name-only", `refs/heads/${c.branch}`, head, "--", MAP)) yield* checkMap(c.input, head, c.setup, c.branch);
   const goal = (at) => tryPromise(() => goalStands(c.input.project, c.input.goal, at));
   if ((yield* goal(`refs/heads/${c.branch}`)) && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} has no text at ${head}, and the program has not reached that goal`));
+  yield* tryPromise(() => checkRoadmap(places[PLATFORM], head, c.input.goal, c.input.project));
   yield* tryPromise(() => checkGates(Object.fromEntries(repos.map((r) => [r.repo, { path: places[r.repo], base: r.head }]))));
 });
 

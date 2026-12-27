@@ -294,8 +294,9 @@ test("the end of a run leaves what others put among its files, under any name, a
   const said = t.mock.method(console, "warn", () => {});
   await finishWork({ id: "shared", outcome: "completed" }).run();
   assert.deepEqual([theirs.map((path) => readFileSync(join(path, "notes"), "utf8")), existsSync(brief), trees(shop.path).length], [["editing", "editing", "editing"], false, 4]);
-  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it cannot prove to be its own: /);
-  for (const path of theirs) assert.ok(said.mock.calls[0].arguments[0].includes(path));
+  assert.match(said.mock.calls[0].arguments[0], /^The end of a workflow run left what it cannot prove to be its own$/);
+  assert.equal(said.mock.calls[0].arguments[1].run, "shared");
+  for (const path of theirs) assert.ok(said.mock.calls[0].arguments[1].paths.includes(path));
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/shared/")), []);
   // The same where somebody moved what the run made away and put something of theirs in its place.
   const file = await inputFile("shared", "Review it.").run();
@@ -350,7 +351,7 @@ test("an empty or an equal file or folder at the place of one that the run made 
   const left = [equal, empty, edited, folder, unknown, half, replaced];
   assert.deepEqual(left.filter((path) => !existsSync(path)), []);
   assert.deepEqual([equal, empty, edited].map((path) => readFileSync(path, "utf8")), [text, "", "report of mine"]);
-  const [line] = said.mock.calls[0].arguments;
+  const line = said.mock.calls[0].arguments[1].paths.join(", ");
   for (const path of left) assert.ok(line.includes(path), path);
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith(`scratch/${id}/`)), []);
 });
@@ -378,7 +379,7 @@ test("the text of a person stays in a file whose creation was cut short at any m
     said.mock.resetCalls();
     await finishWork({ id, outcome: "completed" }).run();
     assert.equal(readFileSync(path, "utf8"), "personal", id);
-    assert.ok(said.mock.calls[0].arguments[0].includes(path), id);
+    assert.ok(said.mock.calls[0].arguments[1].paths.includes(path), id);
   }
   // Somebody writes while the last record is on its way.
   records.set = (key, value) => {
@@ -408,7 +409,7 @@ test("the end of a run of an earlier version removes its copy and leaves the fil
   records.set(`scratch/earlier/${basename(folder)}`, { folder: "word" });
   await finishWork({ id: "earlier", outcome: "completed" }).run();
   assert.deepEqual([existsSync(copy), trees(shop.path).length, existsSync(brief), existsSync(folder)], [false, 1, true, true]);
-  for (const path of [brief, folder]) assert.ok(said.mock.calls[0].arguments[0].includes(path));
+  for (const path of [brief, folder]) assert.ok(said.mock.calls[0].arguments[1].paths.includes(path));
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/earlier/")), []);
 });
 

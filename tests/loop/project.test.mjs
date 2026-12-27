@@ -77,6 +77,12 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   const named = 'for n in 400 401 403 404 410 429; do echo "ok $n - handles errors for HTTP"; echo "test handles::error_$n ... ok"; done; ';
   const store = 'test -f "$HOME/named" && echo "store: error with an image" || echo "store: error with a table"; touch "$HOME/named"; exit 1';
   await assert.rejects(run("named", { ci: named + store, ciCycles: 5 }), /no progress.*3\/5/);
+  // Jest marks what a file printed, which is no failed test.
+  await assert.rejects(run("printed", { ci: 'echo "  ● Console"; ' + store.replaceAll("named", "printed"), ciCycles: 5 }), /no progress.*3\/5/);
+  // What pytest says after the name of a test changes, and a time in the name of a test is no time it took.
+  await assert.rejects(run("detail", { ci: 'echo "FAILED test_jobs.py::test_job - AssertionError: assert $(date +%N)"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
+  const times = 'test -f "$HOME/late" && echo "✖ expires after 2s (0.3ms)" || echo "✖ expires after 1s (0.2ms)"; touch "$HOME/late"; exit 1';
+  await assert.rejects(run("times", { ci: times, ciCycles: 5 }), /no progress.*3\/5/);
   // Two suites side by side fail in another order the second time.
   const beside = 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8';
   await assert.rejects(run("beside", { ci: beside, ciCycles: 5 }), /no progress.*2\/5/);

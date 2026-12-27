@@ -1,10 +1,11 @@
 // Short-lived leads for the next session. A matching file or quotation says nothing about the truth of the advice.
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { FAULT_LINE, RESULT_HEADING } from "../ci/ci.mjs";
 import { exec } from "../engine/exec.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { optional } from "../git/read.mjs";
 import { git, tree, uncommitted } from "../git/tree.mjs";
 import { sharedLaws } from "../project/principles.mjs";
 import { gateIn } from "../project/scripts.mjs";
@@ -39,6 +40,7 @@ const prune = (entry, notes, remove) => {
 
 // The journal owns the counts. Bridge only the gap between a store commit and its acknowledgement.
 // The loop writes serially, so only its last write can still be waiting for acknowledgement.
+const LOOKS = 5; // those after the first one
 const receipt = (id) => T3.store.entry(`review-loop/receipt/${id}`, S.Struct({ name: S.String, counts: Counts }));
 // The owner's decision: an offer outlives its run, or the memory between runs would wait for a rare confirmation.
 export const finishHints = (id) => receipt(id).delete;
@@ -46,14 +48,18 @@ const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.
   const last = receipt(run.id);
   const previous = Option.getOrNull(yield* last.get);
   if (previous?.name === name) return previous.counts;
-  const write = yield* prepare;
-  return yield* T3.store.transaction(Effect.gen(function* () {
-    const current = Option.getOrNull(yield* last.get);
-    if (current?.name === name) return current.counts;
-    const counts = yield* write;
-    yield* last.set({ name, counts });
-    return counts;
-  }));
+  // Another loop can write between the look and the write. The look then comes again, since a withdrawal has to win in either order.
+  for (let more = LOOKS; ; more--) {
+    const write = yield* prepare;
+    const counts = yield* T3.store.transaction(Effect.gen(function* () {
+      const current = Option.getOrNull(yield* last.get);
+      if (current?.name === name) return current.counts;
+      const counts = yield* write;
+      if (!counts.conflict || !more) yield* last.set({ name, counts });
+      return counts;
+    }));
+    if (!counts.conflict || !more) return counts;
+  }
 }));
 
 // The timestamp and deletions share the receipt's transaction across concurrent loops.
@@ -120,13 +126,22 @@ const POLICY = [
   "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
   ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
+// `paths` of the checkout, and `hooks`: a digest of the Git hooks that it takes from a folder outside, such as that of the main checkout.
 const policyFiles = (cwd) => Effect.gen(function* () {
   // The project can keep its Git hooks in a folder of any name.
   const { code, stdout } = yield* exec("git", ["config", "--type=path", "--get", "core.hooksPath"], cwd);
-  const hooks = code === 0 && relative(cwd, resolve(cwd, stdout.trim()));
-  const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY,
-    ...(hooks && hooks !== ".." && !hooks.startsWith("../") ? [`:(top,literal)${hooks}`] : []));
-  return [...new Set(list.split("\0").filter(Boolean))].sort();
+  const folder = code === 0 && stdout.trim() && resolve(cwd, stdout.trim());
+  const within = folder ? relative(cwd, folder) : "", outside = within === ".." || within.startsWith("../");
+  const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY, ...(within && !outside ? [`:(top,literal)${within}`] : []));
+  const hooks = outside ? yield* tryPromise(async () => {
+    const found = [];
+    for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
+      const at = join(folder, name), info = await stat(at);
+      found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
+    }
+    return digest(JSON.stringify(found));
+  }) : null;
+  return { paths: [...new Set(list.split("\0").filter(Boolean))].sort(), hooks };
 });
 
 // A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
@@ -176,7 +191,7 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
   const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
-  const paths = yield* policyFiles(cwd);
+  const { paths, hooks } = yield* policyFiles(cwd);
   const evidence = new Set(reports.map((r) => r.evidence.trim()));
   const hashes = yield* tryPromise(async () => {
     const root = await realpath(cwd);
@@ -192,7 +207,7 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
   // Where nobody can read one of these, no hint holds and nobody can offer one. Somebody can still withdraw one.
   const known = laws !== null && ci !== null;
   // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
-  const policy = digest(JSON.stringify([laws, ci, paths.map((f) => [f, hashes.get(f).hash])]));
+  const policy = digest(JSON.stringify([laws, ci, paths.map((f) => [f, hashes.get(f).hash]), ...(hooks ? [hooks] : [])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
     ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
   if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)

@@ -22,8 +22,8 @@ const CHECK_SECONDS = 60 * 60; // a check the coder requested
 const CI_FOUND = 40;
 export const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
-// How runners mark a test that failed, whose line need not say so.
-const FAILED = /^\s*(?:[✖✗✘×●]|not ok\b|FAIL(?:ED)?\b|--- FAIL\b)|\bFAILED$/;
+// How runners mark a test that failed, whose line need not say so. Jest marks what a file printed as well.
+const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b|--- FAIL\b)|\bFAILED$/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
 const found = (text) =>
@@ -77,23 +77,25 @@ const COUNTS = /\b(?:\d+|no) (?:tests? |suites? )?(?:fail(?:ed|ing|ures?)?|error
 // How runners mark a test that passed. Its name can have any word.
 const PASSED = /^\s*(?:[✔✓√]|ok\b|PASS\b|--- PASS\b)|\bok$|\bPASSED\b/;
 const NAMED = 5; // the lines that tell one failure without such marks from another
-// What changes from one run to the next: times, addresses in memory, ports, the folder of a test, and its number in an order that can be random.
+// What changes from one run to the next: times, addresses in memory, ports, and the folder of a test.
 const CHANCE = [
   [/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b|\b0x[\da-f]+\b/gi, ""],
   [/(\/tmp|\/var\/folders\/[^/\s]+\/[^/\s]+\/T)\/[^/\s'"`:,)]+/g, "$1"],
   [/(localhost|\b\d+\.\d+\.\d+\.\d+|\]):\d+/g, "$1"],
-  [/^(\s*not ok) \d+/, "$1"],
 ];
+// What a runner adds to the name of a test: how long it took, its number in the order of TAP, and what pytest says after it.
+const ADDED = [[/\s*\([\d.]+ ?m?s\)\s*$|\t[\d.]+s\s*$/, ""], [/^(\s*not ok) \d+/, "$1"], [/^(FAILED \S+) - .*/, "$1"]];
+const without = (all, line) => all.reduce((text, [what, kept]) => text.replace(what, kept), line);
 // Compare the diagnostic, never the timing, log path or coder's description. The shell names the log in its own errors.
 // Different faults can share an exit code. A timeout can cut off different tests. The tests that failed say more than any other line, and suites that run
 // side by side print them in any order.
 export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
-  const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n").map((line) => CHANCE.reduce((text, [chance, kept]) => text.replace(chance, kept), line));
-  const pick = (which) => [...new Set(lines.filter(which))].sort();
-  const failed = pick((line) => FAILED.test(line));
-  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line)).slice(0, NAMED);
-  const diagnostic = timedOut || unreadable ? "" : (faults.length ? faults : lines.slice(-1)).join("\n");
+  const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
+  const pick = (which, extra) => [...new Set(lines.filter(which).map((line) => without(extra, line)))].sort();
+  const failed = pick((line) => FAILED.test(line), ADDED);
+  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line), CHANCE).slice(0, NAMED);
+  const diagnostic = timedOut || unreadable ? "" : (faults.length ? faults : lines.slice(-1).map((line) => without(CHANCE, line))).join("\n");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };
 

@@ -1,11 +1,11 @@
 // How a program ends where GitHub or a repository changed meanwhile: what it tells after an outage, and what a run that goes on with it publishes
 // or asks a person for.
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { branch, cleanup, placeOf, product, run } from "../support/program.mjs";
-import { commands, fakeStart, git, records, refused } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeStart, git, records, refused } from "../support/runtime.mjs";
 
 after(cleanup);
 const { default: program } = await import("../../workflows/program.mjs");
@@ -166,6 +166,61 @@ for (const ignored of [true, false]) test(`a run that goes on waits for a person
   rmSync(join(at, "notes"));
   await assert.rejects(next(p), /./);
   assert.equal(git(at, "rev-parse", "HEAD"), tip);
+});
+
+test("a program that goes on after it had reached its goal takes its pull request back to draft before any more work goes there", async () => {
+  const p = await reached();
+  p.heal();
+  assert.equal(await p.go(), "Export complete");
+  assert.equal(p.pull.isDraft, false);
+  T3.agent = p.history.agent(() => {
+    commit(placeOf(p), "ROADMAP.md", "CSV");
+    return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
+  });
+  let there;
+  T3.start = fakeStart(() => {
+    there = [p.pull.isDraft, git(`${p.project}.git`, "show", `${branch}:ROADMAP.md`)];
+    throw new Error("cut");
+  });
+  await assert.rejects(next(p), /cut/);
+  assert.deepEqual(there, [true, "CSV"]);
+});
+
+test("a program tells no plan whose push it held back since somebody had closed the issue, and does once it is open again", async () => {
+  const p = product();
+  T3.agent = p.history.agent(() => {
+    commit(placeOf(p), "ROADMAP.md", "CSV");
+    return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
+  });
+  T3.start = fakeStart(() => { throw new Error("cut"); });
+  const planned = () => p.said().filter((body) => body.includes("planned: CSV")).length;
+  let done = false;
+  beforeStep("gh-push-plan-1", () => { if (!done) p.hub.issues.get(p.issue).state = "CLOSED"; done = true; });
+  await assert.rejects(p.play({ milestones: 1 }), /Somebody closed/);
+  assert.equal(planned(), 0);
+  p.hub.reopen(p.issue);
+  await assert.rejects(p.play({ milestones: 1 }), /cut/);
+  assert.deepEqual([planned(), git(`${p.project}.git`, "show", `${branch}:ROADMAP.md`)], [1, "CSV"]);
+});
+
+test("a plan that moves the goal's own file goes back to the architect, and no build gets it", async () => {
+  const p = product();
+  const goal = "engineering/goal.md";
+  mkdirSync(join(p.project, "engineering"), { recursive: true });
+  writeFileSync(join(p.project, goal), "# Export");
+  git(p.project, "add", goal);
+  git(p.project, "commit", "-qm", "docs: goal");
+  p.input.goal = goal;
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    if (briefs.length === 1) git(placeOf(p), "mv", goal, "engineering/aim.md"), git(placeOf(p), "commit", "-qm", "docs: move");
+    else git(placeOf(p), "revert", "--no-edit", "HEAD");
+    return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "" } };
+  });
+  T3.start = fakeStart(() => { throw new Error("cut"); });
+  await assert.rejects(p.play({ milestones: 1 }), /cut/);
+  assert.match(briefs[1], /Restore the open goal in engineering\/goal\.md before planning more work/);
 });
 
 test("a milestone planned again says of a build that left no work that it did, and names no branch", async () => {

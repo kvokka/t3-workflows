@@ -253,6 +253,8 @@ test("a program that an earlier run holds, or whose worktree has work of a perso
   for (const status of ["running", "waiting", "paused"]) {
     runs.push({ runId: "earlier", status, input: { issue } });
     await assert.rejects(look({ issue }), new RegExp(`The program p is still under way: the run earlier is ${status}${status === "paused" ? "\\. Resume it with t3 workflow resume earlier" : "$"}`));
+    runs[0].input.issue = "https://github.com/O/Shop/issues/1#issuecomment-2"; // the same issue
+    await assert.rejects(look({ issue }), /The program p is still under way/);
     // One of another issue only has its id, and T3 goes on with none whose version is gone.
     runs[0].input.issue = `${issue}0`;
     await good();

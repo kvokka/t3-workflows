@@ -415,12 +415,16 @@ open it again. The next close then counts as the first one.
 GitHub and an origin can fail for a moment, such as with the status 503. `engine/network.mjs` then sends a command that doesn't write
 up to two more times. The function of a write looks whether that has arrived, and else sends it once more. In a longer outage the step fails.
 GitHub can lose the answer to the creation of a pull request. If the branch then has a newer one than before, that counts as the one of the run, also once somebody has closed it.
+On a server without a record of the branch, each one of that branch counts.
 The run also keeps one that a person has merged at the accepted commit.
 
 A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
 can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
 each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push and each repeated request does the same. A script can wait an hour for its turn, and looks after that (`stillWanted`). `wanted` pauses the step until somebody opens the issue again. `launch` hands the
-issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look.
+issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look. A run
+that has seen the issue closed waits for an answer that shows it open.
+
+A program that goes on takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`), before it pushes the next plan there.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line

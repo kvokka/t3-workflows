@@ -286,3 +286,9 @@ Cite it and update the entry.
 | The codecs of T3 alone miss invalid replies | They drop unknown fields, so a premature reply or an extra field passed unseen. The [test runtime](../../tests/support/runtime.mjs) and the [trial](../../tests/trial/fakes.mjs) refuse such a reply before the journal gets it. The store of the test runtime does the same | T3 refuses unknown fields itself |
 | The time of a CI run includes the wait for locks | A queued command can pass after a longer time than its budget. The report shows the total, and the signal of `timeout` decides whether the command [reached its limit](../../tests/loop/ci.test.mjs) | A decision needs the time in the queue, or the runner reports it |
 | The preview for the owner has three states of a stand | No stand yet, so the preview may start one. None to start, after the checks stopped it or found no `stack-up`. The running stand. With the first two as one, a preview could restart a stand that the checks [stopped on purpose](../../tests/program/stand-owner.test.mjs) | The preview no longer starts a stand itself |
+
+### Checks of this repository
+
+| Finding | Reason | Reopen when |
+| --- | --- | --- |
+| The hooks and the Actions of Engineering Principles stay out, such as those for authority markers and the changelog | Its repository has private visibility. The runner of this public one can't read it, and neither can a contributor. ESLint and `tests/lines.mjs` count the lines of a file here | Engineering Principles becomes public |

@@ -1,6 +1,6 @@
 // What of a milestone's stand goes to the owner, and what is merged or dropped without a question.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { GATE } from "../support/repos.mjs";
@@ -192,6 +192,22 @@ for (const left of ["no file", "an empty file"]) test(`a milestone that leaves $
   s.restart();
   assert.equal((await s.settle(at, mended, () => "merge", { round: 1 })).choice, "merge");
   assert.equal(s.git("show", `${PROGRAM}:PRD.md`), "# Export and import");
+});
+
+test("a milestone that leaves a link in the place of the roadmap is not offered for merge, since no other one could start", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, {});
+  s.commit("docs/ROADMAP.md", "# Plan");
+  symlinkSync("docs/ROADMAP.md", join(s.root, "ROADMAP.md"));
+  s.git("add", "ROADMAP.md");
+  s.git("commit", "-qm", "docs: move the plan");
+  at.stored.repos[0].head = s.git("rev-parse", "HEAD");
+  const { choice } = await s.settle(at, await s.check(at), (spec, _, details) => {
+    assert.deepEqual(choices(spec), ["again", "drop", "stop"]);
+    assert.match(details, /The plan needs a regular file inside the repository/);
+    return "drop";
+  });
+  assert.equal(choice, "drop");
 });
 
 test("a build that stopped with commits that no milestone can start from goes on with those that the owner has mended, and they decide on it", async (t) => {

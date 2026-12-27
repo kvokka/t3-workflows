@@ -192,6 +192,20 @@ test("a loop asks nothing on an issue that somebody closes while its question go
   }
 });
 
+test("a loop that has seen its issue closed goes on only once GitHub says that it is open", async () => {
+  const s = stage("", { child: true });
+  let closed = false;
+  beforeStep("ci-1", () => { if (!closed) s.close(); closed = true; });
+  assert.match(await s.go(), WAITS);
+  const { gh } = commands;
+  commands.gh = () => refused("HTTP 401");
+  assert.match(await s.go(), WAITS);
+  assert.deepEqual([s.did, ran(s)], [["coder-1"], []]);
+  commands.gh = gh;
+  s.open();
+  assert.match(await s.go(), /^passed/);
+});
+
 test("a loop keeps an issue that GitHub can't show for open", async () => {
   const s = stage("coder-1");
   const { gh } = commands;

@@ -9,7 +9,7 @@ import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { fitsMarker, gh, originOf } from "../github/gh.mjs";
-import { close } from "../github/issues.mjs";
+import { close, endsWork } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
@@ -44,7 +44,7 @@ const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
     for (const { repo, path, head } of publish) {
       const from = bases[repo];
       const name = `gh-diff-${at}-${repo}`;
-      const diff = yield* step.try(name, { returns: S.NullOr(S.String) }, Effect.gen(function* () {
+      const diff = yield* step.try(name, { returns: S.NullOr(S.String), asks: endsWork }, Effect.gen(function* () {
         // The stand can change a checkout after the diff. A dirty index still permits this exact commit.
         yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
         yield* pushCommit(run, path, stored.branch, head, repo === PLATFORM ? null : publish[0]);

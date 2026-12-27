@@ -30,16 +30,6 @@ export const ghRepoOf = async (path) => {
   return ghRepoAt(address);
 };
 
-// Fails unless a push to the origin of `path` goes to the repository that a run reads there and opens its pull request in. Git can take other addresses for
-// a push. A host can have another name there, by the settings of SSH.
-export const checkPushAddress = async (path) => {
-  const home = await originOf(path);
-  const addresses = (await git(path, ["remote", "get-url", "--push", "--all", "origin"], 2))?.split("\n").filter(Boolean) ?? [];
-  const other = addresses.map(nameOf).find((name) => name.toLowerCase() !== home.toLowerCase());
-  if (other) throw Object.assign(new Error(`A push from ${path} to its origin goes to ${other}, and its pull request belongs to ${home}`),
-    { advice: "Remove the setting remote.origin.pushurl there, or the pushInsteadOf that changes the address" });
-};
-
 // The map as the plugin takes it (hooks/lib/platform_config.py there), enforced here too: a run without the plugin would
 // otherwise read a misspelled map as one that names nobody. A run asks for more, since it works in local copies and
 // gives each of them a variable on a stand. `owner`: the platform's own `owner/repository`, "" when its origin names none.

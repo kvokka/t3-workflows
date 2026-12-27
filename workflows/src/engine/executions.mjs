@@ -13,7 +13,7 @@ const NONE = { id: "", begun: new Set(), again: true };
 export const executionOf = (runId) => executions.get(runId) ?? NONE;
 export const beginExecution = (runId) => {
   const before = executions.get(runId);
-  const execution = { id: randomUUID().slice(0, 8), begun: before?.begun ?? new Set(), again: !!before };
+  const execution = { id: randomUUID().slice(0, 8), begun: before?.begun ?? new Set(), again: !!before, closed: before?.closed };
   executions.set(runId, execution);
   return execution;
 };
@@ -22,6 +22,12 @@ export const endExecution = (runId) => executions.delete(runId);
 // script of a stand, a question, a publication. So it also counts for a step that has waited for a person.
 export const watch = (runId, issue, wanted) => { Object.assign(executions.get(runId) ?? {}, { issue, wanted }); };
 export const watched = (runId) => executionOf(runId).issue;
+// What the last answer about that issue was, for a look that gets none: only an answer opens again what this process has seen closed.
+export const knownClosed = (runId, closed) => {
+  const execution = executions.get(runId);
+  if (execution && closed !== undefined) execution.closed = closed;
+  return execution?.closed ?? false;
+};
 export const wanted = (runId) => executionOf(runId).wanted ?? Effect.void;
 // The same for the `check` of a script, which can wait an hour for its turn.
 export const stillWanted = async (runId) => {

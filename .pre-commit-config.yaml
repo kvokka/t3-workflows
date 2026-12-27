@@ -1,10 +1,12 @@
 # The shared defaults of the owner's hooks, for files this repository has, and its own checks that take seconds.
 # Prose and links stay out of the hooks: `mise run docs` checks them.
+default_install_hook_types: [pre-commit, commit-msg]
 repos:
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
       - id: conventional-pre-commit
+        stages: [commit-msg]
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -36,6 +38,12 @@ repos:
         entry: mise exec -- eslint --fix
         files: \.mjs$
         stage_fixed: true
+      - id: lines
+        name: Count the lines of other source files
+        language: system
+        entry: mise exec -- node tests/lines.mjs
+        files: \.(py|sh)$|^tests/trial/bin/
+        pass_filenames: false
       - id: structure
         name: Check the directions of dependency
         language: system

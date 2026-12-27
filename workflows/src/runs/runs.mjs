@@ -293,7 +293,7 @@ const discard = (id) => Effect.gen(function* () {
   for (const [prefix, schema] of [[scripts(id), S.Unknown], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean], [looks(id), S.Unknown]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
-  if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
+  if (others.length) console.warn("The end of a workflow run left what it cannot prove to be its own", { run: id, paths: others });
 });
 
 // A program enters cleanup only after closing its successor handoff. The stand

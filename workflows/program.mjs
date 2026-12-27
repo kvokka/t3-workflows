@@ -7,6 +7,7 @@
 //
 // How it works and its input: docs/program.md.
 import { exec } from "./src/engine/exec.mjs";
+import { wanted } from "./src/engine/executions.mjs";
 import { cancellation, forgetAddress, publicStep } from "./src/engine/links.mjs";
 import { notify, pendingNotice } from "./src/engine/notices.mjs";
 import { forPeople } from "./src/engine/secrets.mjs";
@@ -15,8 +16,8 @@ import { bullets } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, isClosed, sign, watchIssue } from "./src/github/issues.mjs";
-import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
+import { abandon, endsWork, isClosed, sign, watchIssue } from "./src/github/issues.mjs";
+import { cancelledPulls, draftsAgain, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { keepInput, recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
@@ -240,7 +241,7 @@ export default workflow(
         `The program's work is on the branch ${branch} of every repository; the roadmap is ` +
         `${ROADMAP} in ${setup.worktree}. The program on GitHub: ${issue}`;
 
-      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, endIfClosed, accept: (heads) => { ctx.accepted = heads; } });
+      const milestone = yield* architect({ ...ctx, refs, prompts, where, previous, again, publish, land, end, asking, endIfClosed, accept: (heads) => { ctx.accepted = heads; } });
       if (milestone.done) {
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
@@ -267,6 +268,8 @@ export default workflow(
             `issue, which holds 100 already, and GitHub takes no more. A new program goes on from here, with \`"base": "${branch}"\` and the same goal. ${where}`,
         );
       yield* step.try(`gh-sign-${n}`, { returns: S.String }, sign(input.project, ticket, { type: "Feature", status: "In progress" }));
+      // An earlier run can have reached the goal, or ended while it delivered that. A merge now would take in the half of this milestone.
+      if (input.program) yield* step(`gh-drafts-${n}`, { returns: S.Array(S.String) }, draftsAgain(run.id, branch, [input.project, ...Object.values(setup.repos)], issue));
       // Whoever reads the milestone that was cut finds where the program went on.
       if (before)
         yield* step.try(
@@ -284,10 +287,10 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
+        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
         yield* step.try(
           `gh-plan-${n}`,
-          { returns: S.String },
+          { returns: S.String, asks: endsWork },
           comment(
             run.id,
             input.project,
@@ -296,6 +299,7 @@ export default workflow(
             `## Milestone ${n} planned: ${milestone.title}\n\n${plan}\n\n` +
               `📎 The milestone: ${ticket} · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${ROADMAP}\n\n` +
               `An answer is a comment here: the architect of the next milestone reads it and marks it with 👀.`,
+            wanted(run.id),
           ),
         );
         yield* tell(

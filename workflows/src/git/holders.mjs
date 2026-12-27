@@ -31,9 +31,10 @@ export const heldFrom = async (cwd, branch, own) => {
   if (!at && !all.length) {
     // Before a fetch Git looks at all of these, and its dry run changes nothing.
     const ref = `refs/heads/${branch}`;
-    const said = await bytesOf(cwd, ["fetch", "--dry-run", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", ".", `${ref}:${ref}`],
+    const said = await bytesOf(cwd, ["-c", "protocol.file.allow=always", "fetch", "--dry-run", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", ".", `${ref}:${ref}`],
       { env: { ...process.env, LC_ALL: "C" } }).then(() => "", ({ stderr }) => stderr);
     at = / checked out at '(.*)'$/s.exec(said)?.[1];
+    if (said && !at && !said.includes("couldn't find remote ref")) throw new Error(`Git can't tell in ${cwd} who has ${branch}: ${said}`);
   }
   if (!at) return null;
   const there = !!await stat(at).catch(optional), what = there && await underWay(at);

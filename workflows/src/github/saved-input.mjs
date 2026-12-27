@@ -46,19 +46,22 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
   return yield* T3.stop(reason);
 });
 
-// `origin`: the workflow, its id, run and issue. `schema`: the fields that are the owner's.
-export const remember = (origin, schema, input, settings) => Effect.gen(function* () {
+// `origin`: the workflow, its id, run and issue. `schema`: the fields that are the owner's. `ending`: the run ends for what this machine lacks, and the key can
+// be a part of that. A later command finds the run by this word of it.
+export const remember = (origin, schema, input, settings, ending) => Effect.gen(function* () {
   const { workflow, id, run, issue } = origin;
   const { identity } = settings.commands;
   const own = ownIn(input, schema);
   yield* keepInput("keep-input", origin, schema, input);
-  const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
+  const said = Effect.gen(function* () {
     if (tooLarge(schema, input, settings)) return null;
     const sealed = identity ? `\n\n<!-- input ${yield* tryPromise(() => seal(identity, aboutOf(origin), own))} -->` : "";
     const body = `▶️ The ${workflow} \`${id}\` keeps its settings for \`/t3 resume\`.${sealed}`;
     if (body.length > BODY_LIMIT) return null;
     return yield* comment(run, input.project, issue, marker(workflow, id, "input", run), body);
-  }));
+  });
+  if (ending) return yield* step.try("gh-input", { returns: S.NullOr(S.String) }, said);
+  const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, said);
   if (saved === null) return yield* rejectSize(workflow, input, issue, run);
 });
 

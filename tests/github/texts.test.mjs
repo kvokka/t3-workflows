@@ -196,3 +196,17 @@ test("a pull request that a person closed or gave another target after the reply
     assert.equal(hub.pulls.length, 2);
   }
 });
+
+test("a T3 that lost its store opens no second pull request beside one that a person closed or gave another target, and a new one after a merge", async () => {
+  for (const change of [{ state: "CLOSED" }, { baseRefName: "release" }]) {
+    const { hub, put, made } = started("pull");
+    await put();
+    Object.assign(made(), change);
+    records.clear();
+    await assert.rejects(put(), /must be open from this repository's epic\/abc at/);
+    assert.equal(hub.pulls.length, 1);
+    Object.assign(made(), { state: "MERGED", baseRefName: "main", headRefOid: "earlier" });
+    await put();
+    assert.equal(hub.pulls.length, 2);
+  }
+});

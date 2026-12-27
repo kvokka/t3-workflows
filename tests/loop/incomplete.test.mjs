@@ -192,5 +192,5 @@ test("the instructions to recover earlier work reach the first coder that starts
   assert.match(await s.play("first", { "coder-1": () => ({ outcome: "failed", reason: "the agent could not be started: no seat" }) }), /owner ended the run/);
   assert.equal(await s.play("second", {}, { continue: "first" }), "passed");
   const [first] = Object.keys(s.briefs);
-  assert.match(s.briefs[first], /The stash 0123456 has the draft[^]*git stash apply --index <stash>/);
+  assert.match(s.briefs[first], /The stash 0123456 has the draft[^]*git -c apply\.whitespace=nowarn stash apply --index <stash>/);
 });

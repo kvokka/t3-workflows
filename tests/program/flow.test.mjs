@@ -355,7 +355,7 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
     stash = git(worktree, "rev-parse", "stash");
     assert.match(brief, /Milestone 2 did not end/);
     assert.ok(brief.includes(stash));
-    assert.doesNotMatch(brief, /git stash apply/);
+    assert.doesNotMatch(brief, /stash apply/);
     assert.match(brief, /last detail.*Which file\?.*private-csv.*review-loop\/runs\/interrupted/s);
     return { outcome: "done", value: {
       done: false, title: "Finish", task: "Finish the export", note: "",
@@ -385,8 +385,8 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
       return { outcome: "done", value: { summary: "Exported" } };
     }
     assert.match(brief, /Finish the export.*last detail.*private-csv/s);
-    if (name === "coder-1") assert.match(brief, /git stash apply --index <stash>/);
-    else assert.doesNotMatch(brief, /git stash apply/);
+    if (name === "coder-1") assert.match(brief, /git -c apply\.whitespace=nowarn stash apply --index <stash>/);
+    else assert.doesNotMatch(brief, /stash apply/);
     const value = name === "coder-1" ? { status: "blocked", report: "format ready", question: "Which language?" }
       : name === "coder-2" ? { status: "done", report: "built" } : { score: 10, findings: [], review: "verified" };
     return { outcome: "done", value: { ...value, observations: [] } };

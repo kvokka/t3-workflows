@@ -13,7 +13,7 @@ import { changedIn, git, isAncestor, movedAlone, optional, resolve, stateOf, sta
 import { worktreesIn } from "../git/registry.mjs";
 import { verifier } from "../github/keys.mjs";
 import {
-  beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
+  beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey, sameIssue,
 } from "../github/proven.mjs";
 import { accountOf, COMMENT } from "../github/said.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
@@ -131,7 +131,7 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   for (const status of ["running", "waiting", "paused"])
     for (const { runId } of (await read("t3", ["workflow", "list", "--status", status, "--tag", tagOf(id), "--json"], { cwd: project })).filter((r) => r.workflow === "program" && !r.retired)) {
       const { input } = (await read("t3", ["workflow", "show", runId, "--json"], { cwd: project })).run;
-      if (!url || !input?.issue || input.issue === url)
+      if (!url || !input?.issue || sameIssue(input.issue, url))
         throw new Error(`The program ${id} is still under way: the run ${runId} is ${status}${status === "paused" ? `. Resume it with t3 workflow resume ${runId}` : ""}`);
     }
   // The program works on its branch in a worktree of its own, and Git gives a branch to one worktree alone.

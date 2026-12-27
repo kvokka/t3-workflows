@@ -55,7 +55,7 @@ const options = () => {
 
 const run = (file, args, cwd, env) => retried(() => new Promise((done, fail) => {
   execFile(file, args, { cwd, env, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
-    error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : forPeople((stderr || stdout || error.message).trim().split("\n")[0], env))) : done(stdout));
+    error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : `${file} ${args.slice(0, 2).join(" ")}: ${forPeople((stderr || stdout || error.message).trim().split("\n")[0], env)}`)) : done(stdout));
 }));
 
 // Every check runs, and its failure is one line of the report.

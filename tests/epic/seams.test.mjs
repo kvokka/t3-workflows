@@ -212,7 +212,7 @@ test("a review's fixes, a consumer's gaps and private reports go only to the sid
   }
   const recipients = (text) => [...sessions.keys()].filter((name) => brief(name).includes(text));
   assert.deepEqual(recipients("Give each repository with commits or stashes"), ["plan-1"]);
-  assert.deepEqual(recipients("git stash apply").sort(), [
+  assert.deepEqual(recipients("stash apply --index").sort(), [
     "seam-1-mobile/use", "seam-1-platform/serve", "seam-1-web/use", "seam-2-prices/serve", "seam-3-stock/serve",
   ]);
   assert.match(brief("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);

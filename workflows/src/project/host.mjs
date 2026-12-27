@@ -5,18 +5,33 @@ import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
-import { checkPushAddress } from "./platform.mjs";
+import { addressOf, hostIn, nameOf } from "./platform.mjs";
 import { call, checkPrograms } from "./programs.mjs";
 
 // Whom Git names as the author of a commit in `path`.
 export const authorIn = async (path) => {
   try {
+    await git(path, ["var", "GIT_AUTHOR_IDENT"]);
     return (await git(path, ["var", "GIT_COMMITTER_IDENT"])).replace(/ \d+ [+-]\d+\s*$/, "");
   } catch (cause) {
     if (cause.cause?.code !== 128) throw cause;
     throw new Error(`Git has no author for commits in ${path}. Set one with: git config --global user.name '<name>' && ` +
       "git config --global user.email '<address>'", { cause });
   }
+};
+
+// Fails unless a push to the origin of `path` goes to the repository that a run reads there and opens its pull request in. Git can take other addresses for
+// a push, also several, such as for a mirror. The settings of SSH can give a host another name there.
+const sameHost = async (one, other) => {
+  const real = async (host) => host === "ssh.github.com" ? "github.com" : /^hostname (.+)$/m.exec((await call("ssh", ["-G", host])).stdout ?? "")?.[1].replace(/^ssh\.(?=github\.com$)/, "") ?? host;
+  return !one || !other || one === other || await real(one) === await real(other); // a folder has none
+};
+export const checkPushAddress = async (path) => {
+  const home = await addressOf(path);
+  const all = (await git(path, ["remote", "get-url", "--push", "--all", "origin"], 2))?.split("\n").filter(Boolean) ?? [];
+  for (const address of all) if (nameOf(address).toLowerCase() === nameOf(home).toLowerCase() && await sameHost(hostIn(address), hostIn(home))) return;
+  if (all.length) throw Object.assign(new Error(forPeople(`A push from ${path} to its origin goes to ${all.join(" and ")}, and its pull request belongs to ${home}`)),
+    { advice: "Remove the setting remote.origin.pushurl there, or the pushInsteadOf that changes the address" });
 };
 
 // Whether a push from `path` to its origin gets as far as a dry run can show. The origin has to answer, take the

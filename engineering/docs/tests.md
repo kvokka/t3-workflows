@@ -38,7 +38,7 @@ see [tasks.toml](../../tasks.toml).
 | Run one file | `mise run test tests/settings/file.test.mjs` |
 | Run one area | `mise run test 'tests/runs/*.test.mjs'` |
 | Repeat an order | `mise run test --seed 42 'tests/runs/*.test.mjs'` |
-| Run one test by its name | `mise exec -- node --test --test-name-pattern='<part of the name>' <file>` |
+| Run the tests with this in their name | `mise run test --name '<part of the name>' <file>` |
 
 Each run shuffles the tests and prints its seed. After a failure it also prints the command that repeats the order.
 Repeat it with the same files, since the seed fixes the order for that selection.
@@ -47,7 +47,7 @@ A test must finish within `TEST_BUDGET_SECONDS`, 20 seconds by default. Make a s
 belong to the owner.
 
 `tests/reporter.mjs` prints the failures, their captured output, and the counts. It also fails the run for a skipped
-test.
+test, a `test.todo`, a file without a test, and a test that took longer than its budget.
 
 ## Find the place for a test
 

@@ -245,7 +245,7 @@ export default workflow(
           let goesOn = "";
           if (changes) return yield* answer("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
           if (ofProgram) {
-            if (!(yield* apply("no-stop", setStop(chains, said, false), target))) return yield* superseded();
+            if (!(yield* apply("no-stop", setStop(chains, said, false), target, true))) return yield* superseded();
             took = goesOn = `The program \`${found.id}\` goes on after its milestone.`;
           }
           if (stuck.paused.length === 0)

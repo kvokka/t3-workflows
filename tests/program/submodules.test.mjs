@@ -352,3 +352,37 @@ test("a drop asks nobody about a commit of a submodule that a merge alone names"
   assert.equal(await go(), "drop");
   assert.equal(git(own, "rev-parse", `refs/t3-workflows/${head}`), head);
 });
+
+test("a switch goes on after the hook of a submodule had failed, also where that has a submodule of its own to take along", async (t) => {
+  const s = stand(t);
+  const fetch = (path, ...args) => git(path, "-c", "protocol.file.allow=always", "submodule", ...args);
+  const [part, deep, linked] = ["o/part", "o/deep", "linked"].map((name) => join(s.dir, name));
+  for (const path of [part, deep]) git(s.dir, "init", "-q", path), commit(path, "one");
+  fetch(part, "add", "-q", deep, "deep");
+  git(part, "commit", "-qm", "feat: deep");
+  fetch(s.root, "add", "-q", part, "part");
+  fetch(s.root, "update", "-q", "--init", "--recursive");
+  s.git("commit", "-qm", "feat: part");
+  s.git("branch", "other");
+  s.git("worktree", "add", "-q", linked, "other");
+  fetch(linked, "update", "-q", "--init", "--recursive");
+  const own = join(s.root, "part"), there = join(linked, "part");
+  commit(join(own, "deep"), "two");
+  git(own, "commit", "-qam", "feat: move the deep one");
+  s.git("commit", "-qam", "feat: move the part");
+  s.git("branch", "ahead");
+  git(there, "fetch", "-q", "--no-recurse-submodules", own, "HEAD");
+  git(join(there, "deep"), "fetch", "-q", join(own, "deep"), "HEAD");
+  const hook = join(git(there, "rev-parse", "--absolute-git-dir"), "hooks/post-checkout");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  const go = () => switchTo(linked, "ahead", git(linked, "branch", "--show-current")).run();
+  await assert.rejects(go(), /git checkout of the submodule part/);
+  writeFileSync(join(there, "deep/work"), "mine");
+  writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await assert.rejects(go(), /uncommitted changes|Move/);
+  assert.equal(readFileSync(join(there, "deep/work"), "utf8"), "mine");
+  git(join(there, "deep"), "restore", "work");
+  assert.equal((await go()).dirty, 0);
+  assert.equal(readFileSync(join(there, "deep/work"), "utf8"), "two");
+});

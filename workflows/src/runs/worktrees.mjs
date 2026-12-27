@@ -12,6 +12,7 @@ import { commonOf, registering } from "../git/registry.mjs";
 import { endOf, gone, MARK, markOf, underWay } from "../git/holders.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
 import { git, gitAfter, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
+import { authorIn } from "../project/host.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { forgetWord, noted } from "./checkouts.mjs";
 import { asLeft, canonical, claim, madeFor, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
@@ -70,7 +71,7 @@ export const takeAlong = (path) => Effect.gen(function* () {
     // Its branch comes to the commit that a rebase ends at, and a hook can write over a file.
     const what = yield* tryPromise(() => underWay(at));
     if (what) return yield* Effect.fail(withAdvice(`Nobody has ended the ${what} in the submodule ${part} of ${path}`, endOf(what, at)));
-    if (changedIn(yield* tryPromise(() => statusIn(at))).length) return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} has uncommitted changes`, "Commit them there or move them away"));
+    if (!changedIn(yield* tryPromise(() => statusIn(at))).every(movedAlone)) return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} has uncommitted changes`, "Commit them there or move them away"));
     going.push({ part, at, commit });
   }
   for (const { part, at, commit } of going) {
@@ -226,6 +227,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(forPerson(new Error(`${branch} in ${repo} is no longer at ${base}. Move it back, then run t3 workflow resume ${owner.id}`)));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
+    yield* tryPromise(() => authorIn(path)); // a person can have given it to the main checkout alone
     if (!place && pending) yield* setUp(repo, path, branch, base, owner);
     if (place) yield* switchTo(path, branch, listed.branch ?? "", owner.lender);
     return path;

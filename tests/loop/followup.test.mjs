@@ -124,7 +124,7 @@ test("a stand repair starts from the private history of its branch", async () =>
   await run("stand", { task: "Repair startup", parent: { ...parent, key: "parent/stand-fix-1-1", begun: "Private branch history" } });
   for (const name of ["coder-1", "reviewer-1"]) {
     assert.match(briefs[name], /<\/task>.*Private handoff.*<handoff>\nPrivate branch history\n<\/handoff>/s);
-    assert.doesNotMatch(briefs[name], /git stash apply/);
+    assert.doesNotMatch(briefs[name], /stash apply/);
   }
 });
 
