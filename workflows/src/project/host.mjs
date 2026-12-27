@@ -3,8 +3,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { tryPromise, withAdvice } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
+import { commonOf } from "../git/registry.mjs";
 import { addressOf, hostIn, nameOf } from "./platform.mjs";
 import { call, checkPrograms } from "./programs.mjs";
 
@@ -34,6 +35,27 @@ export const checkPushAddress = async (path) => {
     { advice: "Remove the setting remote.origin.pushurl there, or the pushInsteadOf that changes the address" });
 };
 
+// The repository of each origin as the run `id` has begun with it, by the folder that all worktrees of a checkout share. While the run waits, a person can point
+// the checkout to a fork.
+const originsOf = (id) => T3.store.entry(`origins/${id}`, Schema.Record(Schema.String, Schema.String));
+export const forgetOrigins = (id) => originsOf(id).delete;
+const placeOf = async (path) => {
+  const address = await addressOf(path);
+  return { common: await commonOf(path), host: hostIn(address) ?? "", name: nameOf(address) };
+};
+const keepOrigins = (id, paths) => Effect.gen(function* () {
+  const places = yield* tryPromise(() => Promise.all(paths.map(placeOf)));
+  yield* originsOf(id).update((prior) => ({ ...Object.fromEntries(places.map(({ common, host, name }) => [common, `${host}/${name}`])), ...Option.getOrNull(prior) }));
+});
+export const checkOrigin = (id, path) => Effect.gen(function* () {
+  const { common, host, name } = yield* tryPromise(() => placeOf(path));
+  const known = Option.getOrNull(yield* originsOf(id).get)?.[common];
+  if (known === undefined) return;
+  const [was, ...rest] = known.split("/");
+  if (rest.join("/").toLowerCase() !== name.toLowerCase() || !(yield* tryPromise(() => sameHost(was, host))))
+    return yield* Effect.fail(withAdvice(`The origin of ${path} was ${known.replace(/^\//, "")} when the run began, and is ${host && `${host}/`}${name} now`, "Point it there again with git remote set-url origin"));
+});
+
 // Whether a push from `path` to its origin gets as far as a dry run can show. The origin has to answer, take the
 // credentials and let the account write. The pre-push hook of this machine has to agree. Nothing is sent, so the
 // protection of a branch and the hooks of the server show only at a real push. The dry run gets the time of a real push,
@@ -59,11 +81,11 @@ export const checkPush = async (path, tries = 1) => {
   throw new Error(`Git cannot push from ${path} to its origin: ${said ?? lines.at(-1) ?? code}${attempts(tries)}${help}`);
 };
 
-// Each repository of `paths` takes a commit and, with `pushes`, a push.
-export const accessOf = (paths, { pushes } = {}) => tryPromise(async () => {
+// Each repository of `paths` takes a commit and, with `pushes`, a push. `run`: the id of the one that pushes there later (`checkOrigin`).
+export const accessOf = (paths, { pushes, run } = {}) => Effect.tap(tryPromise(async () => {
   const authors = await Promise.all(paths.map(authorIn));
   if (pushes) await Promise.all(paths.map((path) => checkPush(path)));
   return forPeople(authors.length ? `commits by ${[...new Set(authors)].join(", ")}` : "its programs are there");
-});
-export const hostOf = (paths, { pushes, ...needs }) =>
-  Effect.andThen(tryPromise(() => checkPrograms(needs)), accessOf(paths, { pushes }));
+}), () => pushes && run ? keepOrigins(run, paths) : Effect.void);
+export const hostOf = (paths, { pushes, run, ...needs }) =>
+  Effect.andThen(tryPromise(() => checkPrograms(needs)), accessOf(paths, { pushes, run }));

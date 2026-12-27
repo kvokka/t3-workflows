@@ -59,9 +59,12 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 });
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
+// Why the work of a run can't go on from `head`, null for nothing: it belongs on top of `base`.
+export const belowBase = ({ worktree, base }, head) => Effect.map(head === base ? Effect.succeed(true) : ancestor(worktree, base, head), (yes) =>
+  yes ? null : `HEAD ${head} in ${worktree} does not descend from ${base}`);
 const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
-const rebasing = (worktree, branch) => Effect.gen(function* () {
+export const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
     const file = yield* git(worktree, "rev-parse", "--path-format=absolute", "--git-path", `${state}/head-name`);
     if ((yield* tryPromise(() => readFile(file, "utf8").catch(optional)))?.trim() === `refs/heads/${branch}`) return true;

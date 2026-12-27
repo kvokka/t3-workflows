@@ -5,7 +5,7 @@ import { step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
-import { checkPushAddress } from "../project/host.mjs";
+import { checkOrigin, checkPushAddress } from "../project/host.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
 import { endsWork } from "./issues.mjs";
@@ -26,6 +26,7 @@ export const pushCommit = (run, cwd, branch, head, platform) => lookingAgain(Eff
   const ref = `refs/heads/${branch}`;
   if (platform && (platform.repo !== PLATFORM || (yield* tryPromise(() => tipOf(platform.path, branch))) !== platform.head))
     return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
+  yield* checkOrigin(run, cwd);
   yield* tryPromise(() => checkPushAddress(cwd)); // a person can have changed it since the run began
   yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
 }));
@@ -150,7 +151,8 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
 });
 
 // Before more work goes to `branch`: each open pull request of it in the repositories at `paths` is a draft again, whoever made it ready, and closes `issue` no more.
-export const draftsAgain = (run, branch, paths, issue) => Effect.gen(function* () {
+// `heads`: the commit that goes to each, where one that has it already stays as it is.
+export const draftsAgain = (run, branch, paths, issue, heads) => Effect.gen(function* () {
   yield* wanted(run);
   const back = [];
   for (const path of paths) {
@@ -161,6 +163,7 @@ export const draftsAgain = (run, branch, paths, issue) => Effect.gen(function* (
     const open = own.find((p) => matches(p, target, branch)) ?? own[0];
     if (!open) continue;
     if (!matches(open, target, branch)) return yield* mismatch(open.url, branch, open.headRefOid);
+    if (heads && open.headRefOid === heads[path]) continue;
     // An attempt before this one can have made the draft, or a person.
     if (!open.isDraft || open.body.includes(closes(issue))) back.push({ path, url: open.url, head: open.headRefOid, changed: true });
   }

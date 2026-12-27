@@ -86,7 +86,7 @@ export default workflow(
       if (input.issue && !parent) yield* keepInput("keep-request", { workflow: EPIC, id: run.id, run: run.id, issue: input.issue }, EpicInput, input);
       const pushes = !!input.issue && input.push !== false;
       const host = parent ? null : yield* step.try("host", { returns: S.String },
-        hostOf([input.project], { github: !!input.issue, pushes, identity: settings.commands.identity }));
+        hostOf([input.project], { github: !!input.issue, pushes, run: run.id, identity: settings.commands.identity }));
       const lacking = host?.outcome === "failed" ? host.reason : "";
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
@@ -160,7 +160,7 @@ export default workflow(
       const names = Object.keys(repos), astray = Object.keys(input.worktrees ?? {}).filter((name) => !names.includes(name));
       if (astray.length) return yield* end(`\`worktrees\` has ${astray.join(", ")}, and the repositories of the epic are ${names.join(", ")}`);
       // The plan can give any of them a task, and it costs sessions. The step `host` has tried the platform.
-      const access = parent ? null : yield* step.try("access", { returns: S.String, asks: true }, accessOf(names.filter((name) => name !== PLATFORM).map((name) => repos[name].path), { pushes }));
+      const access = parent ? null : yield* step.try("access", { returns: S.String, asks: true }, accessOf(names.filter((name) => name !== PLATFORM).map((name) => repos[name].path), { pushes, run: run.id }));
       if (access?.outcome === "failed") return yield* end(access.reason);
       const about = (list) => bullets(list.map((name) => `\`${name}\`${repos[name].repository ? ` (${repos[name].repository})` : ""}`));
 

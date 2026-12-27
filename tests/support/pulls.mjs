@@ -57,7 +57,8 @@ const gitHub = (branch, origins) => {
       assert.ok(args.includes("owner={owner}") && args.includes("name={repo}"));
       if (line.includes("pullRequests(")) {
         assert.ok(args.includes("branch=" + branch) && args.includes(`ref=refs/heads/${branch}`) && args.includes("--paginate") && args.includes("--slurp"));
-        const page = (nodes) => ({ data: { repository: { ...target, pushed: { target: { oid: git(origins[repo], "rev-parse", branch) } }, pullRequests: { nodes } } } });
+        const pushed = git(origins[repo], "branch", "--list", branch) ? { target: { oid: git(origins[repo], "rev-parse", branch) } } : null;
+        const page = (nodes) => ({ data: { repository: { ...target, pushed, pullRequests: { nodes } } } });
         // One from a fork and one into another branch come before the run's own.
         return current ? [page([
           { ...current, url: `${target.url}/pull/1`, headRepository: { id: "fork" } },

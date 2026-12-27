@@ -121,7 +121,7 @@ test("a new run never takes credit for a previous attempt, even if the SHA is un
 });
 
 test("a tree that CI left dirty and a head that moved after the checks are told to the next coder, and CI runs again", async () => {
-  await run(confirm, { "ci-1": { ...green, dirty: 1, stable: false }, "ready-1": { ...clean, head: "moved", dirty: 2 } });
+  await run(confirm, { "ci-1": { ...green, dirty: 1, stable: false }, "ready-1": { ...clean, head: "moved", dirty: 2 }, "base-1": null });
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["coder-2"], /1 uncommitted paths.*After checks: moved, 2 uncommitted paths/s);
 });
@@ -211,7 +211,7 @@ test("an invalid review gets one new session with the same brief on the same com
 
 test("a tree that CI moved, dirtied, left unstable or timed out on spends the cycle", async () => {
   for (const state of [
-    { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
+    { "ready-1": moved, "base-1": null }, { "ready-1": { ...clean, dirty: 1 } },
     { "ci-1": { ...green, stable: false } }, { "ci-1": { ...green, timedOut: true } },
   ]) assert.match(await run({ "coder-1": done }, state, { ciCycles: 1 }), /CI limit reached/);
   assert.match(await run({}, {}, { reviews: 0 }), /positive integers/);

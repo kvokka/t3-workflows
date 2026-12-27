@@ -126,16 +126,16 @@ const POLICY = [
   "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
   ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
-// `paths` of the checkout, and `hooks`: a digest of the Git hooks that it takes from its configuration or from a folder outside, such as that of the main checkout.
+// `paths` of the checkout, and `hooks`: a digest of the Git hooks that run there. Git can ignore their folder, or have it outside.
 const policyFiles = (cwd) => Effect.gen(function* () {
   // The project can keep its Git hooks in a folder of any name.
   const folder = (yield* git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "hooks")).trim();
-  const within = relative(cwd, folder), outside = /^\.(?:\.|git)(?:\/|$)/.test(within);
+  const within = relative(cwd, folder); // "" for the root of the checkout, whose other files are no hooks
   const { stdout: set } = yield* exec("git", ["config", "--get-regexp", "^hook\\."], cwd);
-  const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY, ...(within && !outside ? [`:(top,literal)${within}`] : []));
+  const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY, ...(within && !within.startsWith("..") ? [`:(top,literal)${within}`] : []));
   const hooks = yield* tryPromise(async () => {
     const found = set ? [set] : [];
-    if (outside) for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
+    if (within) for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
       if (name.endsWith(".sample")) continue; // of Git, which runs none of these
       const at = join(folder, name), info = await stat(at).catch(optional); // a link can lead nowhere
       if (info) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);

@@ -88,8 +88,9 @@ test("a repository without the hook gets one at the relay's address, asked for a
 });
 
 test("a webhook at the address that was off or got no comments is told as connected again, and one that worked as connected already", async (t) => {
-  for (const [more, says] of [[{ active: false }, /connected again, since this webhook was off or got no comments\n$/], [{ events: ["push"] }, /connected again/], [{}, /connected already\n$/]]) {
-    const { connect } = await setup(t, { hooks: (url) => [[{ id: 2, active: true, events: ["issue_comment"], config: { url }, ...more }]] });
+  for (const [more, says] of [[{ active: false }, /connected again, since this webhook was off, got no comments, or sent no JSON\n$/], [{ events: ["push"] }, /connected again/],
+    [{ config: { content_type: "form" } }, /connected again/], [{}, /connected already\n$/]]) {
+    const { connect } = await setup(t, { hooks: (url) => [[{ id: 2, active: true, events: ["issue_comment"], ...more, config: { url, content_type: "json", ...more.config } }]] });
     const { stdout, sent } = await connect();
     assert.equal(sent[0].args, "api --method PATCH repos/o/shop/hooks/2 --input -");
     assert.match(stdout, says);

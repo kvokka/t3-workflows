@@ -9,6 +9,7 @@ import { live } from "../engine/live.mjs";
 import { closeScratch, removeScratch, scratchOf } from "../engine/scratch.mjs";
 import { forPeople, parsed } from "../engine/secrets.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
+import { forgetOrigins } from "../project/host.mjs";
 import { versions } from "../engine/versions.mjs";
 import { removeDetached } from "../git/snapshot.mjs";
 import { Tree } from "../git/tree.mjs";
@@ -293,6 +294,7 @@ const discard = (id) => Effect.gen(function* () {
   for (const [prefix, schema] of [[scripts(id), S.Unknown], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean], [looks(id), S.Unknown]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   yield* forgetClosed(id);
+  yield* forgetOrigins(id);
   const others = yield* closeScratch(id);
   if (others.length) console.warn("The end of a workflow run left what it cannot prove to be its own", { run: id, paths: others });
 });

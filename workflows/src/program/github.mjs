@@ -37,16 +37,18 @@ export const reporting = (c) => {
     return tip && (yield* ancestor(path, start, tip)) ? tip : start;
   });
   // Before the program pushes more work. A person can have made a pull request ready since the last time.
-  const unready = () => draftsAgain(run.id, branch, [input.project, ...Object.values(c.setup.repos)], issue);
+  const unready = (goal) => draftsAgain(run.id, branch, [input.project, ...Object.values(c.setup.repos)], issue,
+    goal && { [input.project]: goal.heads[PLATFORM], ...Object.fromEntries(Object.entries(c.setup.repos).map(([name, path]) => [path, goal.heads[name]])) });
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
+      // No repository gets more work while the pull request of one is ready.
+      const drafts = published ? null : yield* delivery(goal, `gh-unready-${tag}`, S.Array(S.String), unready(goal));
       for (const [name, path] of [[PLATFORM, input.project], ...Object.entries(c.setup.repos)]) { // an object puts a name like 1 first
-        const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
+        const result = drafts?.outcome === "failed" ? drafts : yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
-          if (!goal && !published && name === PLATFORM) yield* unready();
           const changed = yield* (published ? hasCommits(path, head, base) : push(run.id, path, branch, base, head));
           return changed ? head : null;
         }));

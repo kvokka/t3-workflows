@@ -162,7 +162,7 @@ Go on after a stop, a cancellation, the limit of `milestones`, or an [update of 
 
 To start by hand, [check the program](connect.md#check-a-program-before-it-goes-on) first. The check shows whether an epic or
 a review loop builds the milestones, and the commit each repository goes on from. Then create a new key and give the ID
-with the same `project`, `goal`, `issue` and settings.
+with the same `project`, `goal`, `issue` and settings. The file of another goal needs a commit on `program/<id>` first.
 
 ```sh
 t3 workflow start program --key "$key" \

@@ -153,6 +153,11 @@ test("a script that has to wait for a place begins only where the checkout is st
   }
 });
 
+test("a test that failed is told though many that passed have such a word in their names", async () => {
+  const ci = await ciWith('echo "not ok 1 - adds tax"; for i in $(seq 60); do echo "ok $i - retries failed request $i"; done; seq 3000; exit 1');
+  assert.match(ci.excerpt, /^not ok 1 - adds tax\n(?:ok \d+ - retries failed request \d+\n){39}\nThe end of the log:/m);
+});
+
 test("a check of a coder does not run again for the sake of a later one, which begins only in the worktree that the one before left", async () => {
   const at = await tree(worktree).run();
   const log = join(root, "first");
@@ -195,7 +200,7 @@ test("a requested check keeps its exit code, log and head, the fourth of a sessi
   const [changed, next] = await checksOf(2, [
     { command: "git commit --allow-empty -qm changed", why: "checkout moved" },
     { command: "true", why: "another revision" },
-  ], { ...options, at: await tree(worktree).run() }).run();
+  ], { ...options, setup: { ...options.setup, base: head() }, at: await tree(worktree).run() }).run();
   assert.equal(changed.head, first.head);
   assert.equal(changed.stable, false);
   assert.notEqual(next.head, changed.head);

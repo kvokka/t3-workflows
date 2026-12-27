@@ -9,7 +9,7 @@ import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { checkPushAddress, hostOf } = await import("../../workflows/src/project/host.mjs");
+const { checkOrigin, checkPushAddress, hostOf } = await import("../../workflows/src/project/host.mjs");
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const { TESTED } = await import("../../workflows/src/project/programs.mjs");
 
@@ -226,6 +226,21 @@ test("a push may go to the repository of the pull request under another name of 
     if (passes) await checked;
     else await assert.rejects(checked, /A push from \S+shop to its origin goes to git@work:o\/shop\.git, and its pull request belongs to https:\/\/github\.com\/o\/shop\.git/);
   }
+});
+
+test("a run holds on to the origin that it began with, whatever a step finds that runs again, and another run takes the new one", async (t) => {
+  const { dir, project } = machine(t);
+  const was = git(project, "remote", "get-url", "origin"), fork = join(dir, "fork.git");
+  git(dir, "clone", "-q", "--bare", was, fork);
+  const begin = (run) => hostOf([project], { pushes: true, run }).run();
+  await begin("one");
+  await checkOrigin("one", project).run();
+  git(project, "remote", "set-url", "origin", fork);
+  for (const run of ["one", "two"]) await begin(run);
+  await checkOrigin("two", project).run();
+  await assert.rejects(checkOrigin("one", project).run(), /The origin of \S+shop was \S+\/shop when the run began, and is \S+\/fork now/);
+  git(project, "remote", "set-url", "origin", was);
+  await checkOrigin("one", project).run();
 });
 
 test("a loop asks for an author in the checkout it works in, and an epic on the branch it switches that to", async (t) => {

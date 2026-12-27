@@ -195,11 +195,12 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
 });
 
 test("a hint ends with a change to the Git hooks that a checkout takes from its Git folder, a folder outside, or its configuration", async () => {
-  for (const folder of [join(project, ".git/hooks"), join(other, "tools")]) {
+  writeFileSync(join(project, ".git/info/exclude"), "_\n");
+  for (const folder of [join(project, ".git/hooks"), join(project, "_"), join(other, "tools")]) {
     const hook = join(folder, "pre-commit");
     mkdirSync(folder, { recursive: true });
     writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });
-    if (folder.startsWith(other)) git(project, "config", "core.hooksPath", folder);
+    if (!folder.includes(".git/")) git(project, "config", "core.hooksPath", folder);
     records.clear();
     await share("local");
     assert.match(await recall(session("same")), /acceptance/);
@@ -209,8 +210,7 @@ test("a hint ends with a change to the Git hooks that a checkout takes from its 
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");
     assert.equal(await recall(session("changed")), "(none)", folder);
     writeFileSync(hook, "#!/bin/sh\n");
-    git(project, "config", "hook.lint.command", "lint");
-    assert.equal(await recall(session("configured")), "(none)", folder);
+    git(project, "config", "hook.lint.command", "lint"), assert.equal(await recall(session("configured")), "(none)", folder);
     git(project, "config", "--unset", "hook.lint.command");
   }
 });

@@ -6,13 +6,13 @@ import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { inTurn } from "../engine/executions.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { noted } from "../runs/checkouts.mjs";
-import { afterThis, asLeft, asRecorded, foundAfter, onBranch, privateDir, stillHere } from "../runs/ownership.mjs";
+import { afterThis, asLeft, asRecorded, belowBase, foundAfter, onBranch, privateDir, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -23,16 +23,16 @@ const CI_FOUND = 40;
 export const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
 // How runners mark a test that failed, whose line need not say so. Jest marks what a file printed as well.
-const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b(?! *\()|ERROR: \w+ \(|ERROR .*\.py\b|--- FAIL\b)|\bFAILED$/;
+const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b(?! *\()|ERROR: \w+ \(|ERROR (?:(?! - ).)*\.py::|--- FAIL\b)|\bFAILED$/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
-const found = (text) =>
-  text
-    .split("\n")
-    .filter((line) => (RESULT_LINE.test(line) || FAILED.test(line)) && !/\bok$/.test(line.trim()))
-    .slice(-CI_FOUND)
-    .map((line) => line.slice(0, 300))
-    .join("\n");
+const found = (text) => {
+  const lines = text.split("\n").filter((line) => (RESULT_LINE.test(line) || FAILED.test(line)) && !/\bok$/.test(line.trim()));
+  // The tests that failed come first, since those that passed can have such a word in their names.
+  const last = (which, count) => count ? lines.flatMap((line, at) => FAILED.test(line) === which ? [at] : []).slice(-count) : [];
+  const failed = last(true, CI_FOUND);
+  return [...failed, ...last(false, CI_FOUND - failed.length)].sort((a, b) => a - b).map((at) => lines[at].slice(0, 300)).join("\n");
+};
 // A limit is exact, since a session keeps its own work within it.
 export const minutes = (seconds) => seconds < 120 ? `${seconds} seconds` : `${Math.floor(seconds / 60)} minutes${seconds % 60 ? ` ${seconds % 60} seconds` : ""}`;
 const folderOf = (logs, name) => tryPromise(async () => {
@@ -80,7 +80,7 @@ const NAMED = 5; // the lines that tell one failure without such marks from anot
 const CHANCE = [
   [/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b|\b0x[\da-f]+\b/gi, ""],
   [/(\/tmp|\/var\/folders\/[^/\s]+\/[^/\s]+\/T)\/[^/\s'"`:,)]+/g, "$1"],
-  [/\btmp\.\w+(?=\/)|(?<=-)(?=[^/]*[A-Z\d])[A-Za-z\d]{6}(?=\/)/g, ""],
+  [/\btmp\.\w+(?=\/)|(?<=-)(?=[^/]*[A-Z])(?=[^/]*[a-z\d])[A-Za-z\d]{6}(?=\/)/g, ""],
   [/(localhost|\b\d+\.\d+\.\d+\.\d+|\]):\d+/g, "$1"],
 ];
 // Where Node says that a failed test stands, whose name can be that of another one.
@@ -179,19 +179,21 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, name 
   });
 
 // The checks `asked` of a coder, each in a step of its own, so none runs again for the sake of a later one. One can run after a
-// failed gate or another check that changed the tree, and has a revision of its own. `at`: the worktree as CI left it. `each(checked)` keeps
+// failed gate or another check that changed the tree, and has a revision of its own. `at`: the worktree as CI left it. `head`: the last one known to be on top of the base. `each(checked)` keeps
 // the results so far, before the next one can run for an hour.
-export const checksOf = (round, asked, { logs, setup, run: id, at, each = () => Effect.void }) =>
+export const checksOf = (round, asked, { logs, setup, run: id, at, head = at.head, each = () => Effect.void }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
     const checked = [];
     for (const [i, one] of asked.entries()) {
-      const skipped = i >= CHECKS ? `the limit is ${CHECKS} runs per session` : at.branch !== setup.branch ? `the worktree is on ${at.branch}` : null;
+      const name = `check-${round}-${i + 1}`;
+      const skipped = i >= CHECKS ? `the limit is ${CHECKS} runs per session` : at.branch !== setup.branch ? `the worktree is on ${at.branch}`
+        : at.head !== head ? yield* step(`${name}/base`, { returns: S.NullOr(S.String), retry: READ_RETRY }, belowBase(setup, at.head)) : null;
       if (skipped) {
         checked.push({ ...one, skipped });
         continue;
       }
-      const name = `check-${round}-${i + 1}`;
+      ({ head } = at);
       const last = at;
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
         const log = join(yield* folderOf(logs, name), "check.log");

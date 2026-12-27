@@ -237,6 +237,19 @@ test("a loop waits while GitHub can't say whether somebody closed its issue, and
   }
 });
 
+test("a question that GitHub can't take yet, since it doesn't say whether somebody closed the issue, gets there once it does", async () => {
+  const value = { status: "blocked", question: "Which colour?", report: "", observations: [] };
+  let down = false, met = false;
+  const s = stage("", { acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value }), "coder-2": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value: { ...value, status: "done" } }) } });
+  const { gh } = commands;
+  beforeStep("gh-owner-coder-1", () => { down = !met; met = true; });
+  commands.gh = (args, options) => down && args.join(" ").includes("{ url state }") ? refused("offline") : gh(args, options);
+  assert.match(await s.go(), /^GitHub does not say/);
+  down = false;
+  await s.go();
+  assert.match(s.said(), /Which colour/);
+});
+
 test("a loop that has ended with its issue writes no summary where GitHub is away by then, also after a restart", async () => {
   for (const restart of [false, true]) {
     const s = stage("coder-1");

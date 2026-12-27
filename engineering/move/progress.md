@@ -44,6 +44,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `1798c5c` | A program that went on after its goal pushed half a milestone to a ready pull request. The setup of a new clone left out the hook for commit messages, and a run of the tests passed over a missing file |
 | `3ff1005` | A question about the next plan still went to a ready pull request, and a restart forgot that somebody had closed the issue. `connect-github.mjs --help` replaced a webhook |
 | `66d6fcd` | In an outage of GitHub, a run took a closed issue for an open one. A milestone still went to a pull request that somebody had made ready meanwhile. An epic refused its own unfinished files after `go on` |
+| `5456b6e` | A long list of passed tests hid the failed one, so two different failures counted as the same. A program went on with a goal whose file its branch lacked, and a coder began on the branch that the one before had left |
 
 ### Next
 

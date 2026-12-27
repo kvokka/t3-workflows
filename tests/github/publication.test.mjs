@@ -62,13 +62,14 @@ test("no more work of a program goes to a pull request that somebody gave anothe
   beginExecution("later");
   t.after(() => endExecution("later"));
   watch("later", issue, Effect.sync(() => closed), () => new Error("the issue is closed"));
-  const again = () => draftsAgain("later", "program/demo", [paths.platform, paths.api], issue).run();
+  const again = (heads) => draftsAgain("later", "program/demo", [paths.platform, paths.api], issue, heads).run();
   await assert.rejects(again(), /the issue is closed/);
   assert.deepEqual([hub.pulls.shop.isDraft, hub.pulls.api.isDraft], [false, false]);
   closed = false;
   hub.pulls.api.baseRefName = "release";
   await assert.rejects(again(), /o\/api\/pull\/\d must be open from this repository's program\/demo at \w+ into its default branch/);
   hub.pulls.api.baseRefName = "main";
+  assert.deepEqual(await again({ [paths.platform]: hub.pulls.shop.headRefOid, [paths.api]: hub.pulls.api.headRefOid }), []); // nothing more goes to these
   assert.deepEqual(await again(), [hub.pulls.shop.url, hub.pulls.api.url]);
   assert.deepEqual([hub.pulls.shop.isDraft, hub.pulls.api.isDraft], [true, true]);
   assert.deepEqual(await again(), []);
@@ -80,6 +81,17 @@ test("the platform goes first to GitHub, also beside a member with a number for 
   const setup = { worktree, places, repos: { 1: places.api }, bases: { platform: bases.platform, 1: bases.api } };
   await run(reporting({ ...program, setup, accepted: { platform: heads.platform, 1: heads.api } }).publish("early"));
   assert.deepEqual([...journal.keys()].filter((name) => name.startsWith("gh-branch-early-")), ["gh-branch-early-platform", "gh-branch-early-1"]);
+});
+
+test("no repository gets more work of a program while GitHub refuses to take one pull request back to draft", async (t) => {
+  const { finish, heads, origins, program, run, paths } = await accepted(t, "program");
+  await finish();
+  git(paths.platform, "commit", "-q", "--allow-empty", "-m", "docs: more");
+  const { gh } = commands;
+  commands.gh = (args, options) => args[1] === "ready" && args.includes("--undo") ? refused("unavailable") : gh(args, options);
+  const said = await run(reporting({ ...program, input: { ...program.input, program: "demo" }, accepted: { platform: git(paths.platform, "rev-parse", "HEAD"), api: heads.api } }).publish("more"));
+  assert.match(said, /unavailable/);
+  assert.equal(git(origins.shop, "rev-parse", "program/demo"), heads.platform);
 });
 
 test("a push goes nowhere but to the repository of the pull request, also where somebody gives origin another address for it meanwhile", async (t) => {

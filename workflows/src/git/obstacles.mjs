@@ -217,11 +217,12 @@ const stashable = async (cwd, folder, env) => {
   if (changed !== undefined) fails(changed, "the attributes of the repository change its content", AWAY);
 };
 
+const BARE = ["HEAD", "objects"];
 // The folders of other repositories at `at` or below it. A link leads elsewhere. One without a checkout has its parts in the folder itself.
 const repositoriesAt = async (cwd, at) => {
   const entries = await readdir(placeOf(cwd, at), { encoding: "latin1", withFileTypes: true });
   const names = new Set(entries.map(({ name }) => name));
-  if (["HEAD", "objects"].every((name) => names.has(name))) return [at];
+  if (BARE.every((name) => names.has(name))) return [at];
   const found = names.has(".git") ? [at] : [];
   for (const entry of entries) if (entry.isDirectory() && entry.name !== ".git") found.push(...await repositoriesAt(cwd, `${at}/${entry.name}`));
   return found;
@@ -247,7 +248,10 @@ export const beforeRemoval = async (cwd) => {
   const found = [];
   for (const at of ignored) if (at.endsWith("/")) found.push(...await repositoriesAt(cwd, at.slice(0, -1)));
   // Git says nothing of a repository in a folder whose files it tracks here as well.
-  for (const at of foldersOf(await indexOf(cwd))) if (await statsOf(placeOf(cwd, `${at}/.git`))) found.push(at);
+  for (const at of foldersOf(await indexOf(cwd))) {
+    const has = async (name) => !!(await statsOf(placeOf(cwd, `${at}/${name}`)));
+    if (await has(".git") || (await has(BARE[0]) && await has(BARE[1]))) found.push(at);
+  }
   for (const path of found) if (await hasOwnWork(placeOf(cwd, path).toString())) refuse(`${nameOf(path)} in ${cwd} is a repository that can have work of its own`, AWAY);
   // Git removes no worktree with a submodule. The folder of one that nobody has fetched is empty, and Git says of no file in it.
   for (const row of fields(await bytesOf(cwd, ["ls-files", "-z", "--stage"]))) {

@@ -98,6 +98,7 @@ Never cancel a paused run to make it go on. Resume it.
 | `<path> in <checkout> is gone, which the run <run> had left there without a commit` | Somebody took out a file after the end of that run, whose report still has it, or committed another version of it | Put the file back or commit it unchanged, then resume the run. Without the file, run the command from the error first |
 | `The next session would get the request of <issue>, and <user>, who wrote in it, has left the list of trusted users since` | The issue gave the run its task, and the list changed while the run waited | Put the user back on the [list](connect.md#choose-trusted-users), then resume the run. Without their text, cancel the run. After that, the comment `/t3 resume {"task": "…"}` on the issue of an epic goes on with a task of your own, or `"goal"` for a program |
 | `Somebody closed <issue>, which ends the work on it` | Somebody closed the issue of the run while it waited for you or while other sessions of it worked | Open the issue again and resume the run, or cancel it |
+| `The origin of <checkout> was <repository> when the run began, and is <repository> now` | Somebody pointed the checkout to another repository, such as a fork, while the run waited | Give `origin` its old address with `git remote set-url origin <address>`, then resume the run |
 | `GitHub does not say whether somebody closed <issue>` | GitHub gave no answer, or `gh` has lost its sign-in. The run begins nothing until it knows | Check `gh auth status`. After a short outage T3 repeats the step by itself. Otherwise resume the run |
 | `Somebody wrote into <address> right before each of 6 edits of the run` | A person or a program edits this issue or pull request again and again. Its present text can lack their last words | Stop what writes there, then resume the run. It takes the last words from the history on GitHub |
 | A review runs for long, and its thread in T3 asks you to approve calls | In the profile of that Claude Code, the hook that permits reading didn't start. The review can't write meanwhile, and it ends after an hour | Read the error of the hook in the thread. Repair the profile, such as its shell or sandbox, cancel the run, and start again |
@@ -236,7 +237,7 @@ List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave
 | `checkouts/<branch><path>` | How the last session or script of a run left a checkout |
 
 The remaining prefixes hold data the workflows need to recover: `children/`, `started-by/`, `cancellation/`, `ci-proof/`,
-`run-settings/`, `scripts/`, `stashes/`, `left/`, `setup/`, `background/`, `accepted/`, `closed/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
+`run-settings/`, `scripts/`, `stashes/`, `left/`, `setup/`, `background/`, `accepted/`, `closed/`, `origins/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
 `program-stops/`, `github-starts/`, `github-stops/`, and `github-commands/`.
 
 ## Issues and pull requests

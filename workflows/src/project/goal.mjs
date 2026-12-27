@@ -21,12 +21,14 @@ export const goalFile = async (project, goal, commit) => {
   if (!file || !await regularPath(project, file, commit, "The goal")) return;
   return { file, text: await textAt(project, commit, file) };
 };
+// Whether a goal in one line can't be meant as a text.
+const isPath = (goal) => !/^\w+:\/\//.test(goal) && (/^(?:\.{0,2}|~)\//.test(goal) || /^(?:\S+\.[a-z]\w*|\S*\/.*\.(?:mdx?|markdown|txt|rst|adoc|html?))$/i.test(goal));
 // Fails for the file of a goal without a word to plan by, and for one that nobody has committed. `base`: where a new program starts.
 export const checkGoalText = async (project, goal, base) => {
   const commit = await commitOf(project, base ?? "HEAD"), found = await goalFile(project, goal, commit);
   if (found && !found.text.trim()) throw new Error(`${found.file}, the goal of the program, has no text`);
   const file = !found && goalPath(project, goal);
-  if (file && (/^\S+\.\w+$/.test(file) || (await stat(join(project, file)).catch(() => undefined))?.isFile()))
+  if (file && (isPath(goal.trim()) || (await stat(join(project, file)).catch(() => undefined))?.isFile()))
     throw new Error(`${file}, the goal of the program, is no file at ${commit}. Commit it first`);
 };
 // Whether the file that a goal names has a text at `commit`. A text goal has none.

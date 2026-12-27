@@ -22,7 +22,7 @@ import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
 import { inherit, Inherited, Kept, keptKey } from "./src/loop/continue.mjs";
-import { ciPhase, ciState } from "./src/loop/cycle.mjs";
+import { candidateOf, ciPhase, ciState } from "./src/loop/cycle.mjs";
 import { ending } from "./src/loop/end.mjs";
 import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
 import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
@@ -373,6 +373,9 @@ export default workflow(
         gaps = [];
         yield* keep(`coder-${round}`);
         yield* learn(coded.name, c.observations, at.head, coded.lookup);
+        const candidate = yield* candidateOf(round, { run, setup, at, asks: c.status === "blocked" });
+        ({ at } = candidate);
+        if (candidate.problem) return yield* end(`not passed: ${candidate.problem}`, setup);
         if (c.status === "blocked") {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);

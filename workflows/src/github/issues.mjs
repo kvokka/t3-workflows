@@ -37,11 +37,11 @@ export const closedNow = (cwd, issue) => Effect.map(json(cwd, "api", "graphql", 
 // The same for the issue that the run `id` watches, as the step `name`. While GitHub can't say, the run waits.
 export const isClosed = (name, id) => step(name, { returns: S.Boolean, retry: READ_RETRY }, hasClosed(id));
 // The run looks at `issue` from here on, before whatever it begins, also in a step that had to wait for a person (`wanted`).
-export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.mapError(closedNow(cwd, issue), (cause) => forPerson(new Error(
-  `GitHub does not say whether somebody closed ${issue}: ${cause.message}. Once it answers, run t3 workflow resume ${id}`, { cause }))), () => Object.assign(forPerson(new Error(
+export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.mapError(closedNow(cwd, issue), (cause) => Object.assign(forPerson(new Error(
+  `GitHub does not say whether somebody closed ${issue}: ${cause.message}. Once it answers, run t3 workflow resume ${id}`, { cause })), { closed: null })), () => Object.assign(forPerson(new Error(
   `Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`)), { closed: true }));
-// For a `step.try` whose write waits for such a person, while the run goes on after any other failure (`asks`).
-export const endsWork = (cause) => !!cause?.closed;
+// For a `step.try` whose write waits for such a person or that answer, while the run goes on after any other failure (`asks`).
+export const endsWork = (cause) => cause?.closed !== undefined;
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else

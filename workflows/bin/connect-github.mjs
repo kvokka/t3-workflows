@@ -84,16 +84,17 @@ const connect = async (repo, path, url) => {
   const old = ours.find((h) => h.config.url === url) ?? ours[0];
   const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
   const heard = (h) => h.events.some((event) => ["issue_comment", "*"].includes(event));
+  const works = (h) => h.active && heard(h) && h.config.content_type === "json";
   try {
     run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
   } catch (error) {
     // GitHub can have taken a request whose answer got lost.
     const lost = pauseAfter(1, causeOf(error)) !== undefined;
     const now = lost && await look().catch(() => { throw Object.assign(error, { what: `Nobody can tell whether GitHub has taken the webhook of ${repo}. Run this again` }); });
-    if (!now || !now.some((h) => h.config.url === url && h.config.content_type === "json" && h.active && heard(h))) throw error;
+    if (!now || !now.some((h) => h.config.url === url && works(h))) throw error;
   }
   const others = ours.filter((h) => h !== old && h.active && heard(h));
-  return (!old ? "connected" : old.config.url === url ? (old.active && heard(old) ? "connected already" : "connected again, since this webhook was off or got no comments") : "connected anew, in place of an older address") +
+  return (!old ? "connected" : old.config.url === url ? (works(old) ? "connected already" : "connected again, since this webhook was off, got no comments, or sent no JSON") : "connected anew, in place of an older address") +
     (others.length ? `. GitHub still reports each comment to ${others.length} more of these webhooks. Delete those you no longer need at https://github.com/${repo}/settings/hooks: ${others.map(({ id }) => id).join(", ")}` : "");
 };
 

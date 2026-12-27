@@ -5,7 +5,7 @@ import { live } from "../engine/live.mjs";
 import { ciSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
-import { ancestor, asRecorded, whileThere } from "../runs/ownership.mjs";
+import { asRecorded, belowBase, rebasing, whileThere } from "../runs/ownership.mjs";
 
 const S = Schema;
 
@@ -44,21 +44,22 @@ export const ciState = () => ({
   failure: undefined, // the last failure, to tell a repeated one
 });
 
+// `problem`: why nobody could review or continue that.
+const At = S.Struct({ at: Tree, problem: S.optional(S.String) });
+// What the coder of a round left, `at`, before anything else begins there. It has to be on the branch of the run and on top of its base. A coder that
+// `asks` can be in the middle of a rebase, which the next one goes on with.
+export const candidateOf = (round, { run, setup, at, asks }) => step(`candidate-${round}`, { returns: At, retry: READ_RETRY }, Effect.gen(function* () {
+  const now = yield* asRecorded(run.id, setup, at);
+  if (asks && now.branch !== setup.branch && (yield* rebasing(setup.worktree, setup.branch))) return { at: now };
+  const problem = now.branch !== setup.branch ? `Expected ${setup.branch}, found ${now.branch}` : yield* belowBase(setup, now.head);
+  return { at: now, ...(problem && { problem }) };
+}));
+
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
 // why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it is.
 // `at`: the worktree as the coder left it, and in the result as the scripts of the phase did.
 export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle, endIfClosed }) =>
   Effect.gen(function* () {
-    // What the coder left there has to be on the branch of the run and on top of its base. Nobody could review it otherwise.
-    const candidate = yield* step(`candidate-${round}`, { returns: S.Struct({ at: Tree, problem: S.optional(S.String) }), retry: READ_RETRY }, Effect.gen(function* () {
-      const now = yield* asRecorded(run.id, setup, at);
-      if (now.branch !== setup.branch) return { at: now, problem: `Expected ${setup.branch}, found ${now.branch}` };
-      if (now.head !== setup.base && !(yield* ancestor(setup.worktree, setup.base, now.head)))
-        return { at: now, problem: `HEAD ${now.head} in ${setup.worktree} does not descend from ${setup.base}` };
-      return { at: now };
-    }));
-    ({ at } = candidate);
-    if (candidate.problem) return { outcome: "stopped", at, reason: `not passed: ${candidate.problem}` };
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
     const gate = yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY, asks: true },
       whileThere(asRecorded(run.id, setup, at), gateOf(setup.worktree, at.head, input.ci)));
@@ -115,7 +116,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, e
         evidence[evidence.length - 1] = tested + links;
         Object.assign(ci, { lastCi: lastCi + checksText(round, checked, true), feedback: feedback + links });
       };
-      const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at, each: (sofar) => {
+      const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at, head: ciRun.head, each: (sofar) => {
         tell(sofar);
         return keep(`check-${round}-${sofar.length}`);
       } }));
@@ -124,6 +125,9 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, e
     }
     // The next coder gets what the scripts left as its own work, and nothing that came later.
     const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));
+    // A script can take commits away.
+    const problem = ready.head !== ciRun.head && (yield* step(`base-${round}`, { returns: S.NullOr(S.String), retry: READ_RETRY }, belowBase(setup, ready.head)));
+    if (problem) return { outcome: "stopped", at: ready, reason: `not passed: ${problem}` };
     const astray = ready.branch !== setup.branch;
     const changed = ready.head !== ciRun.head || ready.dirty || astray;
     at = ready;

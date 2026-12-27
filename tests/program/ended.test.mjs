@@ -207,6 +207,55 @@ test("a milestone that is merged after somebody made the pull request ready gets
   assert.equal(there, true);
 });
 
+test("the last work of a program that goes on gets to a pull request that somebody made ready meanwhile once that is a draft again", async () => {
+  const p = await reached();
+  p.heal();
+  assert.equal(await p.go(), "Export complete");
+  T3.agent = p.history.agent((name) => {
+    if (name.startsWith("completion")) return p.pull.isDraft = false, { outcome: "done", value: { gaps: [] } };
+    commit(placeOf(p), "ROADMAP.md", "CSV");
+    return { outcome: "done", value: { done: true, note: "CSV complete", coverage: [{ criterion: "CSV", repo: "platform", file: "ROADMAP.md", line: 1 }] } };
+  });
+  const { on } = commands, seen = [];
+  commands.on = (file, args, ...rest) => {
+    if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) seen.push(p.pull.isDraft);
+    return on(file, args, ...rest);
+  };
+  const { on: answers } = p.hub;
+  p.hub.on = (...call) => { p.pull.headRefOid = git(p.origin, "rev-parse", branch); return answers(...call); };
+  await next(p);
+  assert.deepEqual([seen, p.pull.isDraft], [[true], false]);
+});
+
+test("a program that goes on starts no session for a goal whose file its branch lacks, and changes no pull request", async () => {
+  const p = await reached();
+  p.heal();
+  assert.equal(await p.go(), "Export complete");
+  mkdirSync(join(p.project, "docs"));
+  commit(p.project, "docs/goal.md", "Export CSV");
+  T3.agent = p.history.agent(() => assert.fail("a session"));
+  await assert.rejects(next(p, { goal: "docs/goal.md" }), /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/);
+  assert.equal(p.pull.isDraft, false);
+});
+
+test("an architect that stops after it moved the goal publishes none of that, and the next run starts no session before the goal is back", async () => {
+  const p = product();
+  mkdirSync(join(p.project, "engineering"));
+  commit(p.project, "engineering/goal.md", "Export CSV");
+  p.input.goal = "engineering/goal.md";
+  T3.agent = p.history.agent(() => {
+    git(placeOf(p), "mv", "engineering/goal.md", "engineering/scope.md");
+    git(placeOf(p), "commit", "-qm", "docs: move the goal");
+    return { outcome: "done", value: { done: false, title: "", task: "", note: "", stop: "The goal has moved." } };
+  });
+  await assert.rejects(p.play({ milestones: 1 }), /The goal has moved/);
+  const files = () => git(p.origin, "branch", "--list", branch) && git(p.origin, "ls-tree", "-r", "--name-only", branch);
+  assert.doesNotMatch(files(), /scope/);
+  T3.agent = p.history.agent(() => assert.fail("a session"));
+  await assert.rejects(next(p), /engineering\/goal\.md, the goal of the program, is no file at/);
+  assert.doesNotMatch(files(), /scope/);
+});
+
 test("a question about the plan of a program that goes on after its goal comes once its pull request is a draft, which closes the issue no more", async () => {
   for (const [value, more] of [[{ title: "", task: "", question: "Which column?" }, {}], [{}, { approvePlan: true }]]) {
     const p = await reached();
@@ -261,7 +310,8 @@ test("a plan whose push GitHub refuses, or that has no roadmap, is told without 
 
 test("a program without a word of a goal starts no session and writes nothing", async () => {
   for (const [goal, says] of [["", /The program has no goal/], [" \n", /The program has no goal/], ["PRD.md", /PRD\.md, the goal of the program, has no text/],
-    ["./docs/goal.md", /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/], ["The goal", /The goal, the goal of the program, is no file at/]]) {
+    ["./docs/goal.md", /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/], ["The goal", /The goal, the goal of the program, is no file at/],
+    ["./GOAL", /GOAL, the goal of the program, is no file at/], ["docs/My goal.md", /My goal\.md, the goal of the program, is no file at/]]) {
     const p = product();
     writeFileSync(join(p.project, "The goal"), "Export");
     writeFileSync(join(p.project, "PRD.md"), " \n");
@@ -271,6 +321,14 @@ test("a program without a word of a goal starts no session and writes nothing", 
     p.input.goal = goal;
     await assert.rejects(p.play({ milestones: 1 }), says);
     assert.equal(p.said().filter((body) => !body.includes("cannot go on")).length, 0);
+  }
+});
+
+test("a goal in words can name files, tools and addresses", async () => {
+  for (const goal of ["Read/write support for Node.js", "Do what docs/goal.md says", "https://example.org/goal.html"]) {
+    const p = product();
+    p.input.goal = goal;
+    await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/, goal);
   }
 });
 

@@ -1,7 +1,7 @@
 // What a loop has seen of its worktree once stays required. T3 can lose the result of the step that saw it, and a person can take a file away
 // before the step runs again. A session can fail, and the next one goes on.
 import assert from "node:assert/strict";
-import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -63,6 +63,43 @@ for (const [name, file, options] of [
   renameSync(join(dir, file), s.at(file));
   const said = await s.play().then(({ disposition }) => disposition, ({ message }) => message);
   assert.match(said, name === "summary/left" ? /the tree changed after the gate/ : /^passed$/);
+});
+
+test("a loop starts no other coder where one left another branch, or where a script took commits of the run away", async () => {
+  const aside = ({ project }) => { git(project, "switch", "-qc", "aside"); return { status: "blocked", question: "Which colour?" }; };
+  const lost = ({ project }) => { git(project, "commit", "-q", "--allow-empty", "-m", "feat: base"); };
+  for (const [says, options, sessions] of [
+    [/not passed: Expected main, found aside/, { acts: { "coder-1": aside } }, ["coder-1", "summary"]],
+    [/not passed: HEAD \w+ in \S+ does not descend from /, { before: lost, ci: "git reset -q --hard HEAD~", checks: [{ command: "echo checked >>checks", why: "try" }] }, ["coder-1", "summary"]],
+  ]) {
+    const s = scene(options);
+    options.before?.(s);
+    T3.ask = () => assert.fail("the owner is asked");
+    await assert.rejects(s.play(), says);
+    assert.deepEqual([s.sessions, existsSync(s.at("checks"))], [sessions, false]);
+  }
+});
+
+test("a coder can ask in the middle of a rebase, and the next one ends that", async () => {
+  const s = scene({ acts: {
+    "coder-1": ({ project, at }) => {
+      for (const [branch, text] of [["aside", "one"], ["main", "two"]]) {
+        git(project, "switch", "-q", ...(branch === "aside" ? ["-c", branch] : [branch]));
+        writeFileSync(at("colour"), text);
+        commit({ project });
+      }
+      assert.throws(() => git(project, "rebase", "-q", "aside"), /could not apply/);
+      return { status: "blocked", question: "Which colour?" };
+    },
+    "coder-2": ({ project, at }) => {
+      writeFileSync(at("colour"), "two");
+      git(project, "add", "colour");
+      git(project, "-c", "core.editor=true", "rebase", "--continue");
+    },
+  } });
+  T3.ask = () => Effect.succeed({ value: { choice: "answer", reason: "two" } });
+  assert.equal((await s.play()).disposition, "passed");
+  assert.equal(git(s.project, "branch", "--show-current"), "main");
 });
 
 test("the draft of an earlier coder is still required after a session that failed and that nobody could look at", async () => {

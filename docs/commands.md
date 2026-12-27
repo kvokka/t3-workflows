@@ -43,6 +43,7 @@ writer off the list or detached the issue meanwhile, the command does nothing fu
 appears. Before each step toward a new run it also checks the people again who wrote the task. `/t3 resume` keeps the text that the run before
 had. For this reason, those who wrote that text count, and not those who edited the issue later. The reply says whether the old
 epic has ended by then. Give the task yourself in that case: `/t3 resume {"task": "…"}` for an epic, or `"goal"` for a program.
+The file of another goal needs a commit on the branch `program/<id>`.
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
 in another issue has no effect. Neither has the key that you give a run in T3. You may

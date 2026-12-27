@@ -111,6 +111,17 @@ test("a program that waits for a person right before its merge merges nothing on
   assert.match(await go(), /merged into `program\/abcd1234`/);
 });
 
+test("a program publishes to no fork that somebody gave its checkout as origin meanwhile, and goes on with the old address", async () => {
+  const { p, go } = await waiting();
+  const fork = join(dir, "fork.git");
+  git(dir, "clone", "-q", "--bare", p.origin, fork);
+  once("publish-1", () => git(p.project, "remote", "set-url", "origin", fork));
+  for (let i = 0; i < 2; i++) assert.match(await go(), /^The origin of \S+ was \S+\/shop\d+ when the run began, and is \S+\/fork now\. Point it there again with git remote set-url origin, then resume the run$/);
+  assert.equal(git(fork, "branch", "--list", branch), "");
+  git(p.project, "remote", "set-url", "origin", p.origin);
+  assert.match(await go(), /merged into `program\/abcd1234`/);
+});
+
 test("a program whose push a hook refuses pushes nothing once somebody has closed its issue, and publishes its merge after a new start", async () => {
   const { p, go, close } = await waiting();
   const hook = join(p.project, ".git/hooks/pre-push");

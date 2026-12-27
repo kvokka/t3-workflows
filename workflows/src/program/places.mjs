@@ -100,7 +100,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
       yield* sourcesOf(project, branch, issue, base, { localOnly: true, seen: resume ?? Option.getOrNull(yield* begun.get), id, start, goal, identity });
     const heads = Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head]));
     yield* tryPromise(() => checkGates(projects));
-    yield* accessOf(Object.values(projects).map(({ path }) => path), { pushes: true });
+    yield* accessOf(Object.values(projects).map(({ path }) => path), { pushes: true, run: id });
     // Publish the starting records before creating branches so a replay can distinguish
     // a partial setup from a branch the program never owned.
     const added = [];

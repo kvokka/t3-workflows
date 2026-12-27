@@ -184,7 +184,7 @@ for (const [name, source] of Object.entries(known || program === undefined ? pro
   await check(`${name} author`, async () => {
     const author = await authorIn(path);
     return alone ? author : inCopy(path, await startOf(source), async (copy) => {
-      await git(copy, ["symbolic-ref", "HEAD", `refs/heads/${workflow}/${program ?? "check"}`]);
+      await git(copy, ["symbolic-ref", "HEAD", `refs/heads/${workflow}/${program ?? "00000000"}`]);
       return authorIn(copy);
     });
   });
