@@ -113,7 +113,7 @@ for (const ignored of [false, true]) test(`a resume of an ended epic waits while
   mkdirSync(file);
   writeFileSync(join(file, "local"), "personal");
   writeFileSync(git(api, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), ignored ? "kept/\n" : "");
-  await assert.rejects(on("/t3 resume"), /No stash can keep kept in \S+epic-e1 and bring it back, since .*\. Move it away, then resume the run/);
+  await assert.rejects(on("/t3 resume"), /No stash can keep kept in \S+epic-e1 and bring it back, since .*\. Move it away(?:, or run git .* to keep it with the work)?, then resume the run/);
   assert.equal(readFileSync(join(file, "local"), "utf8"), "personal");
   assert.deepEqual([git(api, "stash", "list"), startedWith()], ["", undefined]);
   renameSync(file, moved);

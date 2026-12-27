@@ -48,6 +48,16 @@ for (const [left, leave, ends] of [
     "nothing, with the file back": [({ run }) => run("restore", "new"), []], "nothing, with another text in both": [(s) => { s.put("new", "second\n"); s.run("add", "new"); }, ["new"]],
     "nothing, with the file out of the index": [({ run }) => run("rm", "-q", "--cached", "new"), ["new"]],
   }],
+  ["MM f", ({ halves }) => halves("f", `${BASE}five\n`, `${BASE}five\nsix\n`), {
+    "the second, with the first back in the folder": [(s) => { all(s); s.put("f", `${BASE}five\n`); }, []],
+    "the second, with another text in the folder": [(s) => { all(s); s.put("f", "another\n"); }, ["f"]],
+  }],
+  ["MM f", ({ put, run, save, halves }) => { put(".gitattributes", "f text eol=crlf\n"); run("add", "."); save(); halves("f", "first\r\n", "second\r\n"); }, {
+    "the second, with the first back in the folder": [(s) => { all(s); s.put("f", "first\r\n"); }, []],
+  }],
+  ["AM new", ({ halves }) => halves("new", "first\n", "second\n"), { "the second, with the first back in the folder": [(s) => { all(s); s.put("new", "first\n"); }, []] }],
+  // Git calls a file unchanged whose ends of lines it would write in another way.
+  [".M .gitattributes,?? new", ({ put, run, save }) => { put(".gitattributes", "\n"); run("add", "."); save(); put(".gitattributes", "new text eol=lf\n"); put("new", "text\r\n"); }, { "the file": [({ run, save }) => { run("add", "."); save(); }, []] }],
   ["MM f", ({ halves }) => halves("f", `${BASE}five\n`, `${BASE}five\nsix\n`), { "nothing, with the second alone in the index": [({ run }) => run("add", "f"), ["f"]], "nothing, with the first in both": [({ run }) => run("restore", "f"), ["f"]] }],
   ["MD f", (s) => { s.put("f", "first\n"); s.run("add", "f"); rmSync(s.at("f")); }, { "the first alone": [first("f"), []], "the deletion alone": [all, ["f"]] }],
   ["AM new,D. f", ({ run, put }) => { run("mv", "f", "new"); put("new", `${BASE}five\n`); }, { "all, whose first half is the old file": [all, []], "the new name alone": [first("new"), ["new"]] }],

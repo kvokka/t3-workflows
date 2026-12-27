@@ -1,7 +1,7 @@
 // The worktrees an epic and a program make for themselves, set up by the project's scripts and removed only by their
 // creator, and the checkouts an epic borrows. Real repositories, without T3.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -290,6 +290,17 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
     () => put("notes"),
     () => { git(nested, "config", "status.showUntrackedFiles", "no"); put("notes"); },
     () => { git(nested, "update-index", "--assume-unchanged", "t3.json"); put("t3.json"); },
+    // An edit of the same length and time, where a setting of the person has Git trust both.
+    async () => {
+      const file = join(nested, "t3.json"), old = new Date(0), text = readFileSync(file, "utf8");
+      git(nested, "config", "core.trustctime", "false");
+      utimesSync(file, old, old);
+      git(nested, "update-index", "--refresh");
+      await setTimeout(1010); // Git compares the time of a change by whole seconds
+      put("t3.json", text.replace(/./, "["));
+      utimesSync(file, old, old);
+      assert.equal(git(nested, "status", "--porcelain"), "");
+    },
     () => commit(),
     () => { git(nested, "switch", "-q", "--detach"); commit(); git(nested, "switch", "-q", "-"); },
     () => { commit(); git(nested, "tag", "mine"); git(nested, "reset", "-q", "--hard", "HEAD~"); },
@@ -301,7 +312,7 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
     () => { rmSync(nested, { recursive: true }); git(path, "clone", "-q", "--bare", project, nested); },
   ]) {
     git(path, "clone", "-q", project, nested);
-    work();
+    await work();
     await assert.rejects(remove(), /^Error: built\/deps\/lib in \S+ is a repository that can have work of its own$/, String(work));
     rmSync(nested, { recursive: true });
     rmSync(outside, { recursive: true, force: true });

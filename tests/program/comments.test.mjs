@@ -144,11 +144,46 @@ test("a comment reaches nobody once its writer has left the list while the run w
   }
 });
 
+test("the list of trusted people counts right before each session, also without a pause, and that of the issue's repository alone", async () => {
+  for (const [at, names] of [["goal-ci-1", ["completion-1"]], ["planning-hints", ["milestone-1", "completion-1"]]]) {
+    talk(["Remove the old export."]);
+    const { step } = T3;
+    const watched = (go) => (name, ...rest) => { if (name === at) hub.trusted = []; return go(name, ...rest); };
+    T3.step = Object.assign(watched(step), { try: watched(step.try) });
+    await plan([done, { gaps: [] }]);
+    for (const [name, brief] of briefs) assert.equal(!brief.includes("Remove the old export"), names.includes(name), `${at} ${name}`);
+    assert.deepEqual(receipts, names.includes("milestone-1") ? [] : ["1"]);
+    T3.step = step;
+  }
+  // A person can point the checkout at a fork while the program waits.
+  talk(["Remove the old export."]);
+  const { on } = commands;
+  const { step } = T3;
+  T3.step = Object.assign((name, ...rest) => { if (name === "planning-hints") commands.on = (file, args) => file === "git" && args[0] === "remote" ? "https://github.com/fork/product.git" : on(file, args); return step(name, ...rest); }, { try: (name, ...rest) => T3.step(name, ...rest) && step.try(name, ...rest) });
+  try {
+    await assert.rejects(plan([done]), /o\/product/);
+  } finally {
+    commands.on = on;
+  }
+  assert.deepEqual([briefs.size, receipts], [0, []]);
+});
+
+test("a goal doesn't pass beside a direction that no session got, once its writer is back on the list", async () => {
+  talk(["Also support CSV."]);
+  const { step } = T3;
+  const watched = (go) => (name, ...rest) => { if (name === "planning-hints") hub.trusted = []; return go(name, ...rest); };
+  T3.step = Object.assign(watched(step), { try: watched(step.try) });
+  const milestone = await plan([done, () => { hub.trusted = ["owner"]; return { gaps: [] }; }, build, { findings: [] }], {}, { loop: true });
+  assert.equal(milestone.done, false);
+  assert.deepEqual([...briefs].map(([name, brief]) => [name, brief.includes("Also support CSV")]), [["milestone-1", false], ["completion-1", false], ["milestone-2", true], ["milestone-2-review-1", true]]);
+  assert.deepEqual(receipts, ["1"]);
+});
+
 test("a comment that the end of a program finds reaches no session either, once its writer has left the list", async () => {
   for (const change of [() => { hub.trusted = []; }, () => { hub.issues.get(issue).comments.shift(); }]) {
     talk([]);
     say("PRIVATE late direction");
-    const late = { comments: fresh(hub.issues.get(issue).comments.map((c) => ({ ...c, userContentEdits: { nodes: [], pageInfo: {} } })), () => true).comments, remaining: 0, execution: "before" };
+    const late = { comments: fresh(hub.issues.get(issue).comments.map((c) => ({ ...c, userContentEdits: { nodes: [], pageInfo: {} } })), () => true).comments, remaining: 0 };
     const c = context({ land: () => Effect.succeed({ pending: late }), end: (reason) => Effect.fail(new Error(reason)) });
     change();
     const turns = [done, { gaps: [] }, build, { findings: [] }];
@@ -188,6 +223,27 @@ test("a comment gets a receipt only where a session of the architect got it, als
   endExecution("planning");
   assert.deepEqual(receipts, []);
   assert.equal((await unread(project, issue, "planning", new Set()).run()).comments.length, 1);
+});
+
+test("a replay keeps what each session got, also that of a reviewer, whatever the list says by then", async () => {
+  talk(["Paint it."]);
+  const history = replay();
+  const step = checking(history.step);
+  T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: name.includes("review") ? { findings: [] } : build }; });
+  const c = context({ land: () => assert.fail("no goal"), end: (reason) => Effect.fail(new Error(reason)) });
+  const go = () => { beginExecution("planning"); return history.run(architect({ ...c, setup: { ...c.setup, loop: true } })); };
+  const stop = (name, ...rest) => name === "accept-plan" ? Effect.fail(new Error("the server stopped")) : step(name, ...rest);
+  T3.step = Object.assign(stop, { try: stop });
+  await assert.rejects(go(), /the server stopped/);
+  hub.trusted = [];
+  T3.step = step;
+  endExecution("planning"); // a new process
+  await go();
+  endExecution("planning");
+  for (const name of ["milestone-1", "milestone-1-review-1"]) {
+    assert.match(briefs.get(name), /Paint it/);
+    assert.match(records.get(`looks/planning/${name}/words`), /Paint it/);
+  }
 });
 
 test("the goal passes only once the last comment reached a planning turn, and all are read and marked in batches", async () => {

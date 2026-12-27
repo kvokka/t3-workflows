@@ -250,8 +250,11 @@ for (const [what, ignored, own] of [["with a file", false, false], ["that Git ig
       git(join(folder, "folder"), "commit", "-q", "--allow-empty", "-m", "docs: mine");
     }
     const before = [s.git("status", "--porcelain", "-uall"), nested(folder)];
-    const going = () => home(s.path, program, ["epic/11111111"], "next").run();
-    await assert.rejects(going(), (cause) => /No stash can keep f in \S+ and bring it back/.test(cause.message) && cause.advice === "Move it away");
+    // The store keeps what one attempt says for the next.
+    const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+    const said = await going().then(assert.fail, (cause) => cause);
+    assert.match(said.message, /No stash can keep f in \S+ and bring it back/);
+    assert.match(said.advice, ignored || own ? /^Move it away$/ : /^Move it away, or run git -C \S+ --literal-pathspecs add --all -- 'f' to keep it with the work$/);
     assert.deepEqual([s.git("status", "--porcelain", "-uall"), nested(folder)], before);
     assert.equal(readFileSync(join(folder, "folder/local"), "utf8"), "personal");
     assert.deepEqual([s.git("stash", "list"), s.git("branch", "--show-current")], ["", "epic/11111111"]);
@@ -260,6 +263,22 @@ for (const [what, ignored, own] of [["with a file", false, false], ["that Git ig
     assert.deepEqual([s.git("branch", "--show-current"), s.file()], [program, "merged"]);
     assert.deepEqual([readFileSync(join(moved, "folder/local"), "utf8"), nested(moved)], ["personal", before[1]]);
   });
+
+test("a folder that a run left in the place of a tracked file goes home with its work by the command of the error", async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", "epic/11111111");
+  rmSync(join(s.path, "f"));
+  mkdirSync(join(s.path, "f"));
+  s.write("f/part", "work");
+  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  const { advice } = await going().then(assert.fail, (cause) => cause);
+  execFileSync("sh", ["-ec", /, or run (git .*?) to keep it/.exec(advice)[1]], { stdio: "pipe" });
+  await going();
+  assert.equal(s.git("show", "stash@{0}:f/part"), "work");
+  assert.equal(s.file(), "merged");
+});
 
 test("a file that somebody took out of the work of a cancelled loop waits for them before a recovery, and other changes of theirs go along", async () => {
   const s = store();

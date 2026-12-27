@@ -1,7 +1,7 @@
 // Git for the steps of a workflow: a command in a checkout, its state, and a copy of a pinned commit.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdtemp, readlink, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -56,10 +56,13 @@ export const contentOf = async (path) => {
   // Such as one of another user, which a container left.
   return `${executable(file.mode)} ${read ? content.digest("hex") : `unreadable ${file.size} ${file.mtimeMs}`}`;
 };
-// The same of a path with the mode that Git gives it.
-const versionAt = async (path) => {
-  const content = await contentOf(path);
-  return { mode: { gone: "000000", link: "120000", executable: "100755" }[content.split(" ")[0]] ?? "100644", content };
+// The file at a path of the checkout with the mode and the ID that Git would give it.
+const versionAt = async (cwd, path) => {
+  const place = placeOf(cwd, path), content = await contentOf(place);
+  const mode = { gone: "000000", link: "120000", executable: "100755", file: "100644" }[content.split(" ")[0]];
+  const bytes = mode === "120000" ? await readlink(place, "latin1") : mode?.startsWith("100") && await readFile(place, "latin1").catch(() => undefined);
+  if (typeof bytes !== "string") return { mode: mode ?? "000000", content };
+  return { mode, content, blob: (await bytesOf(cwd, ["hash-object", ...(mode === "120000" ? [] : [`--path=${textOf(path)}`]), "--stdin"], { input: bytes })).trim() };
 };
 // The store and the page of a run show these paths. Git finds none by a name without its credential, so a person decides about such a file.
 const hidden = (path) => {
@@ -142,7 +145,7 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
     return false;
   });
 });
-const nowIn = (cwd) => (path) => versionAt(placeOf(cwd, path));
+const nowIn = (cwd) => (path) => versionAt(cwd, path);
 const missingFrom = (found, at) => {
   const now = (found?.work ?? []).map(partOf);
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));

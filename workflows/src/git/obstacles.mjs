@@ -116,8 +116,8 @@ const nothingBegun = async (cwd) => {
   if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
 };
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
-// index and the files back. `other`: a person makes the stash, so the index stays as it is.
-export const beforeStash = async (cwd, { other } = {}) => {
+// index and the files back. `other`: a person makes the stash, so the index stays as it is. `look`: the same for a look that comes before.
+export const beforeStash = async (cwd, { other, look } = {}) => {
   await nothingBegun(cwd);
   await nothingHidden(cwd, "h");
   // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
@@ -136,7 +136,7 @@ export const beforeStash = async (cwd, { other } = {}) => {
     await stashable(cwd, folder, env);
     // A filter can take its time over the copies.
     await stashable(cwd, null, env);
-    if (intended.length) await forget();
+    if (intended.length && !look) await forget();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -160,7 +160,9 @@ const stashable = async (cwd, folder, env) => {
     // Git can't restore a folder where the index still has the file, and it takes no file from behind a link.
     const lost = index.has(path) && (there.at === path ? there.file?.isDirectory() : there.file?.isSymbolicLink());
     const other = lost ? there.at : await unknownIn(cwd, known, there);
-    if (other !== undefined) fails(other, "it is in the place of a tracked file or folder", AWAY);
+    // Git takes a folder with files that it shows once they are in the index.
+    if (other !== undefined) fails(other, "it is in the place of a tracked file or folder", lost && rows.some((row) => row.path.startsWith(`${other}/`))
+      ? `${AWAY}, or run ${git(other, "add", "--all")} to keep it with the work` : AWAY);
   }
   // The index alone has the content of such a file.
   for (const { path, state, inIndex } of rows) {
@@ -210,7 +212,7 @@ const hasOwnWork = async (path) => {
   try {
     const said = async (...args) => textOf(await bytesOf(path, args)).trim();
     await nothingHidden(path, "hS");
-    if (await said("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") || await said("stash", "list")) return true;
+    if (changedIn(await bytesOf(path, TREE_STATUS)).length || await said("stash", "list")) return true;
     if ((await said("worktree", "list", "--porcelain")).split("\n\n").length > 1 || await statsOf(await said("rev-parse", "--path-format=absolute", "--git-path", "modules"))) return true;
     return !!await said("rev-list", "-1", "--all", "--reflog", "HEAD", "--not", "--remotes");
   } catch {

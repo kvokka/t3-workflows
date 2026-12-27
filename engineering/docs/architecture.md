@@ -291,7 +291,7 @@ A stash can't bring back these:
 - Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone. A person commits such a change,
   since a submodule that moves away loses its index
 - A file with a conflict. The run also waits for the end of a merge, since Git goes to no other branch before that
-- A folder in the place of a file that the index still has, and a link in the place of a folder
+- A folder in the place of a file that the index still has, unless a person stages its files. Also a link in the place of a folder
 - A new file that the index has and the folder no longer
 - A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
   An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
@@ -353,9 +353,9 @@ A person can remove the first text of an edited comment from its history. Nobody
 doubt for each request without an address. The run then ignores later comments for that request and says it again. It doesn't
 take a doubt for a proof of anything.
 
-The architect of a program can wait for days after the step that read the comments. In a later execution, `withdrawnFrom` in
-`github/comments.mjs` asks GitHub again right before a session starts. The words of a person who has left the list, or of a deleted comment, then
-stay out of the brief. A comment doesn't get a receipt before a brief of the architect has had it.
+A session of a program can wait for days after the step that read the comments. Right before each such session, `withdrawnFrom` in
+`github/comments.mjs` asks GitHub again. The words of a person who has left the list, or of a deleted comment, then
+stay out of the brief. A later read finds them if the person comes back. A comment doesn't get a receipt before a brief of the architect has had it.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.

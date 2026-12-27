@@ -1,7 +1,7 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, posix, relative } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
 
@@ -97,22 +97,30 @@ const linkedText = async (cwd, commit, file) => {
   return textOf(said.slice(end, end + Number(size)));
 };
 
-// Whether the working file is the one at a commit, as Git compares them: a checkout can write other ends of lines or the text of a filter. A link counts
-// as the file it leads to, or as a file with its target where Git makes no links.
+// Whether the working file is the one at a commit, as Git compares them: a checkout can write other ends of lines or the text of a filter. A link has to
+// lead where the commit says, and its target counts as well. Where Git makes no links, it writes a file with the target.
 export const isCommitted = async (cwd, commit, file) => {
-  const [root, there] = await Promise.all([realpath(cwd), realpath(join(cwd, file)).catch(optional)]);
-  const mode = (await modesAt(cwd, commit, [file])).get(file);
-  if (!there || !mode) return !there && !mode;
+  let path = file, mode, there;
+  for (;;) {
+    mode = (await modesAt(cwd, commit, [path])).get(path);
+    there = await lstat(join(cwd, path)).catch(optional);
+    if (mode !== "120000") break;
+    const target = await bytesOf(cwd, ["cat-file", "blob", `${commit}:${path}`]);
+    if (!there?.isSymbolicLink()) return !!there?.isFile() && target === await readFile(join(cwd, path), "latin1");
+    if (target !== await readlink(join(cwd, path), "latin1")) return false;
+    path = posix.join(posix.dirname(path), textOf(target));
+  }
+  // The way to the target can lead through a folder that is a link, and Git has no file by such a path.
+  if (!there || (!mode && path === file)) return !there && !mode;
+  const [root, real] = await Promise.all([realpath(cwd), realpath(join(cwd, path))]);
+  const place = mode ? path : relative(root, real);
   // Git knows each form that it gives a file in a checkout, unless somebody told it not to look.
-  const files = [...new Set([file, relative(root, there)])];
-  const hidden = (await git(cwd, ["--literal-pathspecs", "ls-files", "-v", "--", ...files])).split("\n").some((row) => /^[a-zS] /.test(row));
-  if (!hidden && await git(cwd, ["--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", commit, "--", ...files], 1) !== null) return true;
-  const blobs = [await line(cwd, ["rev-parse", `${commit}:${file}`])];
-  if (mode === "120000") blobs.push((await bytesOf(cwd, ["cat-file", "--batch-check=%(objectname)", "--follow-symlinks"], { input: `${commit}:${file}\n` })).trim());
+  const hidden = /^[a-zS] /.test(await git(cwd, ["--literal-pathspecs", "ls-files", "-v", "--", place]));
+  if (!hidden && await git(cwd, ["--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", commit, "--", place], 1) !== null) return true;
+  if (await readFile(real, "latin1") === await bytesOf(cwd, ["cat-file", "--filters", `${commit}:${place}`])) return true;
   // Git keeps the ends of lines that a commit already has, though a later rule wants others.
-  const written = (mode !== "120000" || files.length > 1) && await bytesOf(cwd, ["cat-file", "--filters", `${commit}:${files.at(-1)}`]).catch(() => null);
-  if (typeof written === "string" && written === await readFile(there, "latin1")) return true;
-  for (const how of ["--no-filters", `--path=${relative(root, there)}`]) if (blobs.includes(await line(cwd, ["hash-object", how, "--", there]))) return true;
+  const blob = await line(cwd, ["rev-parse", `${commit}:${place}`]);
+  for (const how of ["--no-filters", `--path=${place}`]) if (blob === await line(cwd, ["hash-object", how, "--", real])) return true;
   return false;
 };
 

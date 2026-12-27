@@ -18,9 +18,9 @@ export const beginExecution = (runId) => {
 };
 export const endExecution = (runId) => executions.delete(runId);
 
-// The sessions with a look at their worktree (sessions/brief.mjs) that T3 has started in this run, by its own list.
+// The sessions with a last look before their start (sessions/brief.mjs) that T3 has started in this run, by its own list.
 export const startedSessions = (runId) => Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), ({ code, stdout, out }) => {
   if (code !== 0) return Effect.fail(new Error(`t3 workflow show ${runId}: ${out.trim()}`));
   const names = new Set(parsed("t3 workflow show", stdout).steps.map(({ name }) => name));
-  return Effect.succeed([...names].filter((name) => names.has(`${name}/checkout`)));
+  return Effect.succeed([...names].filter((name) => ["checkout", "hints", "words"].some((what) => names.has(`${name}/${what}`))));
 });

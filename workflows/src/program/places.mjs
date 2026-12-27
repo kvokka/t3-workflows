@@ -23,6 +23,7 @@ export const shelve = (path, current, id) =>
   Effect.gen(function* () {
     const { branch, dirty } = current;
     if (!dirty) return;
+    yield* tryPromise(() => beforeStash(path, { look: true }));
     // A person can have changed the work, or said that it can go on without a part. The stash has it as it is now, for an attempt after a stop as well.
     yield* noted(id, { worktree: path, branch }, current);
     yield* gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch));

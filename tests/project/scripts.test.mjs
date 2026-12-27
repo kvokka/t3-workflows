@@ -1,6 +1,6 @@
 // The commands a project gives the workflows in its t3.json, read as data.
 import assert from "node:assert/strict";
-import { rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -84,6 +84,43 @@ test("a gate is the committed one in each form that Git gives its file in a chec
     }
     if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
   }
+});
+
+test("a gate behind a link is that of the committed target, also where Git was told not to look at the link", async (t) => {
+  const { path, write } = project(t, { scripts: [ci] });
+  git(path, "mv", "t3.json", "ci.json");
+  writeFileSync(join(path, "dev.json"), JSON.stringify({ scripts: [{ ...ci, command: "false" }] }));
+  const link = (target, name = "t3.json") => { rmSync(join(path, name), { force: true }); symlinkSync(target, join(path, name)); };
+  link("ci.json");
+  git(path, "add", ".");
+  git(path, "commit", "-qm", "link");
+  const gate = () => gateIn(path, "HEAD", true);
+  for (const mark of ["assume-unchanged", "skip-worktree"]) {
+    git(path, "update-index", `--${mark}`, "t3.json");
+    assert.equal(await gate(), "make check");
+    link("dev.json");
+    assert.equal(git(path, "status", "--porcelain"), "");
+    await assert.rejects(gate(), /Working files differ/, mark);
+    link("ci.json");
+    git(path, "update-index", `--no-${mark}`, "t3.json");
+  }
+  write("{}"); // through the link
+  await assert.rejects(gate(), /Working files differ/);
+  git(path, "restore", ".");
+  // Another link and a folder that is one can lie on the way.
+  mkdirSync(join(path, "conf"));
+  git(path, "mv", "ci.json", "conf/ci.json");
+  link("conf", "folder");
+  link("folder/ci.json", "second");
+  link("second");
+  git(path, "add", ".");
+  git(path, "commit", "-qm", "links");
+  assert.equal(await gate(), "make check");
+  write("{}");
+  await assert.rejects(gate(), /Working files differ/);
+  git(path, "restore", ".");
+  link("elsewhere", "second");
+  await assert.rejects(gate(), /Working files differ/);
 });
 
 test("a project without t3.json or without the script has no gate, and the error names the project and the commit", async (t) => {

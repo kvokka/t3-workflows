@@ -28,6 +28,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `4baa8f2` | A CI script that moved to another commit could pass that one after a stop. Planning began with a limit that no CI can have |
 | `536ad72` | A second attempt of CI could run the script of another branch. A stash counted for work it doesn't have |
 | `51ae793` | A session got a comment whose writer had left the list of trusted users. The report of a milestone missed a replacement reviewer |
+| `d54a129` | The advice to restore a file led back to the same question. A hint stayed after a change of the presets of its platform |
 
 ### Next
 

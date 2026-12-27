@@ -6,7 +6,6 @@ import { markerLine, unmarked } from "./markers.mjs";
 import { accountIn, answered, proven, vouchedFor } from "./proof.mjs";
 import { digestOf } from "./proven.mjs";
 import { COMMENT, newestIn } from "./said.mjs";
-import { executionOf } from "../engine/executions.mjs";
 import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -66,7 +65,6 @@ export const Said = S.Struct({
     at: S.String, body: S.String, whole: S.optional(S.String),
   })),
   remaining: S.Number,
-  execution: S.optional(S.String), // of the run that read them (engine/executions.mjs)
 });
 // The exact text of a comment that was read. GitHub gives the time of an edit in seconds, and two edits can share one.
 export const revision = ({ id, digest }) => `${id}/${digest}`;
@@ -106,11 +104,12 @@ export const unread = (cwd, issue, runId, shown) =>
       message.whole = yield* inputFile(runId, message.body);
       message.body = message.body.slice(0, 4000);
     }
-    return { ...batch, execution: executionOf(runId).id };
+    return batch;
   });
-// Those of these comments that a session may not get any more: somebody who wrote one has left the list since, or it is gone. A run can wait for days
-// after it has read them.
+// Those of these comments that a session may not get any more: somebody who wrote one has left the list since, or it is gone. A run can wait for hours
+// or days after it has read them.
 export const withdrawnFrom = (cwd, issue, messages) => Effect.gen(function* () {
+  yield* ownUrl(cwd, issue);
   const trusted = yield* trustedIn(cwd);
   const { comments } = yield* issueComments(cwd, issue);
   const now = new Map(comments.nodes.map((c) => [c.id, c]));

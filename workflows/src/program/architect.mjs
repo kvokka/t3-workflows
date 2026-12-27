@@ -1,6 +1,5 @@
 // The architect of a program: the session that reads the goal, the roadmap, how the milestone before
 // ended and what the owner said on the program's issue, and plans the next milestone.
-import { executionOf } from "../engine/executions.mjs";
 import { publicStep, runLink } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
@@ -42,26 +41,19 @@ export const architect = (c) =>
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Set();
     const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.project, issue, run.id, shown));
-    const messages = [], readBy = new Map(); // by the text of a comment, the execution that read it
-    const hear = ({ comments, execution }) => {
-      for (const message of comments) {
-        messages.push(message);
-        shown.add(revision(message));
-        readBy.set(revision(message), execution);
-      }
+    const messages = [];
+    const hear = ({ comments }) => {
+      messages.push(...comments);
+      for (const message of comments) shown.add(revision(message));
     };
     const initial = yield* read("heard");
     hear(initial);
     const NOTHING = "(nothing new: what they said before is in the roadmap and the recorded decisions)";
     const comments = () => commentText(messages) || NOTHING;
-    // These comments in a brief. An earlier execution can have read them, and since then somebody can have lost the trust or deleted one.
+    // These comments in a brief. Since the run read them, somebody can have lost the trust or deleted one.
     const wordsOf = (some) => some.length ? {
       what: "words", text: commentText(some),
-      now: () => Effect.gen(function* () {
-        const { id } = executionOf(run.id);
-        const gone = some.every((message) => readBy.get(revision(message)) === id) ? [] : yield* withdrawnFrom(input.project, issue, some);
-        return commentText(some.filter((message) => !gone.includes(revision(message)))) || NOTHING;
-      }),
+      now: () => Effect.map(withdrawnFrom(input.project, issue, some), (gone) => commentText(some.filter((message) => !gone.includes(revision(message)))) || NOTHING),
     } : undefined;
 
     const start = { branch, head: setup.heads[PLATFORM], dirty: 0 };
@@ -82,9 +74,14 @@ export const architect = (c) =>
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     turn.lead(hints.lead);
-    turn.lead(wordsOf(messages));
-    // Those that a session of the architect got.
-    const delivered = () => messages.filter((message) => turn.told().some((text) => text.includes(commentText([message]))));
+    turn.lead(wordsOf([...messages]));
+    // Forgets the comments that no session of the architect got. Whoever is back on the list by then has them in a later read.
+    const forgetWithheld = () => {
+      const got = messages.filter((message) => turn.told().some((text) => text.includes(commentText([message]))));
+      messages.splice(0, Infinity, ...got);
+      shown.clear();
+      for (const message of got) shown.add(revision(message));
+    };
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;
@@ -126,6 +123,7 @@ export const architect = (c) =>
               commits: commitsOf(PROGRAM, run.id, issue),
             }));
         if (!draft) return draft; // the owner ended the run, whatever the last session left
+        forgetWithheld();
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
           programChanges(setup, branch, turn.left(), prd, draft.done, run.id));
         return draft;
@@ -184,7 +182,7 @@ export const architect = (c) =>
         heard = reconsider(yield* read(`heard-review-${k}`));
         if (heard) return heard;
         const note = [draft.note.trim(), reached.coverage, ...found.missing].join("\n\n");
-        const delivery = yield* land(reached, note, k, shown, delivered());
+        const delivery = yield* land(reached, note, k, shown, messages);
         return reconsider(delivery.pending) ?? { plan: { ...draft, pulls: delivery.pulls, note } };
       }),
       review: ({ n: k, draft, reviewed, earlier }) => ({
@@ -253,7 +251,7 @@ export const architect = (c) =>
     yield* step("accept-plan", { returns: S.Void }, Effect.andThen(verifyGoal(c, { heads }),
       milestone.done || milestone.stop?.trim() ? planningOf(branch).delete : Effect.void));
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
-    if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.project, delivered()));
+    if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.project, messages));
     if (milestone.stop?.trim()) return yield* end(`the owner directed the program to stop: ${milestone.stop.trim()}\n\n${milestone.note}\n\n${where}`);
     return { ...milestone, heads };
   });
