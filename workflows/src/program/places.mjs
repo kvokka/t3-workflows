@@ -10,7 +10,7 @@ import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
-import { forgetWord, noted, stashName } from "../runs/checkouts.mjs";
+import { askingAway, forgetWord, ignoredBefore, noted, stashName } from "../runs/checkouts.mjs";
 import { asLeft, onBranch, verifyMade, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
@@ -23,10 +23,11 @@ export const shelve = (path, current, id) =>
   Effect.gen(function* () {
     const { branch, dirty } = current;
     if (!dirty) return;
-    yield* tryPromise(() => beforeStash(path, { look: true }));
+    const ignored = yield* ignoredBefore(path, branch, current);
+    yield* askingAway(path, branch, tryPromise(() => beforeStash(path, { look: true })));
     // A person can have changed the work, or said that it can go on without a part. The stash has it as it is now, for an attempt after a stop as well.
-    yield* noted(id, { worktree: path, branch }, current);
-    yield* gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch));
+    yield* noted(id, { worktree: path, branch }, current, undefined, ignored);
+    yield* askingAway(path, branch, gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch)));
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one. `check(build, current)`: a look at the work of the branch `build` before it goes.

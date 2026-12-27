@@ -108,7 +108,7 @@ test("an issue of a trusted person is the goal of a new program or the task of a
   scene(at(made("Sell things.", false)));
   const [, [, name, input], [, reply]] = await on("/t3 program");
   assert.equal(name, "program");
-  assert.deepEqual(input, { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: true });
+  assert.deepEqual(input, { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: ["owner"] });
   assert.match(reply, /<!-- t3 program abcdef01 started abcdef0123456789 -->/);
   assert.deepEqual((await on("/t3 epic")).slice(0, 2), [["seen"], ["start", "epic", { project: root, issue: URL }]]);
   assert.match(replies()[0], /<!-- t3 epic abcdef0123456789 started abcdef0123456789 -->/);
@@ -127,7 +127,7 @@ test("a command of a trusted person on a stranger's issue answers whose text it 
 test("a marker someone else wrote says nothing", async () => {
   scene(at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan -->", false), made("<!-- t3 program 99999999 started 99 -->", false)]));
   await on("/t3 program");
-  assert.deepEqual(startedWith(), { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: true });
+  assert.deepEqual(startedWith(), { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: ["owner"] });
 });
 
 test("the issue of a program starts no second program or epic, and a stop with nothing running says so", async () => {

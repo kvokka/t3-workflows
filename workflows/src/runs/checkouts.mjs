@@ -5,14 +5,16 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
-import { resultIn, tryPromise } from "../engine/step.mjs";
-import { optional } from "../git/read.mjs";
-import { git, Tree, tree, vanished } from "../git/tree.mjs";
+import { forPeople } from "../engine/secrets.mjs";
+import { forPerson, resultIn, tryPromise, withAdvice } from "../engine/step.mjs";
+import { bytesOf, optional, textOf } from "../git/read.mjs";
+import { commonAt } from "../git/registry.mjs";
+import { git, Tree, tree, uncommitted, vanished } from "../git/tree.mjs";
 import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ownership.mjs";
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
-import { lastWord, noted, wordsOn } from "./words.mjs";
+import { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
 
-export { forgetWord, lastWord, noted } from "./words.mjs";
+export { askingAway, forgetWord, lastWord, noted } from "./words.mjs";
 
 // The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
 // nobody can tell. Each attempt of it has a folder.
@@ -72,8 +74,27 @@ const stashesSince = (cwd, branch, time = Infinity) => Effect.map(git(cwd, "stas
   .map(([, commit, ...more]) => ({ commit, parents: more.slice(0, more.findIndex((word) => !/^[0-9a-f]{40,}$/.test(word))) })));
 // The paths of the uncommitted work in the word `at` that are neither in the checkout, as `found`, nor in a commit on `branch` or in such a stash.
 // `cwd`: a checkout of that repository. `end`: only what went away after that.
-const lackingOf = (cwd, branch, { at, time }, found, end) =>
-  Effect.flatMap(stashesSince(cwd, branch, time), (stashes) => vanished(cwd, found, at, branch, { time: end, stashes }));
+const isIn = (folders, path) => folders.some((at) => `${path}/`.startsWith(`${at.replace(/\/$/, "")}/`));
+const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.gen(function* () {
+  const paths = yield* vanished(cwd, found, at, branch, { time: end, stashes: yield* stashesSince(cwd, branch, time) });
+  return paths.filter((path) => !isIn(away, path));
+});
+// What Git ignores in the checkout and shows once a stash has taken `current`, the uncommitted work there: a file with such a rule can be a part of that. No
+// later stash may take these files, so this fails for a person while Git shows one.
+export const ignoredBefore = (worktree, branch, current) => Effect.gen(function* () {
+  const paths = uncommitted(current), { ignored = [] } = (yield* lastWord(worktree, branch)) ?? {};
+  const shown = ignored.filter((at) => paths.some((path) => isIn([at], path)));
+  if (shown.length) return yield* Effect.fail(forPerson(withAdvice(forPeople(`Git ignored ${shown.join(", ")} in ${worktree}, and a stash has taken the rule for that`),
+    `Move that away, or give each of these a line in ${join(commonAt(worktree) ?? ".git", "info/exclude")}`)));
+  if (!paths.some((path) => /(?:^|\/)\.gitignore$/.test(path))) return ignored;
+  const found = yield* tryPromise(() => bytesOf(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]));
+  return [...new Set([...ignored, ...textOf(found).split("\0").filter(Boolean)])];
+});
+// The work of `branch` in `worktree` is in a stash now, so nobody misses it there.
+export const stashed = (id, place) => Effect.gen(function* () {
+  const { at, ignored } = (yield* lastWord(place.worktree, place.branch)) ?? {};
+  return yield* ignored ? noted(id, place, { head: at.head, branch: at.branch, dirty: 0 }, undefined, ignored) : forgetWord(place.worktree, place.branch);
+});
 // The last word on the work of `branch` in `worktree`, where that left something uncommitted; null for none. A loop of an earlier version kept it
 // with its own position.
 const uncommittedBy = (worktree, branch) => Effect.gen(function* () {

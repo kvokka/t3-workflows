@@ -1,5 +1,6 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
+import { forPerson } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
@@ -8,7 +9,7 @@ import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeA
 import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
 import { COMMENT } from "./said.mjs";
 import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
-import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
+import { HISTORY, RENAMES, strangerIn, trustedIn, writersOf } from "./trust.mjs";
 
 const S = Schema;
 
@@ -27,20 +28,30 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
-// null, and whose text it holds.
-export const Request = S.Struct({ url: S.String, text: S.NullOr(S.String), by: S.String });
+// null, and whose text it holds. `people`: all who wrote the text.
+export const Request = S.Struct({ url: S.String, text: S.NullOr(S.String), by: S.String, people: S.optional(S.Array(S.String)) });
 export const readRequest = (cwd, url) =>
   Effect.gen(function* () {
     const trusted = yield* trustedIn(cwd);
     const issue = yield* resource(cwd, REQUEST, url);
     const stranger = strangerIn(trusted, issue);
     return stranger === null
-      ? { url: issue.url, text: `${issue.title}\n\n${issue.body}`.trim(), by: issue.author.login }
+      ? { url: issue.url, text: `${issue.title}\n\n${issue.body}`.trim(), by: issue.author.login, people: writersOf(issue) }
       : { url: issue.url, text: null, by: stranger };
   });
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
+// A part of a brief (`attempt` in sessions/brief.mjs): the `text` that the run `id` got from `issue`. It can wait for days after that, and one of these
+// `people` can have left the list. Then no session gets the text any more.
+export const requested = (cwd, id, { issue, people, text }) => people?.length ? {
+  what: "writers", text,
+  stands: Effect.flatMap(Effect.andThen(ownUrl(cwd, issue), trustedIn(cwd)), (trusted) => {
+    const gone = people.find((who) => !trusted(who));
+    return gone === undefined ? Effect.void : Effect.fail(forPerson(new Error(`The next session would get the text of ${issue}, and ${gone}, who wrote in it, has left the list of trusted users since. ` +
+      `Add them again, then run t3 workflow resume ${id}. Otherwise cancel this run with t3 workflow cancel ${id}, and start another one with a task of your own`)));
+  }),
+} : undefined;
 // The issue of the repository of `cwd` that a run made under `mark`, by the rules of proven.mjs. T3's store knows its
 // address, also when people changed the text. It has those of the issues before it too, once somebody deleted one. Without
 // an answer the caller opens another issue, so only the whole list may say that there is none: a search lags behind, and the

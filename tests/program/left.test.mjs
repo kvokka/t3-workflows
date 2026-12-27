@@ -280,6 +280,80 @@ test("a folder that a run left in the place of a tracked file goes home with its
   assert.equal(s.file(), "merged");
 });
 
+// `[what, make, advise]`: what a run left, and what a person does by the advice of each error in turn.
+const moveAway = (name) => (s, advice) => { assert.match(advice, /^Move it away/); renameSync(join(s.path, name), join(s.dir, `away-${name.replaceAll("/", "-")}`)); };
+const follow = (pattern) => (s, advice) => execFileSync("sh", ["-ec", pattern.exec(advice)?.[1] ?? assert.fail(advice)], { stdio: "pipe" });
+const folderInPlace = (name, change) => (s) => {
+  if (change) s.write(name, change), s.git("add", name);
+  rmSync(join(s.path, name));
+  mkdirSync(join(s.path, name));
+  s.write(`${name}/part`, "work");
+};
+const commitIndex = (s, advice) => { assert.match(advice, /, or commit what the index has$/); s.git("commit", "-qm", "docs: keep the text of the index"); };
+for (const [what, make, advise, kept] of [
+  ["whose ends of lines an attribute changes", (s) => { s.write(".gitattributes", "*.txt text eol=lf\n"); s.git("add", "."); s.git("commit", "-qm", "chore: ends of lines"); s.write("draft.txt", "one\r\n"); }, [moveAway("draft.txt")], []],
+  ["that a setting of Git refuses", (s) => { s.write(".gitattributes", "*.txt text eol=lf\n"); s.git("add", "."); s.git("commit", "-qm", "chore: ends of lines"); s.git("config", "core.safecrlf", "true"); s.write("draft.txt", "one\r\n"); }, [(s) => rmSync(join(s.path, "draft.txt"))], []],
+  ["in a repository of its own", (s) => { mkdirSync(join(s.path, "nested")); git(join(s.path, "nested"), "init", "-q"); s.write("nested/work", "mine"); }, [moveAway("nested")], []],
+  ["in a folder that took the place of a new file in the index, which goes away", folderInPlace("draft", "index-only"), [moveAway("draft"), follow(/^Run (git .*?) to get it back, or /)], [["stash:draft", "index-only"]]],
+  ["in a folder that took the place of a new file in the index, which goes too", folderInPlace("draft", "index-only"), [moveAway("draft"), follow(/ to get it back, or (git .*?) to leave it out$/)], []],
+  ["in a folder that took the place of a new file in the index", folderInPlace("draft", "index-only"), [commitIndex, follow(/, or run (git .*?) to keep it/)], [["epic/11111111:draft", "index-only"], ["stash:draft/part", "work"]]],
+  ["in a folder that took the place of a file with a staged edit", folderInPlace("f", "index-only"), [commitIndex, follow(/, or run (git .*?) to keep it/)], [["epic/11111111:f", "index-only"], ["stash:f/part", "work"]]],
+]) test(`the errors about work ${what} lead a recovery on, one after the other, and none asks for what another one had moved away`, async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", "epic/11111111");
+  make(s);
+  s.write("notes", "work");
+  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  for (const act of advise) {
+    const { message, advice } = await going().then(assert.fail, (cause) => cause);
+    assert.match(message, /^(?:No stash can keep |Git can't take an uncommitted file in )/);
+    act(s, advice);
+  }
+  await going();
+  for (const [name, text] of [...kept, ["stash^3:notes", "work"]]) assert.equal(s.git("show", name), text);
+});
+
+test("a file that Git ignored before a stash took the rule for it goes to no later stash, and waits for a person", async () => {
+  for (const [i, change] of [(s) => s.write(".gitignore", "f\n.env\ncache/\n"), (s) => { s.write(".gitignore", "f\n.env\ncache/\n"); s.git("add", ".gitignore"); }].entries()) {
+    const s = store();
+    s.branch("epic/11111111", "one");
+    s.git("switch", "-q", "epic/11111111");
+    s.git("rm", "-q", "f");
+    s.git("commit", "-qm", "feat: remove the sample");
+    change(s);
+    for (const file of ["f", ".env"]) s.write(file, "local");
+    mkdirSync(join(s.path, "cache"));
+    s.write("cache/one", "local");
+    records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+    const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+    await assert.rejects(going(), /Git would write over f/);
+    rmSync(join(s.path, "f"));
+    for (const [files, act] of [[".env, cache/", () => s.write(".git/info/exclude", ".env\n")], ["cache/", () => renameSync(join(s.path, "cache"), join(s.dir, `cache-${i}`))]]) {
+      const { message, advice } = await going().then(assert.fail, (cause) => cause);
+      assert.equal(message, `Git ignored ${files} in ${s.path}, and a stash has taken the rule for that`);
+      assert.equal(advice, `Move that away, or give each of these a line in ${join(realpathSync(s.path), ".git/info/exclude")}`);
+      act();
+    }
+    // Another stash changes nothing in that, also while the file is elsewhere.
+    s.write(".git/info/exclude", ".env\nf\n");
+    s.write("f", "local");
+    s.write(i ? ".gitignore" : "late", "work\n");
+    renameSync(join(s.path, ".env"), join(s.dir, "env"));
+    await assert.rejects(going(), /Git would write over f/);
+    rmSync(join(s.path, "f"));
+    renameSync(join(s.dir, "env"), join(s.path, ".env"));
+    s.write(".git/info/exclude", "");
+    await assert.rejects(going(), /Git ignored \.env in /);
+    s.write(".git/info/exclude", ".env\n");
+    await going();
+    assert.equal(readFileSync(join(s.path, ".env"), "utf8"), "local");
+    const stashes = s.git("stash", "list", "--format=%H").split("\n");
+    assert.deepEqual(stashes.map((stash) => s.git("stash", "show", "--include-untracked", "--name-only", stash)), [i ? ".gitignore" : "late", ".gitignore"]);
+  }
+});
+
 test("a file that somebody took out of the work of a cancelled loop waits for them before a recovery, and other changes of theirs go along", async () => {
   const s = store();
   s.branch(built, "three");

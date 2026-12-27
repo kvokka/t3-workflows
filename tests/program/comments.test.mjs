@@ -38,7 +38,9 @@ const prompts = await readPrompts("program", ["milestone", "by-loop", "by-epic",
 const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "platform", file: "guide", line: 1 }] };
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 const { step: plain } = T3;
+const taken = new Set(); // T3 takes each name of a step once in an execution, and so does `replay`
 const checking = (step) => fakeStep((name, options, body) => {
+  if (step === plain) assert.ok(!taken.has(name), `duplicate step ${name}`), taken.add(name);
   if (name === "stands") return step(name, options, Effect.succeed(true));
   if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: { log: "checked" } }));
   // No checkout holds the played commits.
@@ -63,6 +65,7 @@ const talk = (said) => {
   hub = fakeGitHub(url);
   [receipts, batches, briefs] = [[], [], new Map()];
   T3.step = checking(plain);
+  taken.clear();
   hub.on = (args, go) => {
     const ids = args.flatMap((a) => /^(?:id\d+|ids\[\])=(.*)$/.exec(a)?.[1] ?? []);
     if (args.some((a) => a.includes("addReaction"))) batches.push(["react", ids.length]), receipts.push(...ids);
@@ -75,6 +78,7 @@ const numbered = (count) => Array.from({ length: count }, (_, i) => `instruction
 // A milestone planned: `turns` are what the sessions give, in order, each a result or a function that makes it.
 const plan = (turns, more = {}, setup = {}) => {
   forgetLooks();
+  taken.clear();
   T3.agent = fakeAgent((name, { brief }) => {
     briefs.set(name, brief);
     const turn = turns.shift();
@@ -177,6 +181,33 @@ test("a goal doesn't pass beside a direction that no session got, once its write
   assert.equal(milestone.done, false);
   assert.deepEqual([...briefs].map(([name, brief]) => [name, brief.includes("Also support CSV")]), [["milestone-1", false], ["completion-1", false], ["milestone-2", true], ["milestone-2-review-1", true]]);
   assert.deepEqual(receipts, ["1"]);
+});
+
+test("a goal from an issue reaches a session only while all who wrote it are on the list, and the program waits for them", async () => {
+  talk([]);
+  hub.trusted = ["owner", "friend"];
+  const history = replay();
+  const step = checking(history.step);
+  T3.step = step;
+  T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: name.includes("review") ? { findings: [] } : build }; });
+  const c = context({ input: { project, goal: "PRIVATE wish", fromIssue: ["owner", "friend"] }, end: (reason) => Effect.fail(new Error(reason)) });
+  const go = () => { beginExecution("planning"); return history.run(architect({ ...c, setup: { ...c.setup, loop: true } })).finally(() => endExecution("planning")); };
+  for (const [at, had] of [["planning-hints", []], ["plan-files-1", ["milestone-1"]]]) {
+    const watch = (go) => (name, ...rest) => { if (name === at) hub.trusted = ["owner"]; return go(name, ...rest); };
+    T3.step = Object.assign(watch(step), { try: watch(step.try) });
+    await assert.rejects(go(), (error) => error.message.startsWith(`The next session would get the text of ${issue}, and friend, who wrote in it, has left`));
+    assert.deepEqual([...briefs.keys()], had);
+    hub.trusted = ["owner", "friend"];
+  }
+  T3.step = step;
+  assert.equal((await go()).done, false);
+  assert.deepEqual([...briefs].map(([name, brief]) => [name, brief.includes("PRIVATE wish")]), [["milestone-1", true], ["milestone-1-review-1", true]]);
+  talk([]);
+  const { step: ordinary } = T3;
+  const left = (go) => (name, ...rest) => { if (name === "goal-ci-1") hub.trusted = []; return go(name, ...rest); };
+  T3.step = Object.assign(left(ordinary), { try: left(ordinary.try) });
+  await assert.rejects(plan([done], { input: { project, goal: "PRIVATE wish", fromIssue: ["owner"] } }), /and owner, who wrote in it, has left the list/);
+  assert.deepEqual([...briefs.keys()], ["milestone-1"]);
 });
 
 test("a comment that the end of a program finds reaches no session either, once its writer has left the list", async () => {
@@ -335,6 +366,20 @@ test("a long comment is kept as it was read, and a stranger's later edit takes i
   Object.assign(hub.written[0], { body: "A different instruction", edits: ["member"], lastEditedAt: "later" });
   assert.equal(readFileSync(snapshot.whole, "utf8"), original);
   assert.deepEqual((await unread(project, issue, "planning").run()).comments, []);
+  // The same edit after the program has read it.
+  for (const edited of [false, true]) {
+    talk([original]);
+    const { step } = T3;
+    const watched = (go) => (name, ...rest) => {
+      if (edited && name === "planning-hints") Object.assign(hub.written[0], { edits: ["member"], lastEditedAt: "later" });
+      return go(name, ...rest);
+    };
+    T3.step = Object.assign(watched(step), { try: watched(step.try) });
+    await plan([build, { findings: [] }], {}, { loop: true });
+    assert.deepEqual([...briefs.keys()], ["milestone-1", "milestone-1-review-1"]);
+    for (const brief of briefs.values()) for (const part of ["Export".padEnd(4000, "x"), "Read this comment in full at"]) assert.equal(brief.includes(part), !edited, part.slice(0, 30));
+    assert.deepEqual(receipts, edited ? [] : ["1"]);
+  }
 });
 
 test("with no starting thread the reviewed result is told once on the issue, through an outage and a lost reply", async () => {

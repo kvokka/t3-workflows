@@ -34,7 +34,7 @@ export const Payload = closed(S.Struct({
   // back on the epic's branch.
   worktrees: S.optional(S.Record(S.String, S.String)),
   begun: S.optional(Begun), // earlier work to go on with, apart from the owner's task
-  fromIssue: S.optional(S.Boolean), // set by a command: `task` is what an earlier epic took from the issue
+  fromIssue: S.optional(S.Array(S.String)), // set by a command, where `task` is what an earlier epic took from the issue: the people who wrote that
   ...buildOptions,
   // Set by the program that starts this epic and waits for it: who made the `worktrees`, how it will run the milestone, and
   // the commits it planned on.

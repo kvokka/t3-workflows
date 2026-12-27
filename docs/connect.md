@@ -201,3 +201,6 @@ github = ["octocat"]
 
 When somebody outside the list edits a text, it loses its trust. A later edit by a trusted user doesn't bring it back.
 If GitHub doesn't show the whole history of a text, a run withholds it too.
+
+The list counts again right before each session. A comment of somebody who has left it reaches no further session. If they
+wrote the issue that gave the run its task, the run [waits for you](follow.md#states).

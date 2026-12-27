@@ -94,6 +94,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
             quiet: QUIET,
             commits: commitsOf(EPIC, run.id, issue),
           }) + more,
+          leads: [ctx.wish],
         });
       const recover = (first) => persist(name, start, {
         runId: run.id,
@@ -174,6 +175,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
           gaps: bullets(s.gaps) || "(none)",
           quiet: QUIET,
         }),
+        leads: [ctx.wish],
       });
     };
     for (const batch of batches(plan.seams)) {

@@ -420,7 +420,7 @@ test("a resume takes the task of a person the project trusts no more only from T
     stage.issue.comments.nodes.push(await save("program", id, input, "aa"));
     stage.issue.comments.nodes.push(made(mark("program", id, "started", "aa")));
   };
-  await ended({ goal, fromIssue: true });
+  await ended({ goal, fromIssue: true }); // as an earlier version kept it
   await on("/t3 resume");
   assert.deepEqual(did(), ["seen", "reply"]);
   assert.match(replies()[0], /holds text of friend, who is not on the list.*Nothing started\. To go on with a task of your own, write `\/t3 resume \{"goal": "…"\}`/);
@@ -429,7 +429,7 @@ test("a resume takes the task of a person the project trusts no more only from T
   assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal: "PRD.md" });
   stage.trusted = ["owner", "friend"];
   await on("/t3 resume");
-  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal, fromIssue: true });
+  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal, fromIssue: ["friend"] });
   stage.trusted = ["owner"];
   await on('/t3 resume {"goal":"PRD.md"}');
   assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal: "PRD.md" });

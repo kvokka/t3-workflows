@@ -4,6 +4,7 @@ import { publicStep, runLink } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { acknowledge, COMMENT_BATCH, ownRecords, revision, Said, unread, withdrawnFrom } from "../github/comments.mjs";
+import { requested } from "../github/issues.mjs";
 import { planningHints } from "../hints/hints.mjs";
 import { planningOf, programChanges } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
@@ -74,6 +75,8 @@ export const architect = (c) =>
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     turn.lead(hints.lead);
+    const goal = requested(input.project, run.id, { issue, people: input.fromIssue, text: input.goal });
+    turn.lead(goal);
     turn.lead(wordsOf([...messages]));
     // Forgets the comments that no session of the architect got. Whoever is back on the list by then has them in a later read.
     const forgetWithheld = () => {
@@ -141,10 +144,10 @@ export const architect = (c) =>
         }
         if (!draft.done && !prd) return {};
         const there = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, creator: branch }, files.heads[repo]))));
-        const goal = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY, asks: true }, unlessMoved(there, checkGoal(c, draft, files.heads)));
-        if (goal.outcome === "failed") return back(last, `The workflow refused this plan. ${goal.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
+        const reaches = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY, asks: true }, unlessMoved(there, checkGoal(c, draft, files.heads)));
+        if (reaches.outcome === "failed") return back(last, `The workflow refused this plan. ${reaches.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
         if (!draft.done) return {};
-        const { prdDiff, ...reached } = goal.value;
+        const { prdDiff, ...reached } = reaches.value;
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         // The architect gets the worktrees as CI left them, with the reason.
         if (gate.outcome === "failed") turn.found(gate.left, gate.beside);
@@ -173,7 +176,7 @@ export const architect = (c) =>
             note: draft.note,
             coverage: reached.coverage,
           }),
-          leads: [wordsOf(messages)],
+          leads: [goal, wordsOf(messages)],
         });
         if (review.outcome !== "done") return { stop: `Completion review failed: ${review.notice}` };
         if (review.value.gaps.length)
@@ -209,7 +212,7 @@ export const architect = (c) =>
           earlier,
           quiet: QUIET,
         }),
-        leads: [wordsOf(messages)],
+        leads: [goal, wordsOf(messages)],
       }),
       // The architect's question; or its dispute with its reviewers, or `approvePlan`, where there is only one
       // repository. No epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.

@@ -28,11 +28,16 @@ export const RENAMES = `timelineItems(itemTypes: RENAMED_TITLE_EVENT, first: 100
 // Who of those that wrote a text is not trusted; null when all are. A sentence stays when a trusted person edits around it
 // later, so the last editor alone says nothing. What GitHub does not show in full counts as a stranger's.
 const UNKNOWN = "somebody GitHub does not name";
-export const strangerIn = (trusted, { author, editor, lastEditedAt, userContentEdits: edits, timelineItems: renames }) => {
+export const writersOf = ({ author, editor, lastEditedAt, userContentEdits: edits, timelineItems: renames }) => {
   const people = [author, ...(edits?.nodes ?? []).map((edit) => edit?.editor), ...(renames?.nodes ?? []).map((event) => event?.actor)];
   if (lastEditedAt) people.push(editor);
-  const stranger = people.findIndex((who) => !trusted(who?.login));
-  if (stranger >= 0) return people[stranger]?.login ?? UNKNOWN;
+  return [...new Set(people.map((who) => who?.login))];
+};
+export const strangerIn = (trusted, text) => {
+  const { lastEditedAt, userContentEdits: edits, timelineItems: renames } = text;
+  const people = writersOf(text);
+  const stranger = people.findIndex((who) => !trusted(who));
+  if (stranger >= 0) return people[stranger] ?? UNKNOWN;
   const shown = (!lastEditedAt || edits?.nodes.length) && !edits?.pageInfo.hasNextPage && !renames?.pageInfo.hasNextPage;
   return shown ? null : UNKNOWN;
 };

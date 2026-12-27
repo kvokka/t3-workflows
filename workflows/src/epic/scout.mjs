@@ -61,6 +61,7 @@ export const scoutsOf = (ctx, turn) =>
             quiet: QUIET,
             returns: Digest,
             brief: fill(prompts.scout, { task: taskFor(ctx, [name]), repo: name, others: about(names.filter((n) => n !== name)), platform, head, quiet: QUIET }),
+            leads: [ctx.wish],
           }),
         ),
         { concurrency: FAN_OUT },

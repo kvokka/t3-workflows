@@ -29,10 +29,11 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `536ad72` | A second attempt of CI could run the script of another branch. A stash counted for work it doesn't have |
 | `51ae793` | A session got a comment whose writer had left the list of trusted users. The report of a milestone missed a replacement reviewer |
 | `d54a129` | The advice to restore a file led back to the same question. A hint stayed after a change of the presets of its platform |
+| `e512e0c` | A session got a comment of somebody who had left the list in the same run. A nested repository hid an edit by a setting of its own |
 
 ### Next
 
-1. Take in the last two reviews, of `4baa8f2`.
+1. Take in the reviews of the last commit.
 2. Repeat the live scenarios at the last commit that changes `workflows/`, and write the [evidence](evidence.md).
 3. Measure the check, stop the servers, and hand over to the reviewer.
 

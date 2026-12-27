@@ -268,8 +268,9 @@ export default workflow(
         if (input.fromIssue) wish = {};
         advice = `To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`;
         // Before anything of the old run ends: the new one could not start.
-        const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
-        if (unfit) return yield* answer(`${unfit} Nothing started. ${advice}`);
+        const now = wish && (yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue)));
+        if (now?.text === null) return yield* answer(`${untrusted(now)}. Nothing started. ${advice}`);
+        if (now) input = { ...input, fromIssue: now.people };
         if (found.workflow === EPIC) {
           const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(tryPromise(() => membersAt(project, input.base ?? "HEAD", { required: true }))));
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
@@ -288,7 +289,7 @@ export default workflow(
         const read = yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
         if (read.text === null) return yield* answer(`${untrusted(read)}. Nothing started.`);
         wish = { text: read.text };
-        input = name === PROGRAM ? { goal: read.text, fromIssue: true } : {};
+        input = name === PROGRAM ? { goal: read.text, fromIssue: read.people } : {};
         if (tooLarge(OWN[name], { task: read.text, ...input }, settings)) return yield* answer(sizeAdvice(name));
       }
       const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };

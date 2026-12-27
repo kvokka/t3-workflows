@@ -21,8 +21,8 @@ const isText = (path) => Buffer.from(textOf(path)).toString("latin1") === path;
 const nameOf = (path) => isText(path) ? textOf(path)
   : `$'${path.replace(/[\\']/g, "\\$&").replace(/[^ -~]/g, (byte) => `\\x${byte.charCodeAt(0).toString(16).padStart(2, "0")}`)}'`;
 const wordOf = (path) => isText(path) ? quoted(textOf(path)) : nameOf(path);
-// A name can have a credential in it.
-const refuse = (message, advice) => { throw forPerson(withAdvice(forPeople(message), forPeople(advice))); };
+// A name can have a credential in it. `away`: a path that a person takes out of the work by that advice.
+const refuse = (message, advice, away) => { throw forPerson(withAdvice(forPeople(message), forPeople(advice), away !== undefined && { away: textOf(away) })); };
 const AWAY = "Move it away";
 const EMPTIED = "Move it away and leave an empty folder in its place";
 
@@ -65,8 +65,12 @@ const unknownIn = async (cwd, known, { at, file }) => {
 // for that: into the index of `env`, and out of it to another folder.
 const changedByGit = async (cwd, folder, env, paths) => {
   if (!paths.length) return;
-  await bytesOf(cwd, ["update-index", "--add", "--replace", "-z", "--stdin"], { input: listed(paths), env })
-    .catch((cause) => refuse(`Git can't take an uncommitted file in ${cwd}: ${cause.message}`, "Change that file or move it away"));
+  const taking = (some) => bytesOf(cwd, ["update-index", "--add", "--replace", "-z", "--stdin"], { input: listed(some), env });
+  await taking(paths).catch(async (cause) => {
+    let path;
+    for (const one of paths) if (path === undefined) await taking([one]).catch(() => { path = one; });
+    refuse(`Git can't take an uncommitted file in ${cwd}: ${cause.message}`, "Change that file or move it away", path);
+  });
   await bytesOf(cwd, ["checkout-index", "-z", "--stdin", `--prefix=${folder}/files/`], { input: listed(paths), env });
   const differs = async (path) => await contentOf(placeOf(cwd, path)) !== await contentOf(placeOf(`${folder}/files`, path));
   for (let i = 0; i < paths.length; i += READS) {
@@ -144,7 +148,7 @@ export const beforeStash = async (cwd, { other, look } = {}) => {
 // `env`: with another index than that of the checkout. `folder`: for copies of files, null for a look without them.
 const stashable = async (cwd, folder, env) => {
   const rows = await rowsIn(cwd, env);
-  const fails = (path, why, advice) => refuse(`No stash can keep ${nameOf(path)} in ${cwd} and bring it back, since ${why}`, advice);
+  const fails = (path, why, advice) => refuse(`No stash can keep ${nameOf(path)} in ${cwd} and bring it back, since ${why}`, advice, /^Commit/.test(advice) ? undefined : path);
   const git = (path, ...args) => `git -C ${quoted(cwd)} --literal-pathspecs ${args.join(" ")} -- ${wordOf(path)}`;
   const index = new Set(await indexOf(cwd, env));
   const known = new Set([...index, ...rows.map(({ path }) => path)]);
@@ -160,9 +164,11 @@ const stashable = async (cwd, folder, env) => {
     // Git can't restore a folder where the index still has the file, and it takes no file from behind a link.
     const lost = index.has(path) && (there.at === path ? there.file?.isDirectory() : there.file?.isSymbolicLink());
     const other = lost ? there.at : await unknownIn(cwd, known, there);
-    // Git takes a folder with files that it shows once they are in the index.
-    if (other !== undefined) fails(other, "it is in the place of a tracked file or folder", lost && rows.some((row) => row.path.startsWith(`${other}/`))
-      ? `${AWAY}, or run ${git(other, "add", "--all")} to keep it with the work` : AWAY);
+    if (other === undefined) continue;
+    // Git takes a folder with files that it shows once they are in the index. That puts them in the place of a text that the index alone has.
+    const inside = rows.filter((row) => row.path.startsWith(`${other}/`)), apart = rows.some((row) => (row.path === other || inside.includes(row)) && /^[^.D][^.]$/.test(row.state));
+    fails(other, "it is in the place of a tracked file or folder", !lost || !inside.length ? AWAY
+      : `${AWAY}, or ${apart ? "commit what the index has" : `run ${git(other, "add", "--all")} to keep it with the work`}`);
   }
   // The index alone has the content of such a file.
   for (const { path, state, inIndex } of rows) {
@@ -181,7 +187,7 @@ const stashable = async (cwd, folder, env) => {
     } else if (inIndex === SUBMODULE) {
       // Git keeps the index and the commits of one in the folder of this repository, so it can't move away whole.
       fails(path, "it is a submodule", await isRepositoryAt(cwd, path) ? "Commit the work in it, then commit it here"
-        : `${await isEmpty(cwd, path) ? "Run" : `${EMPTIED}, then run`} ${git(path, "reset", "--quiet")}`);
+        : `${await isEmpty(cwd, path) ? "Run" : `${EMPTIED}, then run`} ${git(path, "reset", "--quiet")} to leave its change out`);
     }
   }
   const attributes = rows.length > 1 && rows.find(({ path }) => /(?:^|\/)\.gitattributes$/.test(path));

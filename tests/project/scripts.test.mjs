@@ -116,6 +116,19 @@ test("a gate behind a link is that of the committed target, also where Git was t
   git(path, "add", ".");
   git(path, "commit", "-qm", "links");
   assert.equal(await gate(), "make check");
+  // The folder of a developer, which Git ignores, has another gate at the same path.
+  mkdirSync(join(path, "dev"));
+  writeFileSync(join(path, "dev/ci.json"), JSON.stringify({ scripts: [{ ...ci, command: "true" }] }));
+  writeFileSync(join(path, ".git/info/exclude"), "dev/\n");
+  for (const mark of ["assume-unchanged", "skip-worktree"]) {
+    git(path, "update-index", `--${mark}`, "folder");
+    link("dev", "folder");
+    assert.equal(git(path, "status", "--porcelain"), "");
+    await assert.rejects(gate(), /Working files differ/, mark);
+    link("conf", "folder");
+    git(path, "update-index", `--no-${mark}`, "folder");
+  }
+  assert.equal(await gate(), "make check");
   write("{}");
   await assert.rejects(gate(), /Working files differ/);
   git(path, "restore", ".");

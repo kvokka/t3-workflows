@@ -22,5 +22,5 @@ export const endExecution = (runId) => executions.delete(runId);
 export const startedSessions = (runId) => Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), ({ code, stdout, out }) => {
   if (code !== 0) return Effect.fail(new Error(`t3 workflow show ${runId}: ${out.trim()}`));
   const names = new Set(parsed("t3 workflow show", stdout).steps.map(({ name }) => name));
-  return Effect.succeed([...names].filter((name) => ["checkout", "hints", "words"].some((what) => names.has(`${name}/${what}`))));
+  return Effect.succeed([...names].filter((name) => ["checkout", "hints", "words", "writers"].some((what) => names.has(`${name}/${what}`))));
 });

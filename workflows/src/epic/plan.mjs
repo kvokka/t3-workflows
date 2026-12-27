@@ -44,6 +44,7 @@ export const planOf = (ctx) =>
         checkout: { ...treeOf(ctx, PLATFORM), at: { head: places[PLATFORM].base, dirty: 0 } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC }) },
       prior ? `\n\n${privateHandoff(prior)}` : "");
+    turn.lead(ctx.wish);
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;
     const hints = yield* planningHints({
@@ -123,6 +124,7 @@ export const planOf = (ctx) =>
           earlier,
           quiet: QUIET,
         }),
+        leads: [ctx.wish],
       }),
       ask: ({ n, limit, draft, open, found }) => Effect.gen(function* () {
         const shown = shownOf(draft, found);

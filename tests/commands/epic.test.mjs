@@ -122,6 +122,37 @@ for (const ignored of [false, true]) test(`a resume of an ended epic waits while
   assert.equal(readFileSync(join(moved, "local"), "utf8"), "personal");
 });
 
+test("a resume stashes no file that Git ignored before an earlier resume stashed the rule for it", async () => {
+  const api = await left();
+  writeFileSync(join(api, ".gitignore"), "cache/\n");
+  mkdirSync(join(api, "cache"));
+  writeFileSync(join(api, "cache/one"), "local");
+  await on("/t3 resume");
+  assertBegun(startedWith().begun);
+  const seed = Object.fromEntries([...records].filter(([key]) => key.startsWith("checkouts/")));
+  assert.deepEqual([git(api, "status", "--porcelain"), git(api, "stash", "show", "--include-untracked", "--name-only")], ["?? cache/", ".gitignore\nopen"]);
+  // The epic that this resume started has ended as well.
+  await assert.rejects(on("/t3 resume", { seed }), /^Error: Git ignored cache\/ in \S+epic-e1, and a stash has taken the rule for that\. Move that away, or give each of these a line in \S+\/\.git\/info\/exclude, then resume the run$/);
+  assert.equal(git(api, "stash", "list").split("\n").length, 1);
+  renameSync(join(api, "cache"), join(home, "cache-away"));
+  await on("/t3 resume", { seed });
+  assertBegun(startedWith().begun);
+});
+
+test("a resume of an ended epic asks once about a file that no stash can keep, also where the epic had left it there", async () => {
+  const api = await left();
+  writeFileSync(join(api, ".gitattributes"), "draft text eol=lf\n");
+  git(api, "add", ".gitattributes");
+  git(api, "commit", "-q", "--amend", "--no-edit");
+  writeFileSync(join(api, "draft"), "one\r\n");
+  const seed = { [wordKey(api, "epic/e1")]: { run: "looped", at: await tree(api).run() } };
+  await assert.rejects(on("/t3 resume", { seed }), /No stash can keep draft in \S+epic-e1 and bring it back, since .*\. Move it away, then resume the run/);
+  const kept = Object.fromEntries([...records].filter(([key]) => key.startsWith("checkouts/")));
+  renameSync(join(api, "draft"), join(home, "draft-away"));
+  await on("/t3 resume", { seed: kept });
+  assertBegun(startedWith().begun);
+});
+
 test("a resume of an ended epic waits for a file that somebody took out of its worktree since", async () => {
   const api = await left();
   const at = { head: git(api, "rev-parse", "HEAD"), branch: "epic/e1", dirty: 1, work: ["0123456789abcdef ?? open"] };

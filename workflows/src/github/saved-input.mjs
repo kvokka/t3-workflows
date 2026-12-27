@@ -43,7 +43,7 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
 export const remember = (origin, schema, input, settings) => Effect.gen(function* () {
   const { workflow, id, run, issue } = origin;
   const { identity } = settings.commands;
-  const own = { ...pick(input, schema), ...(input.fromIssue && { fromIssue: true }) };
+  const own = { ...pick(input, schema), ...(input.fromIssue && { fromIssue: input.fromIssue }) };
   yield* step("keep-input", { returns: S.Void }, kept(origin).set(own));
   const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
     if (tooLarge(schema, input, settings)) return null;

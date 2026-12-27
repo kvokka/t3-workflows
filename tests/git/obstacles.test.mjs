@@ -74,6 +74,18 @@ const LOST = {
   }, ({ at }) => renameSync(at("file/local"), join(dir, "local"))],
   "a file that Git ignores in the place of a folder": ["folder", ({ at, ignore }) => { rmSync(at("folder"), { recursive: true }); put(at("folder")); ignore("folder"); }, move("folder")],
   "a link in the place of a folder": ["folder", ({ at }) => { renameSync(at("folder"), at("moved")); symlinkSync("moved", at("folder")); }, move("folder")],
+  "a link in the place of a folder that has a staged edit": ["folder", ({ at, run }) => {
+    put(at("folder/one"), "index-only"); run("add", "folder/one"); renameSync(at("folder"), at("moved")); symlinkSync("moved", at("folder"));
+  }, async (s, cause) => {
+    assert.equal(cause.advice, "Move it away, or commit what the index has");
+    s.run("commit", "-qm", "feat: one");
+    const next = await beforeStash(s.path).then(assert.fail, (cause) => cause);
+    assert.match(next.advice, / to keep it with the work$/);
+    s.run("add", "--all", "--", "folder");
+    assert.equal((await beforeStash(s.path).then(assert.fail, (cause) => cause)).advice, "Commit it");
+    assert.equal(s.run("show", "HEAD:folder/one"), "index-only");
+    s.run("commit", "-qm", "feat: a link");
+  }],
   "a repository in the place of a file, which Git ignores": ["file", ({ at, ignore }) => {
     rmSync(at("file")); mkdirSync(at("file/deep"), { recursive: true }); ignore("file/deep/");
     git(at("file/deep"), "init", "-q"); put(at("file/deep/work")); git(at("file/deep"), "add", "."); git(at("file/deep"), "commit", "-qm", "work");
@@ -140,7 +152,7 @@ for (const [what, [where, change, mend]] of Object.entries(LOST)) test(`a stash 
   else assert.match(cause.message, /^Git can't take an uncommitted file in \S+: .*CRLF would be replaced by LF in new/s);
   assert.equal(cause.forPerson, true);
   assert.deepEqual([await stateOf(kept.path), kept.run("stash", "list")], [before, ""]);
-  mend(kept, cause);
+  await mend(kept, cause);
   await shelved();
   assert.equal((await tree(kept.path).run()).dirty, 0);
 });

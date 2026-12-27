@@ -100,6 +100,7 @@ export const finishOf = (ctx, disposition, outcome) =>
           log: [...log, ...Object.entries(last).map(([name, loop]) =>
             `## Latest loop of ${name}\n${loop.result?.outcome ?? loop.outcome}\n${loop.result?.summary ?? ""}`)].join("\n\n") || "(nothing)",
         }),
+        leads: [ctx.wish],
       });
       if (summed.outcome === "done") brief = { done: summed.value.done, owner: summed.value.owner };
       summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.notice})`;

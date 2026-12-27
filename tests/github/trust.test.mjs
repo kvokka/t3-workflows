@@ -84,7 +84,7 @@ test("an issue is a request only while trusted people wrote all of its title and
   const url = `${hub.url}/issues/1`;
   const text = { title: "Export", body: "As a CSV file" };
   const request = (fields) => (hub.issue(url, { ...text, ...fields }), readRequest("/o/shop", url).run());
-  assert.deepEqual(await request({}), { url, text: "Export\n\nAs a CSV file", by: "owner" });
+  assert.deepEqual(await request({}), { url, text: "Export\n\nAs a CSV file", by: "owner", people: ["owner"] });
   assert.equal((await request({ body: "" })).text, "Export");
   assert.equal((await request({ lastEditedAt: "now", edits: ["Owner", "owner"], renames: ["owner"] })).text, "Export\n\nAs a CSV file");
   const nobody = "somebody GitHub does not name";

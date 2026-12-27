@@ -304,10 +304,14 @@ ignores the file, it stays in the folder.
 Out of the index and still in the folder, a file comes back as well, though `git stash apply --index` then ends with the error
 `already exists, no checkout`.
 
+A stash can take a `.gitignore` with a new rule. Git then shows the files that this rule hid, such as local settings, and another stash would take them.
+For this reason, the record keeps their paths as `ignored`, and the next recovery waits while Git shows one (`ignoredBefore` in `runs/checkouts.mjs`).
+
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
 A later commit on the branch that needs the work or a stash can have it, even if another commit takes it back. `keptWork` in `git/work.mjs` accepts
-the same text and mode alone, by the digest that `tree` keeps. Where the index and the folder had two texts, it needs both. The look at a checkout shows a renamed file as a new one and a removed one.
+the same text and mode alone, by the digest that `tree` keeps. The checks before a stash can tell a person to take something out themselves.
+The record then has that path in `away`, and nobody asks where it went. Where the index and the folder had two texts, it needs both. The look at a checkout shows a renamed file as a new one and a removed one.
 Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch, or
 moved it, while it had uncommitted work. `strayed` in `runs/checkouts.mjs` finds these by the repository in the record, since each repository of
 an epic can have a branch and a stash of that name. The wait ends once commits on the branch or a stash contain that work.
@@ -356,6 +360,10 @@ take a doubt for a proof of anything.
 A session of a program can wait for days after the step that read the comments. Right before each such session, `withdrawnFrom` in
 `github/comments.mjs` asks GitHub again. The words of a person who has left the list, or of a deleted comment, then
 stay out of the brief. A later read finds them if the person comes back. A comment doesn't get a receipt before a brief of the architect has had it.
+
+An issue can also give an epic its task or a program its goal. A session without that text has nothing to do. For this reason, `requested` in
+`github/issues.mjs` looks at the list right before such a session, as the step `<session>/writers`. The run waits if somebody who wrote the text has left.
+It keeps the text and its writers (`fromIssue`) from its start, and a later edit of the issue changes neither.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.

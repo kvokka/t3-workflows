@@ -21,7 +21,7 @@ import { seamsOf } from "./src/epic/seams.mjs";
 import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, blockedBy, readRequest, Request, sign, subIssue, untrusted } from "./src/github/issues.mjs";
+import { abandon, blockedBy, readRequest, Request, requested, sign, subIssue, untrusted } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
@@ -90,8 +90,9 @@ export default workflow(
       const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue && read.value.text) ?? "";
+      const people = issue && input.task === undefined ? read.value.people : input.fromIssue;
       if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput,
-        { ...input, task: request, fromIssue: !!input.fromIssue || input.task === undefined }, settings);
+        { ...input, task: request, fromIssue: people }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",
@@ -128,8 +129,9 @@ export default workflow(
       const owner = (question, details) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` }, details);
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // What the phases share, each taking what it needs. The repositories join it once their map is read, the plan
-      // once it is approved.
-      const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo };
+      // once it is approved. `wish`: the task in a brief, where it is the text of the issue.
+      const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo,
+        wish: requested(input.project, run.id, { issue, people, text: request }) };
 
       if (lacking) return yield* end(lacking);
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY, asks: true }, configOf(input.project, input.base, parent?.heads, run.id));

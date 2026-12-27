@@ -117,7 +117,8 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
 // left it (`left`). `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the
 // logs. A brief that does not fit is shortened if that helps. If not, the session gets the original in a file. `leads`: parts of the brief that can end
 // while the session waits, such as a hint or the words of a person. Each has the `text` in the brief, a name for the step, `what`, and `now(at, since)`.
-// That gives what the session may get in its place right before the start. The result has these as `told`, by that name.
+// That gives what the session may get in its place right before the start. The result has these as `told`, by that name. One with `stands` in the place of
+// `now` ends the attempt instead, by the error of that effect.
 export const attempt = (runId, name, { next, checkout, reads, client, preset, refs, compact, brief, leads = [], thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
   if (checkout && reads) yield* standsIn(runId, name, checkout);
@@ -125,7 +126,8 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   const fits = (text) => header.length + text.length <= LIMIT;
   const told = {};
   const message = Effect.gen(function* () {
-    const some = leads.filter((lead) => lead && brief.includes(lead.text));
+    const there = leads.filter((lead) => lead && brief.includes(lead.text)), some = there.filter(({ stands }) => !stands);
+    for (const { what, stands } of there) if (stands) yield* lastLook(runId, name, what, Effect.asVoid(stands));
     for (const lead of some) told[lead.what] = yield* nowOf(runId, name, checkout, lead);
     const current = (text) => some.reduce((all, lead) => all.replace(lead.text, () => told[lead.what]), text);
     const whole = current(brief);

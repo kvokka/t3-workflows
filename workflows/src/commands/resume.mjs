@@ -12,7 +12,7 @@ import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { forgetWord, noted, stashName, strayed } from "../runs/checkouts.mjs";
+import { askingAway, ignoredBefore, noted, stashed, stashName, strayed } from "../runs/checkouts.mjs";
 import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
@@ -110,10 +110,11 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
       yield* beforeTaking(self, cwd, branch, current);
       if (owned) {
         yield* shelve(cwd, current, self);
-        yield* forgetWord(cwd, branch);
+        yield* stashed(self, { worktree: cwd, branch });
       } else if (current.dirty) {
-        yield* tryPromise(() => beforeStash(cwd, { other: true }));
-        yield* noted(self, { worktree: cwd, branch }, current); // what the commit or the stash of the person has to have
+        const ignored = yield* ignoredBefore(cwd, branch, current);
+        yield* askingAway(cwd, branch, tryPromise(() => beforeStash(cwd, { other: true })));
+        yield* noted(self, { worktree: cwd, branch }, current, undefined, ignored); // what the commit or the stash of the person has to have
         return yield* Effect.fail(new Error(
           `Uncommitted changes in ${cwd} on ${branch}, which the new epic takes over from a commit or a stash. Commit them, or run git -C ${quoted(cwd)} stash push --include-untracked ` +
           `--message ${quoted(stashName(branch))}, then resume.\n${forPeople(yield* git(cwd, ...STATUS, "--porcelain"))}`,

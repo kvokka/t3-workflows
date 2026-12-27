@@ -132,10 +132,10 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
 // one goes on in it. `next`: the sessions that can start on its commit. `checkout`: its worktree, checked before each
 // session. A session gives its result, or null when it gave none and the owner ended the run. `turn.left()`: the worktree as
 // the last one left it. `turn.lead(lead)`: a part that a later brief of it has (`leads`
-// of `attempt`). `turn.told()`: what the sessions with a result got in the place of such parts. `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
+// of `attempt`), in the place of an earlier one with the same name. `turn.told()`: what the sessions with a result got in the place of such parts. `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
 export const architectOf = (tell, who, { next, checkout, ...opening }, first = "") => {
   let thread = null;
-  const leads = [], told = [];
+  const leads = new Map(), told = [];
   let { at } = checkout;
   const turn = (tag, returns, brief) => Effect.gen(function* () {
     let sent = [];
@@ -147,7 +147,7 @@ export const architectOf = (tell, who, { next, checkout, ...opening }, first = "
         timeout: SESSION_TIMEOUT,
         quiet: QUIET,
         returns,
-        brief: correction ? more : brief + (thread ? "" : first) + more, leads,
+        brief: correction ? more : brief + (thread ? "" : first) + more, leads: [...leads.values()],
       }), (result) => Effect.sync(() => { if (!correction) sent = Object.values(result.told ?? {}); })),
       { ...tell, who },
     );
@@ -157,7 +157,7 @@ export const architectOf = (tell, who, { next, checkout, ...opening }, first = "
     at = session.left;
     return session.value;
   });
-  return Object.assign(turn, { left: () => at, lead: (lead) => { leads.push(lead); }, told: () => told, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
+  return Object.assign(turn, { left: () => at, lead: (lead) => { if (lead) leads.set(lead.what, lead); }, told: () => told, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
 };
 
 // A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the
