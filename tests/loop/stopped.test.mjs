@@ -37,3 +37,32 @@ test("a loop goes on without a question after a stop at each step", async (t) =>
   const lost = await stopEach(t, history, () => history.run(loop.body({ project, task: "Work" }, { id: "stopped" })).then(({ disposition }) => disposition), /^passed$/);
   for (const name of ["setup", "ci-1", "coder-2/left", "coder-5/left", "ready-5", "result"]) assert.ok(lost.includes(name), name);
 });
+
+test("a loop reviews no commit whose CI passed only beside the draft of a cut attempt, though T3 loses that result as well", async (t) => {
+  // The CI passes on its own from the second attempt on.
+  const ci = 'if test -e draft; then rm draft; touch "$HOME/passed"; elif ! test -e "$HOME/passed"; then echo half >draft; exit 137; fi';
+  const project = repo("paint", { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: ci }] }) } });
+  const history = replay();
+  const sessions = [];
+  T3.agent = history.agent((name) => {
+    sessions.push(name);
+    const [role, n] = name.split("-");
+    if (name === "coder-1") git(project, "commit", "--allow-empty", "-qm", "feat: work");
+    return { outcome: "done", thread: { threadId: name }, value: role === "reviewer" ? { score: 9, findings: [], review: `good at ${n}`, observations: [] }
+      : role === "summary" ? { summary: "done" } : { status: "done", report: "done", observations: [], checks: [] } };
+  });
+  const { step } = T3;
+  let losses = 2;
+  const losing = (go) => (name, ...rest) => Effect.map(go(name, ...rest), (value) => {
+    if (name !== "ci-1" || !losses) return value;
+    losses--;
+    history.journal.delete(name);
+    throw new Error("the server stopped");
+  });
+  T3.step = Object.assign(losing(step), { try: losing(step.try) });
+  t.after(() => { T3.step = step; });
+  const go = () => history.run(loop.body({ project, task: "Work" }, { id: "cut" }));
+  for (let i = 0; i < 2; i++) await assert.rejects(go(), /the server stopped/);
+  assert.equal((await go()).disposition, "passed");
+  assert.deepEqual(sessions, ["coder-1", "coder-2", "reviewer-2", "summary"]);
+});

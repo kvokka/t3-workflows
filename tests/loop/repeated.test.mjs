@@ -116,6 +116,26 @@ test("a red CI that leaves a file is the same failure whether T3 lost its result
   }
 });
 
+test("a script that ended beside what a cut attempt had left passes nothing, however often its step runs again", async () => {
+  const at = await tree(worktree).run();
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), async (n, command) => (await checksOf(n, [{ command, why: "try" }], step).run())[0]].entries())
+    for (const code of [0, 7]) for (const gone of [false, true]) {
+      records.clear();
+      const go = async () => {
+        const { code: ended, stable, left } = await run(110 + n, `test -e output || { echo draft >output; exit 137; }; cat output; rm output; exit ${code}`);
+        return [ended, left.dirty, stable];
+      };
+      // With `gone` the server stops before it can note how each script left the worktree.
+      if (gone) records.set = (key, value) => { if (value.over) throw new Error("the server stopped"); Map.prototype.set.call(records, key, value); };
+      for (const first of [[137, 1, false], [code, 0, false]]) if (gone) await assert.rejects(go(), /the server stopped/); else assert.deepEqual(await go(), first);
+      delete records.set;
+      // Nobody can tell a green one from one that a person cleaned up after, unless the run saw its end. So that begins again.
+      for (const next of gone && !code ? [[137, 1, false], [code, 0, false], [code, 0, false]] : [[code, 0, false], [code, 0, false]]) assert.deepEqual(await go(), next, `${n} ${code} ${gone}`);
+      assert.equal(existsSync(join(worktree, "output")), false);
+    }
+});
+
 test("a CI that left a file has not passed, whatever a person does with that file before the run goes on", async () => {
   const at = await tree(worktree).run();
   const step = { ...options, setup: { worktree, branch: "main" }, at };

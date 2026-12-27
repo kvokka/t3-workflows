@@ -128,14 +128,15 @@ const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes, and `ended` how the script left the worktree. `judged`: the worktree that the script is for, before any attempt. `gone`: the result of an
 // attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `known`: that of one which ended, where T3 has lost no more than
-// the result of this step, with the worktree `was` right after it. `again`: whether an earlier attempt has begun.
+// the result of this step, with the worktree `was` right after it. `again`: whether an earlier attempt has begun. `stable` of the result: `scriptOf` says it.
 const runIn = (id, { start, judged, gone, known, was = start, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
   if (known) yield* ended(known.log, was, known); // the run that goes on after a cancellation needs the same
-  if (gone ?? known) return { run: gone ?? known, end: start, stable: unchanged(judged, was) };
+  if (gone ?? known) return { run: gone ?? known, end: start, stable: !gone && known.stable };
   yield* starting(log);
   const run = yield* logged(id, command, log, setup, start, seconds, prints);
-  const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, run));
-  return { run, end, stable: unchanged(start, end) && unchanged(judged, end) };
+  const stable = (end) => unchanged(start, end) && unchanged(judged, end);
+  const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, { ...run, stable: stable(left) }));
+  return { run, end, stable: stable(end) };
 });
 // As `asRecorded`, for the last CI: nobody can leave a change there to the run.
 const asWas = (id, { clean: _, ...place }, at) => asLeft(id, Effect.mapError(onBranch({ ...place, branch: at.branch, left: at }, at.head), (cause) => Object.assign(cause, { work: undefined })));
@@ -152,9 +153,11 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
     : begun && !over ? foundAfter(run, setup, known, begun) : Effect.map(at ? asRecorded(run, setup, known) : asWas(run, setup, known), (found) => ({ found })));
   const judged = first ?? start;
   // By the word of a person the worktree can be another one than the script left. And what a green one left there, a person can have taken away before the run saw it.
-  const sure = whole && !yes && (over || how.code !== 0 || !unchanged(judged, start));
+  const sure = whole && !yes && (over ? how.stable !== undefined : how.code !== 0 || !unchanged(judged, start));
+  // Without that look `known` is the worktree as that attempt found it.
+  const stable = over ? how?.stable : !!begun && unchanged(known, start) && unchanged(judged, start);
   return {
-    start, judged, again: !!begun, ...(sure && { known: { ...how, log: begun }, was: over ? known : start }),
+    start, judged, again: !!begun, ...(sure && { known: { ...how, stable, log: begun }, was: over ? known : start }),
     ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...how, log: begun } }),
     // The next attempt of this step needs the one, and the next run the other.
     starting: (log) => at ? T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))) : starting(log, start, judged),

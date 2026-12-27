@@ -246,10 +246,11 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
 // beside its log (`traceOf`). So the step says right before the shell where that log goes and how the checkout stands (`starting`), and
 // right after it how the script left that (`ended`). An attempt whose shell still waits can begin its script later, so all of them stay.
 // `begun`: the log of the last script that has. `at`: the checkout by the last of these words, and `over` where that came after a script. `first`: the
-// checkout before the first script. `ran`: how the last one ended, where the step saw that.
+// checkout before the first script. `ran`: how the last one ended, where the step saw that. `stable` of it: whether that left a clean commit as the run knew
+// it before the first script, and had found it so itself. Later nothing else tells of a file that an earlier script had left and this one took away.
 const scripts = (id) => `scripts/${id}/`;
 const Script = S.Struct({ logs: S.Array(S.String), first: S.optional(Tree), at: S.optional(Tree), over: S.optional(S.Boolean),
-  ran: S.optional(S.Struct({ code: S.Number, timedOut: S.Boolean, seconds: S.Number })) });
+  ran: S.optional(S.Struct({ code: S.Number, timedOut: S.Boolean, seconds: S.Number, stable: S.optional(S.Boolean) })) });
 export const scriptOf = (id, name) => Effect.gen(function* () {
   const entry = T3.store.entry(scripts(id) + name, Script);
   const { logs, first, at, over, ran } = Option.getOrNull(yield* entry.get) ?? { logs: [] };
@@ -258,7 +259,7 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
   return {
     begun, first, at, over, ran,
     starting: (log, at, first) => entry.set({ logs: [...logs, log], first, at }),
-    ended: (log, at, first, { code, timedOut, seconds }) => entry.set({ logs: [...logs.filter((one) => one !== log), log], first, at, over: true, ran: { code, timedOut, seconds } }),
+    ended: (log, at, first, { code, timedOut, seconds, stable }) => entry.set({ logs: [...logs.filter((one) => one !== log), log], first, at, over: true, ran: { code, timedOut, seconds, stable } }),
   };
 });
 // The checkouts as the look after the session `name` found them, from before T3 has the result of that look. A second one compares.

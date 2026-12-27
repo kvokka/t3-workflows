@@ -143,6 +143,8 @@ at its turn.
 A script can leave another commit or branch there, and a stop can take its result. The next attempt then starts nothing, since the project can have
 another script of that name there. `scriptOf` in `runs/runs.mjs` keeps the checkout from before the first attempt as `first`. With another
 commit than that, or with unfinished work of the coder in it, the result counts as unstable. The work then goes back to the coder.
+An attempt can also begin beside the file of one that a signal had stopped, and take that file away. It then ends in a clean checkout, though the
+commit alone never passed. For this reason, the store has `stable` with the end of each attempt, and a step that runs again takes this word.
 
 A run can end in any step, and the next one goes on in the same checkout. For this reason, the store has the last word on it
 (`runs/checkouts.mjs`): one record for each branch that some work needs there, with a word for each repository. Somebody can put a checkout of another repository
@@ -513,7 +515,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
-| `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it | Until the clean-up of the run |
+| `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it, how that ended, and whether its result counts for the commit | Until the clean-up of the run |
 | `closed/<run>` | `engine` | Whether the run has seen its issue closed, for a later look without an answer | Until the clean-up of the run |
 | `looks/<run>/<session>/<part>` | `runs` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
 | `stashes/<run>` | `commands` | The worktrees whose work a command has put into a stash, for its answer | Until the clean-up of the run |
