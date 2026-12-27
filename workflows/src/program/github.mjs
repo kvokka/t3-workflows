@@ -7,7 +7,7 @@ import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { pairText, Published } from "../evidence/comparison.mjs";
 import { tipOf } from "../git/source.mjs";
-import { acknowledge, comment, commented, Said, unread } from "../github/comments.mjs";
+import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
@@ -134,22 +134,21 @@ export const reporting = (c) => {
       yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
       const { pending, ready, proof, pulls } = yield* deliver(`end-${round}`, { goal, shown, messages });
       if (pending) return { pending };
-      // A retry can come long after that look at the comments and the work. By then an earlier attempt can have told the end.
-      const told = yield* step(`gh-end-${round}`, { returns: S.Struct({ pending: S.optional(Said) }) }, Effect.gen(function* () {
-        if (!(yield* commented(run.id, input.project, issue, ending))) {
-          const late = yield* unread(input.project, issue, run.id, shown);
-          if (late.comments.length) return { pending: late };
-          yield* unchanged(goal, proof);
-          yield* stillReady(branch, ready);
-        }
-        return yield* Effect.as(announce(true, note, pulls), {});
-      }));
+      // A retry can come long after that look at the comments and the work.
+      const before = Effect.gen(function* () {
+        const pending = yield* unread(input.project, issue, run.id, shown);
+        if (pending.comments.length) return yield* Effect.fail(Object.assign(new Error("An instruction arrived"), { pending }));
+        yield* unchanged(goal, proof);
+        yield* stillReady(branch, ready);
+      });
+      const told = yield* step(`gh-end-${round}`, { returns: S.Struct({ pending: S.optional(Said) }) },
+        Effect.catch(Effect.as(announce(true, note, pulls, before), {}), (cause) => cause.pending ? Effect.succeed({ pending: cause.pending }) : Effect.fail(cause)));
       if (told.pending && ready.length) yield* step(`gh-drafts-end-${round}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
       return told.pending ? told : { pulls };
     });
   const ending = marker("program", id, "end", run.id);
-  const announce = (goal, note, pulls) => comment(run.id, input.project, issue, ending,
-    `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`);
+  const announce = (goal, note, pulls, before) => comment(run.id, input.project, issue, ending,
+    `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`, before);
   const end = (reason, published, notice = publicStep(run.id, "Run details", "Program stopped")) =>
     Effect.gen(function* () {
       const pulls = published ?? (yield* publish("end"));

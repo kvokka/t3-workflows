@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { assertReviewBrief, beforeStep, commands, git, records, refused, validate } from "../support/runtime.mjs";
 import { build, closed, connect, head, link, names, review, row, single, stage, twin } from "../support/seams.mjs";
 
+const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
 const { sideResult, seamReview } = await import("../../workflows/src/epic/schema.mjs");
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
 const { mergeOrder } = await import("../../workflows/src/github/pulls.mjs");
@@ -307,6 +308,16 @@ test("a side that fails twice goes to the owner, whose stop ends the epic before
   assert.ok(!sessions.has("seam-1-review") && !loops.size);
   // Nothing was built past the plan, so there is no history to sum up.
   assert.ok(!sessions.has("summary"));
+});
+
+test("what the owner says to go on after a failed session of a seam reaches the epic that plans the work again", async (t) => {
+  const { run, sessions, paths } = stage(t, "words", { seams: single, answers: Object.fromEntries(["", "-again", "-again-2"].map((n) => [`seam-1-web/use${n}`, null])) });
+  let asked = 0;
+  T3.ask = () => Effect.sync(() => ({ value: asked++ ? { choice: "stop" } : { choice: "again", reason: "Count in boxes." } }));
+  await assert.rejects(run(), /the owner ended the run/);
+  assert.ok(sessions.has("seam-1-web/use-again"));
+  for (const path of Object.values(paths)) git(path, "clone", "-q", "--bare", ".", `${path}.git`); // the resume reads origin
+  assert.match((await begunBy(paths.platform, ["words"], "resume").run()).planAnswers, /after a session of `web` on seam 1 gave no result: Count in boxes\./);
 });
 
 test("an epic that stops after one side failed keeps what the other sides did, and pushes no commit of the failed one", async (t) => {

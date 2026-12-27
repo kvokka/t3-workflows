@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { wordKey } from "../support/records.mjs";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git as gitIn, NO_CONSENT, records } from "../support/runtime.mjs";
 
@@ -73,9 +74,9 @@ test("a repeated script takes no commit and no change that somebody made after t
       if (file === personal) rmSync(personal);
       else git("restore", "fixture");
     }
-    // What the script left is its own, also when the next one never began or its result got lost as well. One that had said its word gets no next one.
+    // What the script left is its own, also when the next one never began or its result got lost as well.
     records.set = (...entry) => { Map.prototype.set.apply(records, entry); throw new Error("reply lost"); };
-    await (end?.startsWith("kill") ? assert.rejects(again(), /reply lost/) : again()).finally(() => { delete records.set; });
+    await assert.rejects(again(), /reply lost/).finally(() => { delete records.set; });
     for (let more = 0; more < 2; more++) assert.equal([await again()].flat()[0].left.dirty, end?.startsWith("kill") ? 2 : 1, name); // they took back the edit of `fixture`
     rmSync(output);
     git("restore", "fixture");
@@ -113,6 +114,32 @@ test("a CI that left a file has not passed, whatever a person does with that fil
   records.set(/first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(message)[1], true);
   const { code, stable, left } = await go();
   assert.deepEqual([code, stable, left.dirty], [0, false, 0]);
+});
+
+test("a script that the server left at work is waited for, and its failure counts, also where the next attempt begins before its end", async () => {
+  const at = await tree(worktree).run();
+  const runs = join(root, "counted"), release = join(root, "release");
+  const script = `echo run >>'${runs}'; echo report >report; while ! test -e '${release}'; do sleep .02; done; test "$(grep -c '' '${runs}')" -gt 1 || exit 7`;
+  for (const [n, run] of [(n) => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at, ci: script }).run(),
+    async (n) => (await checksOf(n, [{ command: script, why: "try" }], { ...options, setup: { worktree, branch: "main" }, at }).run())[0]].entries()) {
+    writeFileSync(runs, "");
+    rmSync(release, { force: true });
+    // The process of the first attempt gets no word of its end.
+    records.set = (key, value) => { if (value.over) throw new Error("the server stopped"); Map.prototype.set.call(records, key, value); };
+    const first = run(90 + n).then(assert.fail, ({ message }) => message);
+    while (!readFileSync(runs, "utf8")) await setTimeout(5);
+    const second = run(90 + n).catch(({ message }) => message);
+    await setTimeout(50);
+    writeFileSync(release, "");
+    assert.equal(await first, "the server stopped");
+    delete records.set;
+    const said = await second;
+    const { code, stable, left } = typeof said === "string" ? await run(90 + n) : said;
+    assert.deepEqual([code, stable, left.dirty, readFileSync(runs, "utf8")], [7, false, 1, "run\n"]);
+    // The loop after a cancelled one needs what this one saw as well.
+    assert.equal(records.get(wordKey(worktree)).at.dirty, 1);
+    rmSync(join(worktree, "report"));
+  }
 });
 
 test("a script runs again where a person says that what lies there since its end belongs to the run", async () => {
@@ -169,8 +196,7 @@ test("a script that goes to another commit passes nothing, also not for the atte
       records.clear();
       for (const attempt of [1, 2, 3]) {
         const said = await script(60 + n);
-        // Without its last look nobody knows how the first one ended.
-        assert.deepEqual([said.code, said.stable, said.head, said.left.head], [attempt > 1 && again === unseen ? 1 : 0, false, at.head, git("rev-parse", "baseline")], `${n} ${attempt}`);
+        assert.deepEqual([said.code, said.stable, said.head, said.left.head], [0, false, at.head, git("rev-parse", "baseline")], `${n} ${attempt}`);
         again();
       }
       git("reset", "-q", "--hard", at.head);

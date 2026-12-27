@@ -4,11 +4,12 @@
 //
 // GitHub calls its hook. The commands and how a repository is connected: docs/commands.md.
 import { commandOf, Comment, epicOutcome, readAsked, readComment, refusalOf, requestRefusal } from "./src/commands/commands.mjs";
-import { begunBy, endEpics, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
+import { begunBy, endEpics, runTree, stashedBy, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, Started, unlessStopped } from "./src/commands/start.mjs";
 import { plainKey } from "./src/engine/keys.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { versions } from "./src/engine/versions.mjs";
+import { configOf } from "./src/epic/config.mjs";
 import { Begun, EpicInput } from "./src/epic/schema.mjs";
 import { comment, isCommand, markRead } from "./src/github/comments.mjs";
 import { marker, originOf } from "./src/github/gh.mjs";
@@ -19,7 +20,6 @@ import { reporters } from "./src/program/issue.mjs";
 import { MILESTONE_KEY, ProgramInput } from "./src/program/keys.mjs";
 import { afterResume, includeSuccessors, inTime, programRuns, setStop, stopNow } from "./src/program/stop.mjs";
 import { goalFile } from "./src/project/goal.mjs";
-import { membersAt } from "./src/project/platform.mjs";
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
@@ -77,6 +77,7 @@ export default workflow(
     payload: WebhookRequest,
     onEnd: (_, end) => Effect.gen(function* () {
       yield* release(end.id);
+      yield* stashedBy(end.id).delete;
       yield* finishCommand(end);
       yield* forgetSettings(end.id);
     }),
@@ -162,6 +163,9 @@ export default workflow(
       let took = "";
       let began = false; // the new run, which its own reply tells
       const refused = ({ ended, told }, advice, name) => Effect.gen(function* () {
+        // A step can have made some before it had to wait.
+        const stashes = began ? 0 : yield* at(`${name}/stashes`, { returns: S.Number, retry: READ_RETRY }, Effect.map(stashedBy(run.id).get, (row) => Option.getOrNull(row)?.length ?? 0));
+        if (stashes) took = [took, "What nobody had committed in its worktrees is in the stashes `left on <branch>` there."].filter(Boolean).join(" ");
         if (told) yield* (took ? report : answer)([told, !began && "Nothing started.", took, advice].filter(Boolean).join(" "), name);
         else if (took) yield* report(`${took} The command no longer stands, and nothing else of it happened.`, name);
         return yield* stop(ended ?? told);
@@ -277,7 +281,7 @@ export default workflow(
         const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue, wish)));
         if (unfit) return yield* answer(`${unfit} Nothing started. ${advice}`);
         if (found.workflow === EPIC) {
-          const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(tryPromise(() => membersAt(project, input.base ?? "HEAD", { required: true }))));
+          const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(configOf(project, input.base)));
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
           // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
           yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice: stuck.tree.length ? `See \`t3 workflow show ${found.id}\` for the state of the old epic. ${advice}` : advice });
@@ -285,7 +289,6 @@ export default workflow(
           yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
           const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
           if (begun) input = { ...input, begun };
-          if (begun) took = [took, "What nobody had committed in its worktrees is in the stashes `left on <branch>` there."].filter(Boolean).join(" ");
         }
       }
       if ((ofProgram || found?.part) && !going) return yield* answer(elsewhere);

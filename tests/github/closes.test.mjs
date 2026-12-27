@@ -7,7 +7,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, adviseReopening, close, closeTasks } = await import("../../workflows/src/github/issues.mjs");
+const { abandon, adviseReopening, close, closeTasks, subIssue } = await import("../../workflows/src/github/issues.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";
@@ -177,4 +177,17 @@ test("abandoning an epic closes only the open issues the run made for that epic"
   assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), ["real"]);
   assert.deepEqual([...hub.issues.values()].filter((i) => i.stateReason === "NOT_PLANNED").map((i) => i.url), ["real"]);
   for (const address of [url, "real"]) assert.match(plain(hub.issues.get(address).comments.at(-1).body), /^Stopped\n\n<!-- t3 epic abc end cancelled -->$/);
+});
+
+test("abandoning an epic closes also an issue that GitHub refused to attach, and none that a person detached", async () => {
+  const hub = shop();
+  hub.on = (args, go) => args.join(" ").includes("addSubIssue(") ? refused("holds 100 sub-issues already") : go();
+  await assert.rejects(subIssue("run", cwd, url, task, "Title", "Task").run(), /holds 100/);
+  hub.on = null;
+  const [, loose] = [...hub.issues.values()];
+  const detached = marker("epic", "abc", "web");
+  const other = await subIssue("run", cwd, url, detached, "Web", "Task").run();
+  hub.issues.get(other).parent = null;
+  assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), [loose.url]);
+  assert.deepEqual([loose.state, hub.issues.get(other).state], ["CLOSED", "OPEN"]);
 });

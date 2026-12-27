@@ -65,7 +65,7 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
     hook: (name, script) => script ? writeFileSync(join(hooks, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }) : rmSync(join(hooks, name)),
     published: (name) => git(origins[name], "branch", "--list", branch) !== "",
     settle: (more) => history.run(settle({
-      input: { project: platform }, settings, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
+      input: { project: platform }, settings, id: "aaaa", run: { id: "abcd" }, issue, ticket, closed: () => Effect.succeed(false), branch, n: 1, m: "m1",
       end: (reason) => Effect.fail(new Error(reason)), setup: { places: paths, repos: { [member]: api } },
       stored: { repos, branch: "epic/bbbb", ...more }, milestone: { title: "Export" },
       outcome: "not checked", passed: false, fell: true, deferred, shows: ["PRIVATE-log"],

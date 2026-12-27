@@ -61,6 +61,24 @@ test("a milestone whose repair wrote the commits of its tests anew and stopped g
   assert.deepEqual([s.git("branch", "--show-current"), s.git("log", "-1", "--format=%s", at.stored.branch)], [PROGRAM, "test: another one"]);
 });
 
+for (const [what, file, text, says] of [
+  ["a map that nobody can read", "engineering/platform.toml", "[repos", /platform\.toml/],
+  ["no CI script", "t3.json", '{"scripts":[]}', /\bci\b/],
+]) test(`a milestone that passed and leaves ${what} is never offered for merge`, async (t) => {
+  const s = stand(t);
+  const before = s.merged();
+  const at = s.milestone(1, {});
+  at.stored.repos[0].head = s.commit(file, text);
+  const settled = await s.settle(at, await s.check(at), (spec, _, details) => {
+    assert.deepEqual(choices(spec), ["drop", "stop"]);
+    assert.match(spec.why, /no milestone can start from the commits of milestone 1/);
+    assert.match(spec.facts.join("\n"), /A merge requires a usable map/);
+    assert.match(details, says);
+    return "drop";
+  });
+  assert.deepEqual([settled.choice, s.merged()], ["drop", before]);
+});
+
 test("a milestone that begins to ignore the output of its own stand is merged without a question, and the output stays", async (t) => {
   const s = stand(t);
   const at = s.milestone(1, { qa: scenarios }, { ...UP, "stack-up": "mkdir -p dist && echo built >dist/output" });

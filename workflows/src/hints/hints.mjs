@@ -21,7 +21,8 @@ const Note = S.Struct({
   withdrawn: S.Array(S.Struct(origin)),
 });
 const Book = S.Struct({ revision: S.String, notes: S.Array(Note) });
-const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array(S.Struct(hint)) });
+// `laws`: a digest of the platform's laws at that moment, which the plugin keeps for the whole session. Null where nobody could read them.
+const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array(S.Struct(hint)), laws: S.optional(S.NullOr(S.String)) });
 const Counts = S.Record(S.String, S.Number);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const prefix = "review-loop/hints/";
@@ -164,6 +165,8 @@ const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   return head;
 });
 
+const orNone = (read) => Effect.catch(tryPromise(read), (cause) => cause.differs ? Effect.fail(cause) : Effect.succeed(null));
+const lawsFor = (input, head) => Effect.map(orNone(() => sharedLaws(input.project, head, input.parent?.epic?.platform)), (laws) => laws === null ? null : digest(laws));
 const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
@@ -179,12 +182,12 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
   // A member of a platform works under its laws too: in an epic those of the epic's branch.
-  // Where nobody can read one of these at the commit, no hint of another commit holds, and somebody can still withdraw one.
-  const orNone = (read) => Effect.catch(tryPromise(read), (cause) => cause.differs ? Effect.fail(cause) : Effect.succeed(null));
-  const shared = yield* orNone(() => sharedLaws(input.project, head, input.parent?.epic?.platform));
+  const laws = yield* lawsFor(input, head);
   const ci = input.ci ?? (yield* orNone(() => gateIn(cwd, head, true)));
+  // Where nobody can read one of these, no hint holds and nobody can offer one. Somebody can still withdraw one.
+  const known = laws !== null && ci !== null;
   // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
-  const policy = digest(JSON.stringify([shared, ci, paths.map((f) => [f, hashes.get(f).hash])]));
+  const policy = digest(JSON.stringify([laws, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
     ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
   if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)
@@ -200,7 +203,8 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
     matching: applicable.filter(({ n }) => n.stamp === stamp(n.files)),
     changed: applicable.filter(({ n, withdrawn }) => !withdrawn && n.stamp !== stamp(n.files)),
     // Those made under other rules of the project. A change of the rules can come in the session that withdraws one.
-    outdated: live.filter(({ n, withdrawn }) => !withdrawn && n.policy !== policy),
+    outdated: live.filter((v) => !v.withdrawn && !applicable.includes(v)),
+    known, laws,
     withdrawn: live.filter(({ withdrawn }) => withdrawn),
   };
 });
@@ -247,7 +251,7 @@ const relevant = (notes, include) => {
 // run left it.
 const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(function* () {
   const { head } = at;
-  const none = { shown: 0, invalidated: 0, hints: [] };
+  const none = { shown: 0, invalidated: 0, hints: [], laws: yield* lawsFor(ctx.input, head) };
   const entry = book(ctx.setup.project);
   const before = yield* read(entry);
   if (!before.notes.length) return none;
@@ -275,7 +279,7 @@ const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(fun
   });
   const hints = select(ranked.filter((r) => r.hits));
   const invalidated = found.changed.filter((v) => hits(v.n, query)).length;
-  return { shown: hints.length, invalidated, hints };
+  return { shown: hints.length, invalidated, hints, laws: found.laws };
 });
 
 // The hints `text` in a brief, for `attempt` (sessions/brief.mjs): `now(at, since)` gives those that still hold. A session goes without hints where
@@ -348,7 +352,7 @@ export const planningHints = (planned, watched) => Effect.gen(function* () {
   return { text, lead: leadOf(text, now) };
 });
 
-const update = ({ run, setup }, name, notes, checked, reports, counts) => {
+const update = ({ run, setup }, name, notes, checked, reports, counts, began) => {
   const { at, head, policy, stamp, proofOf, matching, changed: invalidated, outdated, withdrawn } = checked;
   const here = { head, branch: head === setup.base ? setup.branch : "" };
   const added = [];
@@ -360,7 +364,8 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
     if (r.kind === "offer") {
       const { when, symptom, action, files, transient } = r;
       const proof = proofOf(files, r.evidence);
-      if (!proof || !stamp(files) || keys.has(key(r))) continue;
+      // The session worked under the laws of its start.
+      if (!proof || !stamp(files) || keys.has(key(r)) || !checked.known || (began !== undefined && began !== checked.laws)) continue;
       const source = `${run.id}/${name}/${r.index}@${head.slice(0, 12)}`;
       added.push({
         id: digest(source).slice(0, 16), source, ...here, when, symptom, action, files, transient, proof,
@@ -375,7 +380,8 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
       if (!view || changed.has(r.id)) continue;
       const { n, confirmations } = view;
       if (r.kind === "withdraw") {
-        changed.set(n.id, { ...n, withdrawn: [...n.withdrawn, here] });
+        // An older copy can outlive this one.
+        for (const { n: copy } of candidates.filter((v) => !v.withdrawn && key(v.n) === key(n))) changed.set(copy.id, { ...copy, withdrawn: [...copy.withdrawn, here] });
         keys.add(key(n));
         counts.withdrawn++;
       } else {
@@ -414,7 +420,8 @@ const prepare = (ctx, name, observations, session, commit) => Effect.gen(functio
   if (!reports.length) return Effect.succeed(counts);
   const entry = book(ctx.setup.project);
   const before = yield* read(entry);
-  const targets = before.notes.filter((n) => reports.some((r) => r.kind === "offer" ? key(n) === key(r) : n.id === r.id));
+  const about = new Set(reports.map((r) => r.kind === "offer" ? key(r) : before.notes.filter((n) => n.id === r.id).map(key)[0]));
+  const targets = before.notes.filter((n) => about.has(key(n)));
   // Reuse only ancestry for this snapshot. Recheck the checkout and all mutable evidence.
   const head = yield* headOf(ctx, true);
   if (head !== commit) return yield* Effect.fail(new Error(`HEAD moved from ${commit}, which the session saw, to ${head}`));
@@ -428,7 +435,7 @@ const prepare = (ctx, name, observations, session, commit) => Effect.gen(functio
   return Effect.gen(function* () {
     const current = yield* read(entry);
     if (current.revision !== before.revision) return { ...counts, conflict: 1 };
-    const notes = update(ctx, name, current.notes, checked, reports, counts);
+    const notes = update(ctx, name, current.notes, checked, reports, counts, session?.laws);
     if (notes !== current.notes) yield* replace(entry, notes);
     return counts;
   });
@@ -444,7 +451,7 @@ export const hintsOf = (ctx) => {
     const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched((at, since) => lookup(ctx, feedback, at, since)));
     const hints = result.outcome === "done" ? result.value.hints : [];
     const ids = new Set(hints.map((h) => h.id));
-    session = { name, ids, fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
+    session = { name, ids, laws: result.value?.laws ?? null, fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     const now = (at, since) => Effect.map(holding(ctx, at.head, since, (n) => ids.has(n.id)), (views) => {
       const kept = new Set(views.map(({ n }) => n.id));
       return textOf(hints.filter(({ id }) => kept.has(id)));
@@ -460,7 +467,7 @@ export const hintsOf = (ctx) => {
   const learn = (name, observations, commit, lookup = name) => Effect.gen(function* () {
     if (!observations.length) return;
     // Check both the brief and the unescaped values of the JSON strings it displays.
-    const seen = session?.name === lookup ? { ids: session.ids, shared: normalize(session.fields.join("\n")) } : null;
+    const seen = session?.name === lookup ? { ids: session.ids, laws: session.laws, shared: normalize(session.fields.join("\n")) } : null;
     yield* once(ctx.run, `lessons-${name}`, prepare(ctx, name, observations, seen, commit));
   });
   return { recall, recordBrief, learn };

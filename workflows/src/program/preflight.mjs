@@ -2,7 +2,9 @@
 // the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It counts the same records
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
+import { retried } from "../engine/network.mjs";
 import { parsed } from "../engine/secrets.mjs";
+import { isAncestor, resolve } from "../git/read.mjs";
 import { verifier } from "../github/keys.mjs";
 import {
   beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
@@ -11,15 +13,16 @@ import { accountOf, COMMENT } from "../github/said.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
+import { begunIn, closureOf, milestonesIn, sequenceOf } from "./milestones.mjs";
 import { astray, homeless, ownMark, switched } from "./home.mjs";
 
 export { programId } from "./bases.mjs";
 
-const read = async (file, args, options) => {
+const read = (file, args, options) => retried(async () => {
   const { code, stdout, stderr } = await call(file, args, options);
   if (code !== 0) throw new Error(code === "ENOENT" ? `${file} is not on PATH` : `${file} ${args.slice(0, 2).join(" ")}: ${lastLine(stderr || stdout) || code}`);
   return parsed(`${file} ${args.slice(0, 2).join(" ")}`, stdout);
-};
+});
 // Every page of a connection of GitHub, whose place in an answer `of` names.
 const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["api", "graphql", "--paginate", "--slurp", "-f", `query=${query}`, ...variables], { cwd, env }))
   .flatMap(({ data }) => (of(data) ?? { nodes: [] }).nodes);
@@ -77,6 +80,27 @@ const issueOf = async (project, id, env, given, kept, verify) => {
 // Why a program in `project` could open no issue of its own, null for no reason.
 export const reportsNowhere = async (project) => homeless(await addressOf(project), project);
 
+const PARTS = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } } } } }`;
+// Fails where the history of the milestones would stop the run (`historyOf` in told.mjs), but for the builds that T3 knows. `own`: what runs said on the
+// issue of the program.
+const checkHistory = async (project, id, issue, { env, verify, own, projects, branch }) => {
+  const stored = await storeOf(project, RECORDS);
+  const recordOf = (url) => stored.get(recordsKey(url));
+  const { resource } = (await read("gh", ["api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`], { cwd: project, env })).data;
+  const parts = [];
+  for (const part of resource?.subIssues?.nodes.filter(Boolean) ?? []) parts.push({ ...part, made: await markOf(part.url, part, recordOf(part.url), verify) });
+  for (const milestone of sequenceOf(milestonesIn(id, parts), issue, { started: begunIn(id, own) })) {
+    if (milestone.state !== "CLOSED") break;
+    const comments = await nodesOf(env, project, COMMENTS, ["-f", `url=${milestone.url}`], (data) => data.resource?.comments);
+    const { heads } = closureOf(id, milestone, (await accountOf(milestone.url, comments, recordOf(milestone.url), verify)).own);
+    for (const { repo, head } of heads) {
+      const { path, base, tip } = projects[repo] ?? {};
+      const holds = async (ref) => !!ref && !!await resolve(path, head) && isAncestor(path, head, ref);
+      if (!await holds(tip) || !await holds(base)) throw new Error(`${repo}: ${head} must be reachable on both ${branch} and origin/${branch}`);
+    }
+  }
+};
+
 // The issue, the repositories with the commit each goes on from (`selectProjects`), and their starting records. `identity`:
 // the key of the settings, null for none.
 export const goesOnFrom = async (project, id, { base, goal, issue, identity } = {}) => {
@@ -94,5 +118,6 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   }), (await storeOf(project, recordsKey(url))).get(recordsKey(url)), verify);
   const records = startsOf(branch, url, own, claimed);
   const { projects } = await selectProjects(project, branch, records, base, { goal: goal ?? kept("name")?.file, start: kept("name")?.start });
+  if (url) await checkHistory(project, id, url, { env, verify, own, projects, branch });
   return { issue: url, projects, records };
 };

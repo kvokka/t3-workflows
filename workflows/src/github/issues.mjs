@@ -1,12 +1,12 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { lookingAgain } from "../engine/network.mjs";
-import { forPerson } from "../engine/step.mjs";
+import { forPerson, READ_RETRY, step } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
-import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
+import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, looseIssues, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
 import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
 import { COMMENT } from "./said.mjs";
 import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
@@ -26,6 +26,10 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
   yield* ownUrl(cwd, data.resource.url, origin);
   return data.resource;
 });
+// Whether somebody has closed `issue`, which ends the work on it, as the step `name`. Where GitHub can't say, the run goes on to its next look.
+const STATE_OF = "query($url: URI!) { resource(url: $url) { ... on Issue { url state } } }";
+export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY },
+  Effect.map(resource(cwd, STATE_OF, issue), ({ state }) => state === "CLOSED")), ({ value }) => value === true);
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
@@ -201,12 +205,13 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
     if (over !== null && over?.url !== parent)
       return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
     // The program reads its sub-issues by proof. One whose attachment loses its reply has to have it already.
-    yield* noteIssue(url, mark);
+    yield* noteIssue(url, mark, over === null);
     if (over === null) {
       const target = yield* json(cwd, "issue", "view", parent, "--json", "id");
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ATTACH}`, "-f", `parent=${target.id}`, "-f", `child=${id}`);
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
+      yield* noteIssue(url, mark);
     }
     if (held.fresh) yield* noteFirst(url, url, words);
     const at = yield* textAt(cwd, url, url, words);
@@ -268,5 +273,8 @@ export const closeTasks = (run, cwd, issue, mark, epic, text) =>
       if (part.state !== "OPEN" || !epic || epicIssue(yield* madeAs(part.url, part, identity))?.id !== epic) continue;
       if ((yield* closeOnce(run, cwd, part.url, mark, text, "not planned")).due) closed.push(part.url);
     }
+    // One of these that GitHub refused to attach is no part of the issue. A person who detaches one keeps it.
+    for (const url of epic ? yield* looseIssues((made) => epicIssue(made)?.id === epic) : [])
+      if (!closed.includes(url) && (yield* closeOnce(run, cwd, url, mark, text, "not planned")).due) closed.push(url);
     return closed;
   });

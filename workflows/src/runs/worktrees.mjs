@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
+import { patiently } from "../engine/network.mjs";
 import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { changedIn, isAncestor, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
@@ -35,10 +36,24 @@ const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(funct
 // Git leaves the folder of a submodule at its commit when the checkout goes to another one, and shows that as a change. This takes each one along that is
 // there and has no other change, with its own submodules. Git can do that itself, but not in a linked worktree. The hooks of a submodule have to pass too, so
 // the private folder of the checkout has a list of those that are under way.
+const alongIn = (path) => Effect.map(git(path, "rev-parse", "--absolute-git-dir"), (dir) => join(dir, "t3-along"));
+// Whether an update of the submodules there has begun and not ended.
+export const goingAlong = (path) => Effect.flatMap(alongIn(path), (list) => tryPromise(async () => !!await stat(list).catch(optional)));
+// A submodule at a commit that no branch has, there or in this repository, has work of a person that would go without a word.
+const loose = (path, part, at) => Effect.gen(function* () {
+  const head = yield* git(at, "rev-parse", "HEAD");
+  if (yield* git(at, "for-each-ref", "--count=1", "--contains", head)) return null;
+  return (yield* git(path, "log", "--all", "--format=", "--raw", "--no-abbrev", "--", `:(literal)${part}`)).includes(head) ? null : head;
+});
+const has = (at, commit) => Effect.map(exec("git", ["cat-file", "-e", `${commit}^{commit}`], at), ({ code }) => !code);
 export const takeAlong = (path) => Effect.gen(function* () {
-  const list = join((yield* git(path, "rev-parse", "--absolute-git-dir")), "t3-along");
+  const list = yield* alongIn(path);
   const begun = JSON.parse((yield* tryPromise(() => readFile(list, "utf8").catch(optional))) || "[]");
   const moved = changedIn(yield* tryPromise(() => statusIn(path))).filter(({ row }) => /^1 \.M SC\.\. /.test(row)).map((one) => textOf(one.path));
+  for (const part of moved.filter((one) => !begun.includes(one))) {
+    const at = join(path, part), head = yield* loose(path, part, at);
+    if (head) return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} is at ${head}, which no branch has`, `Keep it with git -C ${quoted(at)} branch left-${head.slice(0, 8)} ${head}`));
+  }
   const parts = new Set([...begun, ...moved]);
   if (!parts.size) return;
   if (moved.length) yield* tryPromise(() => writeFile(list, JSON.stringify([...parts])));
@@ -47,8 +62,13 @@ export const takeAlong = (path) => Effect.gen(function* () {
     const [mode, commit] = (yield* git(path, "ls-files", "--stage", "--", `:(literal)${part}`)).split(/\s/);
     // Another branch since then can have no submodule there.
     if (mode !== "160000" || !(yield* tryPromise(() => stat(join(at, ".git")).catch(optional)))) continue;
-    if ((yield* exec("git", ["cat-file", "-e", `${commit}^{commit}`], at)).code)
-      return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} lacks its commit ${commit}`, `Fetch that commit there, such as with git -C ${quoted(path)} submodule update -- ${quoted(part)}`));
+    if (!(yield* has(at, commit))) {
+      const [flock, ...lock] = registering(yield* tryPromise(() => commonOf(at)), { reads: true, hooks: true });
+      yield* patiently(exec(flock, [...lock, "git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin", commit], at));
+      // That command leaves the files alone, so the look below comes before they change.
+      if (!(yield* has(at, commit)))
+        return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} lacks its commit ${commit}`, `Fetch that commit there, such as with git -C ${quoted(at)} fetch origin`));
+    }
     const { refusal, code, out } = yield* exec("git", ["checkout", "--quiet", "--detach", "--no-recurse-submodules", commit], at, undefined, path, { check: () => beforeMove(at, commit) });
     if (refusal) return yield* Effect.fail(refusal);
     if (code) return yield* Effect.fail(new Error(`git checkout of the submodule ${part} in ${path} exited ${code}: ${out.trim()}`));

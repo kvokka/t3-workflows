@@ -46,8 +46,8 @@ Repeat it with the same files, since the seed fixes the order for that selection
 A test must finish within `TEST_BUDGET_SECONDS`, 20 seconds by default. Make a slow test faster. The budgets
 belong to the owner.
 
-A run prints the failures, their captured output, and the counts. In a terminal you get the report of Node.
-In a log, `tests/reporter.mjs` prints a short one and also fails the run for a skipped test.
+`tests/reporter.mjs` prints the failures, their captured output, and the counts. It also fails the run for a skipped
+test.
 
 ## Find the place for a test
 
@@ -60,8 +60,8 @@ first comment of each file says what it covers. Extend that file before you add 
 1. Write one `test()` for one scenario. Its name states the behaviour in a plain sentence, such as `a green CI on the
    same commit counts once`.
 2. Create everything the scenario needs inside the test or in `beforeEach`. It must pass alone and in any order.
-3. Import `tests/support/` first. Then load the workflow code with `await import(…)`, because a module reads T3's
-   globals when it loads.
+3. Import `tests/support/` first. It gives each test file an empty home without your T3 data and settings. Then load
+   the workflow code with `await import(…)`, because a module reads T3's globals when it loads.
 4. Create repositories with `sandbox()`. Remove them with its `cleanup()`. Make the ones that the scenario needs and no
    others, since most of a test's time goes to processes of Git.
 5. Check the effect in Git, in the store, or on the played GitHub. For a refusal, check that nothing changed.

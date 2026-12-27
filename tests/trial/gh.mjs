@@ -21,10 +21,11 @@ const UNUSED = {
 };
 registerHooks({ resolve: (name, context, next) =>
   Object.hasOwn(UNUSED, name) ? { url: `data:text/javascript,${UNUSED[name]}`, shortCircuit: true } : next(name, context) });
+const { HOME } = process.env; // the scenario's, which the doubles replace for a test
 const { fakeGitHub } = await import("../support/github.mjs");
 const { commands, git } = await import("../support/runtime.mjs");
+process.env.HOME = HOME;
 
-const { HOME } = process.env;
 const SITE = "https://github.com";
 let saved = "{}";
 // The checks read a file while the next call is answered.

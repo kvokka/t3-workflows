@@ -84,7 +84,7 @@ const product = () => {
     });
     return architect({
       input: { project: platform, goal, base: "main" }, run: { id: "test" }, settings: p.settings ?? settings, refs: "/refs.toml",
-      id: "test", n: 2, branch, headline: "Export", where: "", setup: p.setup, issue, prompts,
+      id: "test", n: 2, branch, headline: "Export", where: "", setup: p.setup, issue, prompts, closed: () => Effect.succeed(false),
       previous: "Previous report", land: (goal) => Effect.sync(() => { p.landed = goal; return { pulls: "" }; }),
       end: (reason, _, notice) => { p.notice = notice; return Effect.fail(new Error(reason)); },
     }).run();

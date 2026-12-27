@@ -53,10 +53,10 @@ export const textAt = (cwd, place, url, words) => Effect.gen(function* () {
   if (known?.words !== wordsOf(words) || (known.url && known.url !== url)) return "due";
   return !known.sent ? "known" : arrived(yield* historyOf(cwd, url), words.title, known.sent) ? "arrived" : "due";
 });
-// The number behind which a creation for `place` lies that GitHub hasn't answered, undefined without one.
-export const createdAfter = (place) => Effect.map(entry(place).get, (held) => {
-  const { url, sent } = Option.getOrNull(held) ?? {};
-  return url ? undefined : sent?.after;
+// What has these `words` at `place`: its address (`url`), or the number behind which it lies where GitHub hasn't answered (`after`).
+export const createdAt = (place, words) => Effect.map(entry(place).get, (held) => {
+  const { url, sent, words: known } = Option.getOrNull(held) ?? {};
+  return url ? { url: known === wordsOf(words) ? url : undefined } : { after: sent?.after };
 });
 // To call before `words` go out, with `body` as the place gets it, and `noteText` after the answer. `url`: undefined where the
 // place is new, which `after` belongs to.

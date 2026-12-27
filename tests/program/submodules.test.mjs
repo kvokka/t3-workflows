@@ -1,6 +1,7 @@
 // A milestone that changes a submodule: the folder of that goes along with each branch, on the way home and into a merge.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git } from "../support/runtime.mjs";
@@ -90,14 +91,14 @@ for (const recurse of [false, true]) for (const there of [true, false]) test(`in
 });
 
 // A milestone with another commit of the submodule `part`, which `change` makes. `go(choice)`: the owner's choice about it.
-const parted = (t, change) => {
+const parted = (t, change, names = ["part"]) => {
   const s = stand(t);
   const own = join(s.root, "part");
   s.part = join(s.dir, "o/part");
   git(s.dir, "init", "-q", s.part);
   writeFileSync(join(s.part, "local"), "tracked");
   commit(s.part, "one");
-  s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", s.part, "part");
+  for (const name of names) s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", s.part, name);
   s.git("commit", "-qm", "feat: add the part");
   const at = s.milestone(1, {}, UP);
   change(own);
@@ -137,15 +138,51 @@ test("a submodule has gone along only once its own checkout hook has passed", as
   assert.deepEqual([readFileSync(join(own, "work"), "utf8"), s.git("status", "--porcelain")], ["one", ""]);
 });
 
-test("a checkout waits for a commit of its submodule that it doesn't have", async (t) => {
+test("a checkout gets a commit of its submodule that it doesn't have, past the files that this one ignores, and waits for one that its origin lacks as well", async (t) => {
+  const { s, own, at } = parted(t, () => {});
+  const back = () => home(s.root, PROGRAM, [at.stored.branch], "next").run();
+  s.git("switch", "-q", PROGRAM);
+  git(own, "switch", "-q", "--detach", git(s.part, "rev-parse", "HEAD"));
+  git(own, "rm", "-q", "--cached", "local");
+  commit(s.part, "three");
+  const next = git(s.part, "rev-parse", "HEAD");
+  s.git("update-index", "--cacheinfo", `160000,${next},part`);
+  s.git("commit", "-qm", "feat: take the part of its origin");
+  git(own, "reset", "-q", "--hard");
+  renameSync(s.part, `${s.part}-away`);
+  await assert.rejects(back(), /The submodule part in \S+ lacks its commit \w+\. Fetch that commit there, such as with git -C '\S+part' fetch origin, then run t3 workflow resume next/);
+  renameSync(`${s.part}-away`, s.part);
+  await back();
+  assert.equal(readFileSync(join(own, "work"), "utf8"), "three");
+});
+
+test("a commit in a submodule that no branch has waits for a person, who can keep it by the command of the error", async (t) => {
   const { s, own, at } = parted(t, () => {});
   s.git("switch", "-q", PROGRAM);
   git(own, "switch", "-q", "--detach", git(s.part, "rev-parse", "HEAD"));
-  const next = commit(s.part, "three") ?? git(s.part, "rev-parse", "HEAD");
-  s.git("update-index", "--cacheinfo", `160000,${next},part`);
-  s.git("commit", "-qm", "feat: take the part of its origin");
-  await assert.rejects(home(s.root, PROGRAM, [at.stored.branch], "next").run(), /The submodule part in \S+ lacks its commit \w+\. Fetch that commit there, such as with git -C .* submodule update -- 'part', then run t3 workflow resume next/);
-  s.git("-c", "protocol.file.allow=always", "submodule", "update", "--", "part");
-  await home(s.root, PROGRAM, [at.stored.branch], "next").run();
-  assert.equal(readFileSync(join(own, "work"), "utf8"), "three");
+  commit(own, "private");
+  const head = git(own, "rev-parse", "HEAD");
+  const back = () => home(s.root, PROGRAM, [at.stored.branch], "next").run();
+  const { message } = await back().then(assert.fail, (cause) => cause);
+  assert.equal(git(own, "rev-parse", "HEAD"), head);
+  const [, command] = /which no branch has\. Keep it with (git -C .*), then run t3 workflow resume next$/.exec(message) ?? assert.fail(message);
+  execFileSync("sh", ["-ec", command]);
+  await back();
+  assert.deepEqual([readFileSync(join(own, "work"), "utf8"), git(own, "branch", "--contains", head).trim()], ["one", `left-${head.slice(0, 8)}`]);
+});
+
+for (const choice of ["merge", "drop"]) test(`a ${choice} goes on where the hook of one of two submodules had cut it short`, async (t) => {
+  const { s, own, at } = parted(t, (own) => commit(join(own, "../other"), "two"), ["other", "part"]);
+  if (choice === "merge") at.stored.disposition = "passed";
+  const end = await s.check(at);
+  // Where the branches go together, the submodules move only for a checkout that a person has put on the program's branch.
+  if (choice === "merge") for (const args of [["switch", "-q", PROGRAM], ["submodule", "update", "-q"]]) s.git(...args);
+  const go = async () => (s.restart(), (await s.settle(at, end, () => "drop")).choice);
+  const hook = join(git(join(own, "../other"), "rev-parse", "--absolute-git-dir"), "hooks/post-checkout");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  await assert.rejects(go(), /git checkout of the submodule/);
+  rmSync(hook);
+  assert.equal(await go(), choice);
+  for (const path of [own, join(own, "../other")]) assert.equal(readFileSync(join(path, "work"), "utf8"), choice === "merge" ? "two" : "one");
 });

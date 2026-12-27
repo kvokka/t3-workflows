@@ -12,6 +12,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout } from "node:timers/promises";
 import { t3Path } from "../src/engine/files.mjs";
+import { retried } from "../src/engine/network.mjs";
 import { forPeople, hide } from "../src/engine/secrets.mjs";
 import { nameOf } from "../src/project/platform.mjs";
 import { loadSettings, settingsPath } from "../src/settings/file.mjs";
@@ -69,10 +70,10 @@ const waited = async (until) => {
   }
 };
 
-const connect = (repo, path, url) => {
+const connect = async (repo, path, url) => {
   const origin = nameOf(run("git", ["remote", "get-url", "origin"], { cwd: realpathSync(path) }));
   if (origin.toLowerCase() !== repo) throw new Error(`${path} is a checkout of ${origin}`);
-  const hooks = parsed("gh api", run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`])).flat();
+  const hooks = parsed("gh api", await retried(async () => run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`]))).flat();
   const ours = hooks.filter((h) => h.config.url?.includes(OURS));
   const old = ours.find((h) => h.config.url === url) ?? ours[0];
   const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
@@ -90,7 +91,7 @@ try {
   const url = await waited(Date.now() + WAIT);
   for (const [repo, path] of names) {
     try {
-      console.log(`${repo}: ${connect(repo, path, url)}`);
+      console.log(`${repo}: ${await connect(repo, path, url)}`);
     } catch (error) {
       process.exitCode = 1;
       console.error(

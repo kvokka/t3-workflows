@@ -160,7 +160,7 @@ test("a checkout that is away keeps the only copy of its staged edit through the
   assert.equal(readFileSync(join(neighbour, "draft"), "utf8"), "working");
 });
 
-test("a milestone that drops, renames or moves a member in the map is refused before a worktree is switched, and one that adds a member goes on", async () => {
+test("a milestone that drops, renames or moves a member in the map goes to the owner, who can drop it, before a worktree is switched, and one that adds a member goes on", async () => {
   const { dir, repo, project, api } = store("api");
   const web = repo("web", { files: { "t3.json": GATE }, origin: true });
   const branch = "program/multi";
@@ -169,15 +169,20 @@ test("a milestone that drops, renames or moves a member in the map is refused be
   const { places } = setup;
   for (const path of Object.values(places)) git(path, "switch", "-qc", "epic/build");
   const map = (text) => commit(places.platform, MAP, text);
+  let asked;
   const build = (text) => {
     const repos = [{ repo: "api", path: api, head: git(places.api, "rev-parse", "HEAD") }, { repo: "platform", path: project, head: map(text) }];
     return settle({ input: { project }, settings, setup, id: "multi", n: 1, m: "m1", branch, run: { id: "owner" }, issue, ticket,
-      milestone: { title: "Ship" }, stored: { branch: "epic/build", repos }, passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [] }).run();
+      milestone: { title: "Ship" }, stored: { branch: "epic/build", repos }, passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [],
+      closed: () => Effect.succeed(false), publish: () => Effect.succeed(""), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
+      asking: (_, { choices }, details) => Effect.sync(() => { asked = [choices.map(({ value }) => value), details]; return { value: { choice: "merge" } }; }) }).run();
   };
   const moved = (name) => mapOf("api").replace('"o/api"', `"o/${name}"`);
   for (const [text, refusal] of [["", /Restore api in engineering\/platform.toml/],
     [mapOf("api").replace("api =", "service ="), /Restore api in engineering\/platform.toml/], [moved("web"), /Restore the place of api/]]) {
-    await assert.rejects(build(text), refusal);
+    assert.equal((await build(text)).choice, "stop");
+    assert.deepEqual(asked[0], ["drop", "stop"]);
+    assert.match(asked[1], refusal);
     for (const path of Object.values(places)) assert.equal(git(path, "branch", "--show-current"), "epic/build");
   }
   assert.equal((await build(mapOf("api", "web"))).choice, "merge");

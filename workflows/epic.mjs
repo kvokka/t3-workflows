@@ -21,7 +21,7 @@ import { seamsOf } from "./src/epic/seams.mjs";
 import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, blockedBy, readRequest, Request, requested, sign, subIssue, untrusted } from "./src/github/issues.mjs";
+import { abandon, blockedBy, isClosed, readRequest, Request, requested, sign, subIssue, untrusted } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
@@ -65,7 +65,7 @@ export default workflow(
         const text = (private_) =>
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${cancellation(end, private_)}` +
           (stood ? ` It stood at: ${stood}.` : "") +
-          `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
+          `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository, and the epic itself merges nothing. ` +
           "Cleanup closes the issues it made for its repositories." + pulls;
         if (input.thread && !input.parent) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
         if (input.issue) yield* abandon(end.id, input.project, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
@@ -133,7 +133,15 @@ export default workflow(
       const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo,
         wish: requested(input.project, run.id, { issue, people, text: request }) };
 
+      // Whoever closes the issue ends the epic. The program of a milestone looks at its own.
+      const endIfClosed = (name) => Effect.gen(function* () {
+        ctx.withheld = !!issue && !parent && (yield* isClosed(name, input.project, issue));
+        if (ctx.withheld) return yield* end(`somebody closed ${issue}, which ends the epic. Open it again, then use /t3 resume to go on`);
+      });
+
+      ctx.endIfClosed = endIfClosed;
       if (lacking) return yield* end(lacking);
+      yield* endIfClosed("open");
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY, asks: true }, configOf(input.project, input.base, parent?.heads, run.id));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
@@ -178,6 +186,7 @@ export default workflow(
 
       const planning = yield* planOf(ctx);
       if (planning.stop) return yield* end(planning.stop);
+      yield* endIfClosed("open-plan");
       const { plan, head: planned } = planning;
       const working = plan.repos.map((r) => r.repo);
       Object.assign(ctx, { plan, planned, working });
@@ -254,6 +263,7 @@ export default workflow(
       if (idle.length > 0)
         log.push(`# Answers not acted on\n\n${bullets(idle.map((q) => `\`${q.from}\` asked \`${q.to}\`: ${q.need}. Its answer, ${q.answer.status}: ${q.answer.note}`))}`);
 
+      yield* endIfClosed("open-end");
       const open = working.filter((repo) => !loopPassed(last[repo].result));
       return yield* finishOf(ctx, ...verdictOf(open, rows));
     }),

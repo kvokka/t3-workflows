@@ -17,6 +17,7 @@ import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/com
 import { Tree } from "./src/git/tree.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
+import { isClosed } from "./src/github/issues.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
@@ -311,7 +312,12 @@ export default workflow(
               { value: "stop", description: "End the run. The branch keeps the work." },
             ],
           }, [history.at(-1), where].filter(Boolean).join("\n\n"));
-          if (Option.isSome(answer) && answer.value.choice === "stop") return false;
+          if (Option.isSome(answer) && answer.value.choice === "stop") {
+            const why = answer.value.reason?.trim();
+            if (why) answers.push(`### Round ${round}, the owner stopped the run at this question of ${who}: ${asked}\n${why}`);
+            if (why) yield* keep(`answer-${round}`);
+            return false;
+          }
           const text = Option.isSome(answer)
             ? answer.value.reason
             : "(the owner left it unanswered: decide it yourself and say what you chose, unless a rule reserves the choice for the owner. Such a choice stays undone and open)";
@@ -323,6 +329,8 @@ export default workflow(
 
       for (let round = first; ; round++) {
         yield* retitle();
+        if (input.issue && (yield* isClosed(`open-${round}`, input.project, input.issue)))
+          return yield* end(`not passed: somebody closed ${input.issue}, which ends the work on it`, setup);
         reached = round;
         const board = epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(epic.id, epic.repo))).rows : [];
 

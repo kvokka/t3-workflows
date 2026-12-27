@@ -1,16 +1,15 @@
 // GitHub owns the history of a program's milestones. A pending close in T3 is no proof of settlement.
 import { createHash } from "node:crypto";
 import { tryPromise } from "../engine/step.mjs";
-import { validPublished } from "../evidence/comparison.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { partsOf } from "../github/issues.mjs";
-import { epicIssue, epicMark, markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
+import { epicIssue, epicMark, milestoneMark, unmarked } from "../github/markers.mjs";
 import { madeAs, placeOf } from "../github/proof.mjs";
 import { byPlace } from "../github/said.mjs";
 import { seal, unseal } from "../github/keys.mjs";
-import { MEMBER, PLATFORM } from "../project/platform.mjs";
 import { Deferred } from "./keys.mjs";
+import { begunIn, closureOf, milestonesIn, sequenceOf } from "./milestones.mjs";
 import { verifyHeads } from "./publish.mjs";
 
 // The ids of the epics that say something in `bodies`.
@@ -25,66 +24,20 @@ export const epicsOn = (issue, bodies) => Effect.gen(function* () {
   return epics.sort(byPlace).reverse().map(({ id }) => id);
 });
 
-// The milestones of the program `id` on its `issue`: each with its number `n` and its issue. A part that only claims to be a
-// milestone is none. Where no other issue has its number, it could be one that this T3 cannot prove, so nothing goes on.
+// The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
+const told = (read) => Effect.try({ try: read, catch: (cause) => cause });
 export const milestonesOf = (cwd, issue, id, identity, links) => Effect.gen(function* () {
-  const numberOf = (text) => {
-    const mark = milestoneMark(text, id);
-    return mark && !mark.action ? mark.n : null;
-  };
-  const milestones = [], claims = [];
-  for (const part of yield* partsOf(cwd, issue, { comments: true, links })) {
-    const n = numberOf(yield* madeAs(part.url, part, identity));
-    const claimed = part.viewerDidAuthor && numberOf(part.body);
-    if (n) milestones.push({ ...part, n });
-    else if (claimed) claims.push({ url: part.url, n: claimed });
-  }
-  const unproven = claims.find(({ n }) => !milestones.some((m) => m.n === n));
-  return unproven ? yield* Effect.fail(new Error(`${unproven.url} says it is milestone ${unproven.n} of the program ${id}, and this T3 server cannot prove that a run made it. ` +
-    "If one did, name the SSH key that signed it as commands.identity in the settings. Otherwise take it out of the sub-issues there."))
-    : milestones;
+  const parts = [];
+  for (const part of yield* partsOf(cwd, issue, { comments: true, links })) parts.push({ ...part, made: yield* madeAs(part.url, part, identity) });
+  return yield* told(() => milestonesIn(id, parts));
 });
 
 // A report without the tables folded under it.
 const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
 
-const closure = (cwd, id, milestone, identity) =>
-  Effect.gen(function* () {
-    const { n, url, stateReason } = milestone;
-    const closing = (body) => {
-      const mark = milestoneMark(body, id);
-      return mark?.n === n && mark.action === "closed";
-    };
-    const body = (yield* ownComments(cwd, url, identity, milestone.comments)).findLast(closing);
-    if (!body && stateReason === "NOT_PLANNED") return { closed: "", heads: [], fell: false, rest: null };
-    // `reopen`: what a person has to open again.
-    const invalid = Object.assign(new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`), { reopen: url });
-    if (!body) return yield* Effect.fail(invalid);
-    const { record: encoded } = milestoneMark(body, id);
-    const proof = yield* Effect.try({
-      try: () => JSON.parse(Buffer.from(encoded, "base64").toString()),
-      catch: () => invalid,
-    });
-    const { choice, heads, fell, rest, epic, owed } = proof ?? {};
-    const valid = Array.isArray(heads) && typeof fell === "boolean" && (rest === null || typeof rest === "string") &&
-      (epic === null || (typeof epic === "string" && /^[0-9a-f]+$/.test(epic))) &&
-      (owed === null || (choice === "merge" && (owed?.kept === true || /^[A-Za-z0-9+/]+=*$/.test(owed?.sealed)))) &&
-      (choice === "drop" ? stateReason === "NOT_PLANNED" && heads.length === 0 && rest === null :
-        choice === "merge" && stateReason === "COMPLETED" && heads.some((r) => r?.repo === PLATFORM) &&
-        heads.every((r) => typeof r?.repo === "string" && MEMBER.test(r.repo) &&
-          typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head) && (r.pair === undefined || validPublished(r.pair))) &&
-        new Set(heads.map((r) => r.repo)).size === heads.length);
-    if (!valid) return yield* Effect.fail(invalid);
-    return { closed: unmarked(body), record: markerLine(body), heads, fell, rest, epic, owed };
-  });
-
-const sequence = (milestones, issue, { started = 0, settled = 0, final }) => Effect.gen(function* () {
-  const ordered = milestones.toSorted((a, b) => a.n - b.n);
-  if ((final && ordered.length !== settled) || Math.max(started, settled) > ordered.length || ordered.some((m, i) => m.n !== i + 1 ||
-      (m.state !== "CLOSED" && (i < ordered.length - 1 || m.n <= settled))))
-    return yield* Effect.fail(new Error(`Incomplete milestone history on ${issue}`));
-  return ordered;
-});
+const closure = (cwd, id, milestone, identity) => Effect.flatMap(ownComments(cwd, milestone.url, identity, milestone.comments),
+  (bodies) => told(() => closureOf(id, milestone, bodies)));
+const sequence = (...args) => told(() => sequenceOf(...args));
 
 // GitHub links even closed issues through Closes. A milestone can have tasks from discarded builds.
 const completed = (part) => part.state === "CLOSED" && part.stateReason === "COMPLETED";
@@ -163,11 +116,7 @@ const owedOf = (identity, id, { n, url }, owed) => Effect.gen(function* () {
 
 export const historyOf = (project, issue, id, milestones, projects, latestBuild, reports, { self, identity }) =>
   Effect.gen(function* () {
-    const reported = reports.flatMap((body) => {
-      const mark = milestoneMark(body, id);
-      return ["plan", "report"].includes(mark?.action) ? [mark.n] : [];
-    });
-    const ordered = yield* sequence(milestones, issue, { started: Math.max(latestBuild, ...reported) });
+    const ordered = yield* sequence(milestones, issue, { started: Math.max(latestBuild, begunIn(id, reports)) });
     let previous = null, merged = null;
     for (const milestone of ordered) {
       if (milestone.state !== "CLOSED") break;

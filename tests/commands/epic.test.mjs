@@ -75,6 +75,33 @@ test("an ended epic does not go on while a setting of the resume is invalid or a
   assert.equal(startedWith(), undefined);
 });
 
+test("a resume from a base that a member doesn't have ends and stashes nothing", async () => {
+  const api = await left();
+  git(root, "branch", "next");
+  try {
+    await on('/t3 resume {"base":"next"}');
+    assert.match(replies()[0], /next/);
+    assert.deepEqual(did(), ["seen", "reply"]);
+    assert.deepEqual([git(api, "status", "--porcelain"), git(api, "stash", "list")], ["?? open", ""]);
+  } finally {
+    git(root, "branch", "-qD", "next");
+  }
+});
+
+test("a resume that loses its right in the middle of the takeover says which work it has stashed", async () => {
+  const api = await left();
+  const { path } = await worktreeOf(root, "epic/e0", git(root, "rev-parse", "epic/e0"), undefined, { id: "e0" }).run();
+  writeFileSync(join(path, "draft"), "not committed");
+  const gone = { [wordKey(api, "epic/e1")]: { run: "looped", at: { head: git(api, "rev-parse", "HEAD"), branch: "epic/e1", dirty: 1, work: ["0123456789abcdef ?? open"] } } };
+  rmSync(join(api, "open"));
+  await assert.rejects(on("/t3 resume", { seed: gone }), /Put it back/);
+  assert.match(git(root, "stash", "list"), /left on epic\/e0/);
+  const kept = Object.fromEntries([...records].filter(([key]) => /^(checkouts|stashes)\//.test(key)));
+  const play = fakeStep((name, _, body) => (name === "begun" && (stage.trusted = ["someone"]), body));
+  await assert.rejects(on("/t3 resume", { seed: { ...gone, ...kept }, step: play }), /stopped: owner is no longer on the list/);
+  assert.match(replies()[0], /What nobody had committed in its worktrees is in the stashes `left on <branch>` there\. The command no longer stands/);
+});
+
 test("a path the caller supplied and a checkout someone placed at the usual path both lack proof of creation: the owner's edit there stops the resume", async () => {
   await left();
   const custom = join(home, "o", "shop work");

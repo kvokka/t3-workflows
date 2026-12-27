@@ -37,7 +37,7 @@ export const verdictOf = (failed, rows) => {
 export const CHANGED_LAWS = "The shared laws changed after the plan was approved. Start a new epic to plan and review the work under the new laws.";
 
 export const loopsOf = (ctx) => {
-    const { input, run, refs, id, branch, issue, headline, plan, planned, repos, places, last, tickets, working, owner, log, end } = ctx;
+    const { input, run, refs, id, branch, issue, headline, plan, planned, repos, places, last, tickets, working, owner, log, end, endIfClosed } = ctx;
     const platform = places[PLATFORM].path;
     // Seams use the accepted plan. Later waves may take committed changes from the platform's own loop.
     const heads = ctx.heads = Object.fromEntries(working.map((repo) => [repo, repo === PLATFORM ? planned : places[repo].base]));
@@ -56,6 +56,7 @@ export const loopsOf = (ctx) => {
             tryPromise(() => lawsChanged(platform, planned, head))));
         if (changed.outcome === "failed") return yield* end(changed.reason);
         if (changed.value) return yield* end(CHANGED_LAWS);
+        if (tag !== "build") yield* endIfClosed(`open-${tag}`);
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         const parent = { run: run.id, tag: input.parent?.tag ?? branch };
         const prefix = `${run.id}/${tag}/`;

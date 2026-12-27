@@ -124,6 +124,9 @@ The pull request of a repository closes its sub-issue. Close the epic's issue yo
 the platform repository alone has a task, its pull request closes the epic's issue directly. The epic then skips the
 sub-issue.
 
+If you close the epic's issue earlier, you end the epic. It looks at the issue before each round of loops and before it
+opens the pull requests. Its branches keep the work. To go on, open the issue again and comment `/t3 resume`.
+
 Set `push` to `false` to keep the branches on the server without pull requests. Without `issue` an epic never
 writes to GitHub. The agents of an epic don't read comments on the issue. To change the direction, answer its
 questions, or cancel the epic and [go on](#go-on-after-an-epic) with a new task.

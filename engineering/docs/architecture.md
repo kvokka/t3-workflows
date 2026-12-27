@@ -307,8 +307,10 @@ A stash can't bring back these:
   An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
 
 A switch and a merge leave the folder of a submodule at its old commit, and Git shows that as a change. `takeAlong` in `runs/worktrees.mjs` then updates each
-one that somebody has fetched there and that has no other change. The option `--recurse-submodules` breaks a linked worktree. Git leaves the folder of a new submodule there
-on another branch too, and a person moves it away.
+one that somebody has fetched there and that has no other change. If a submodule lacks its new commit, `takeAlong` fetches that commit. If no branch has
+the old one, the run waits for a person to keep it. A list in the private Git directory names the submodules until all have moved, so a merge or a drop goes on
+after a stop. The option `--recurse-submodules` breaks a linked worktree. Git leaves the folder of a new submodule there on another branch too,
+and a person moves it away.
 
 Each of these commands also waits for an edit that `git update-index --assume-unchanged` or `--skip-worktree` hides from the status, where it
 wouldn't keep that.
@@ -341,7 +343,7 @@ directory. A change gets the lock alone, and commands that read share it. All ru
 ### Proof of authorship
 
 Every agent on the machine writes to GitHub with the account of the workflows, and anybody can copy a marker.
-`github/proven.mjs` contains the rule for both a run and `check-project`:
+`github/proven.mjs` contains the rule for both a run and `check-project`. `program/milestones.mjs` does the same for the history of a program's milestones.
 
 | Text | A run wrote it when |
 | --- | --- |
@@ -408,6 +410,10 @@ open it again. The next close then counts as the first one.
 GitHub and an origin can fail for a moment, such as with the status 503. `engine/network.mjs` then sends a command that doesn't write
 up to two more times. The function of a write looks whether that has arrived, and else sends it once more. In a longer outage the step fails.
 GitHub can lose the answer to the creation of a pull request. If the branch then has a newer one than before, that counts as the one of the run, also once somebody has closed it.
+The run also keeps one that a person has merged at the accepted commit.
+
+A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each expensive or lasting part of the work. If GitHub can't
+answer, the run goes on to its next look.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line
@@ -484,12 +490,14 @@ workflows never delete a value marked *stays*.
 | `epic/<run>/answers` | `epic` | The owner's answers during planning | Stays |
 | `program/<id>/name`, `program/<id>/issue` | `program` | The title, the starting commit, and the issue of a program | Stays |
 | `program/<id>/planning` | `planning` | The commits before planning started. Until a run accepts a plan, it publishes these, or what origin has beyond them | Until the build of the milestone ends |
+| `program/<id>/answers/<milestone>` | `program` | What the owner answered in T3 while the program planned this milestone | Stays |
 | `program/<id>/loops/<milestone>` | `program` | The run that made the branch for a loop's milestone | Stays |
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it | Until the clean-up of the run |
 | `looks/<run>/<session>/<part>` | `runs` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
+| `stashes/<run>` | `commands` | The worktrees whose work a command has put into a stash, for its answer | Until the clean-up of the run |
 | `left/<run>/<session>` | `runs` | The checkout as the run saw it after this session | Until the clean-up of the run |
 | `setup/<run>/began` | `runs` | The commits and the map that the setup of a program began with | Until the clean-up of the run |
 | `accepted/<run>/<state>` | `runs` | With `true`, a person says that this state of a checkout belongs to the run | Until the clean-up of the run |

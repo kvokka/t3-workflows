@@ -1,5 +1,5 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
-import { lookingAgain } from "../engine/network.mjs";
+import { lookingAgain, patiently } from "../engine/network.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { gh, ghResult, json, marked, ownUrl, signedIn } from "./gh.mjs";
@@ -144,7 +144,8 @@ export const markRead = (cwd, batch) =>
     const writes = batch.map((_, i) =>
       `r${i}: addReaction(input: {subjectId: $id${i}, content: EYES}) { reaction { content } subject { id ... on IssueComment { body } } }`).join(" ");
     const ids = batch.flatMap(({ id }, i) => ["-f", `id${i}=${id}`]);
-    const result = yield* ghResult(cwd, ["api", "graphql", "-f", `query=mutation(${variables}) { ${writes} }`, ...ids]);
+    // GitHub keeps one such reaction of an account, so it can go out again.
+    const result = yield* patiently(ghResult(cwd, ["api", "graphql", "-f", `query=mutation(${variables}) { ${writes} }`, ...ids]));
     let response;
     try {
       response = JSON.parse(result.stdout);
@@ -173,11 +174,12 @@ const saidOn = (run, at, issue, mark) => Effect.gen(function* () {
   return { url: said?.url, by: account, after: newestIn(nodes) };
 });
 export const commented = (...args) => Effect.map(saidOn(...args), ({ url }) => url);
-// A comment of the run `run` on an issue, one per marker; its address.
-export const comment = (run, cwd, issue, mark, body) => lookingAgain(Effect.gen(function* () {
+// A comment of the run `run` on an issue, one per marker; its address. `before`: what has to hold right before it goes out, also for the second time.
+export const comment = (run, cwd, issue, mark, body, before = Effect.void) => lookingAgain(Effect.gen(function* () {
     const at = yield* signedIn(cwd);
     const { url, ...sent } = yield* saidOn(run, at, issue, mark);
     if (url) return url;
+    yield* before;
     const text = yield* vouchedFor(run, issue, mark, marked(body, mark), sent);
     const made = yield* gh(at, "issue", "comment", issue, "--body", text);
     yield* answered(issue, text, made);

@@ -4,6 +4,7 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { runFiles } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { validPair } from "./pair.mjs";
 
 const S = Schema;
 const fields = { base: S.String, head: S.String, description: S.String, format: S.Literals(["png", "txt"]) };
@@ -12,14 +13,6 @@ export const Comparison = S.Struct({ ...fields, folder: S.String, before: S.Stri
 export const Published = S.Struct({ ...fields, sha: S.String });
 
 export const folderFor = (run, round) => join(runFiles(run), "comparison", String(round));
-const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
-const MARKS = ",.:!?…()+−–—'-";
-const plain = new RegExp(`^[\\p{L}\\p{M}\\p{N} ${MARKS}]+$`, "u");
-export const DESCRIPTION = `up to 180 characters: letters, digits, spaces and ${[...MARKS].join(" ")}`;
-export const validPair = ({ base, head, description, format }) =>
-  sha(base) && sha(head) && base !== head && ["txt", "png"].includes(format) &&
-  typeof description === "string" && description.trim() && description.length <= 180 && plain.test(description);
-export const validPublished = (pair) => pair && sha(pair.sha) && validPair(pair);
 
 // A board answer or an epic rebuilding a neighbour can leave this repository untouched.
 export const keepPair = (previous, current) =>

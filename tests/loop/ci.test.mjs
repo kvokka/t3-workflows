@@ -305,12 +305,34 @@ test("the last CI of an epic and of a program runs once, also where the server h
       const [failed, dirty] = await gate(name);
       assert.match(failed, /exit 42/, name);
       assert.equal(dirty, 1);
+      if (seen && !i) {
+        // What a person writes there since has no place in the run, so its error has no command to accept that.
+        write("fixture", "mine");
+        const said = await gate(name).then(JSON.stringify, ({ message }) => message);
+        assert.match(said, /found program\/a at \w+ with 2 uncommitted paths\. Move your work away, then run t3 workflow resume \w+$/);
+        git("restore", "fixture");
+      }
       if (!seen) for (const [key, { logs, first }] of records) if (key.startsWith("scripts/")) records.set(key, { logs, first, at: first });
     }
     assert.equal(readFileSync(runs, "utf8"), "run\n");
     rmSync(join(worktree, "report"));
     records.clear();
   }
+});
+
+test("the last CI that a lost server had left at work is waited for, and what it leaves is its own", async () => {
+  git("switch", "-qc", program);
+  const [runs, over] = ["still-runs", "still-over"].map((name) => join(root, name));
+  commitGate([{ name: "ci", command: `echo run >>'${runs}'; echo half >report; while ! test -e '${over}'; do sleep .02; done` }]);
+  provenTo(worktree, program);
+  const gate = () => recheck({ id: "still" }, program, { repo: "platform", worktree, head: head(), creator: program }).run().then(({ failed, left }) => [failed, left.dirty]);
+  const first = gate();
+  while (!existsSync(join(worktree, "report"))) await setTimeout(10);
+  const second = gate();
+  await setTimeout(200);
+  writeFileSync(over, "");
+  for (const [failed, dirty] of await Promise.all([first, second])) assert.deepEqual([/failed CI/.test(failed), dirty], [true, 1]);
+  assert.equal(readFileSync(runs, "utf8"), "run\n");
 });
 
 test("a script that never began, as the store or its shell failed, says nothing about the files that are there later", async (t) => {

@@ -8,7 +8,7 @@ import { discardCopy, workingCopy } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { ancestor } from "../runs/ownership.mjs";
-import { validPair } from "./comparison.mjs";
+import { validPair } from "./pair.mjs";
 
 const S = Schema;
 export const FILE_LIMIT = 500 * 1024;

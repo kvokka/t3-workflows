@@ -6,9 +6,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
-import { attempts, pauseAfter } from "../engine/network.mjs";
+import { attempts, patiently } from "../engine/network.mjs";
 import { forPeople, hide, withoutCredentials } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
@@ -54,14 +53,8 @@ export const ghResult = (at, args, known) => Effect.gen(function* () {
   const named = args[0] !== "api" || args.some((arg) => /\{(?:owner|repo)\}/.test(arg));
   const tokens = tokensOf(token);
   const env = { ...envWith(tokens), ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }) };
-  let said, tries = 1;
-  for (; ; tries++) {
-    said = yield* exec("gh", args, cwd, env);
-    const pause = said.code && looks(args) ? pauseAfter(tries, said.out) : undefined;
-    if (pause === undefined) break;
-    yield* Effect.promise(() => delay(pause));
-  }
-  const { code, out, stdout } = said;
+  const call = exec("gh", args, cwd, env);
+  const { code, out, stdout, tries = 1 } = yield* looks(args) ? patiently(call) : call;
   // A number is no token, and an answer in JSON can have the same digits.
   const shown = (text) => hide(text, Object.values(tokens).filter((value) => !/^\d+$/.test(value)));
   return { code, tries, out: shown(out), stdout: shown(stdout) };

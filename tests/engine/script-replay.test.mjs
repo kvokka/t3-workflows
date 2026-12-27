@@ -47,6 +47,7 @@ const worker = `
   import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
   import { prepareWorktree } from "${new URL("../../workflows/src/runs/worktrees.mjs", import.meta.url)}";
   const cwd = process.cwd();
+  process.env.HOME = process.env.TMPDIR; // that of the test, in place of one for this process alone
   if (process.argv[1] === "setup") await prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
   else if (process.argv[1].includes("GH_TOKEN")) await runScript(process.argv[1], cwd, { env: { HOME: process.env.HOME, PATH: process.env.PATH, GH_TOKEN: "synthetic-build" },
     seconds: 10, secrets: ["GH_TOKEN"], keep: { folder: cwd + "-logs", name: "stack-build" } }).run();

@@ -31,13 +31,15 @@ export const checkPush = async (path, tries = 1) => {
   if (code === 0) return;
   const lines = stderr.split("\n").filter((line) => line.trim());
   if (code === 124 || code === 137) throw new Error(`A push from ${path} to its origin takes longer than the ${SECONDS} seconds a run gives it, its pre-push hook included`);
-  const said = lines.find((line) => /^(?:fatal|remote): | ! \[/.test(line));
+  // Git says of a failure of SSH no more than that it could not read.
+  const ssh = lines.find((line) => /^(?:ssh: |kex_|Connection |[^\s:]+@[^\s:]+: Permission denied)/.test(line));
+  const said = ssh ?? lines.find((line) => /^(?:fatal|remote): | ! \[/.test(line));
   const pause = pauseAfter(tries, said);
   if (pause !== undefined) return delay(pause).then(() => checkPush(path, tries + 1));
   // Git says no more than this after a hook that refused.
   if (!said && lines.at(-1)?.startsWith("error: failed to push some refs"))
     throw new Error(`The pre-push hook of ${path} refuses a push to its origin: ${lines.slice(-4, -1).join(" · ") || "it gave no reason"}`);
-  const help = said?.includes("github.com") ? ". `gh auth setup-git` gives Git the account of gh" : "";
+  const help = !ssh && said?.includes("github.com") ? ". `gh auth setup-git` gives Git the account of gh" : "";
   throw new Error(`Git cannot push from ${path} to its origin: ${said ?? lines.at(-1) ?? code}${attempts(tries)}${help}`);
 };
 

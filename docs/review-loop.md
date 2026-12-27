@@ -171,7 +171,7 @@ Pass these fields as JSON to `t3 workflow start review-loop`. Give paths in abso
 | `base` | `HEAD`, or the base of the continued run | The commit from which the reviewer reads the change |
 | `continue` | None | The ID of an ended run |
 | `ci` | The script `ci` in `t3.json` | A command that replaces full CI in this run |
-| `issue` | None | The address of an issue. It gets the start, the questions, and a cancellation, but no final report |
+| `issue` | None | The address of an issue. It gets the start, the questions, and a cancellation, but no final report. If you close it, the loop ends before its next round |
 | `ciCycles` | `15` | The most runs of full CI. A positive integer |
 | `reviews` | `3` | The most reviews. A positive integer |
 | `roles` | [The settings](settings.md) | Other clients, models or efforts for `coder`, `reviewer` and `summarizer`, such as `{"reviewer":{"model":"sonnet"}}` |

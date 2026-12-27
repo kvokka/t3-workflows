@@ -1,7 +1,7 @@
 // A loop of an epic that somebody cancels, or that comes to its limit, in the middle of its work. The next one gets what the one before had: a
 // commit that nobody can test yet, the result of a check while another one ran, and what the owner said.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
@@ -49,7 +49,7 @@ const scene = () => {
       ...(!more.continue && { task: "Work" }), ...more };
     const said = await history.run(loop.body(input, { id })).then(({ disposition }) => disposition, ({ message }) => message);
     s.journal = history.journal;
-    if (/then run t3 workflow resume \w+$/.test(said)) {
+    if (/then run t3 workflow resume \w+/.test(said)) {
       s.paused = { id, history };
       return said;
     }
@@ -100,11 +100,24 @@ test("where Engineering Principles refuses every session at the last commit, the
   s.cut = "coder-1/idle";
   assert.equal(await s.play("first", { "coder-1": () => { s.commit({ "mise.toml": '[env]\nCI_BUDGET_SECONDS = "soon"\n' }); writeFileSync(join(s.project, "draft"), "work"); } }), "cancelled");
   let mended = false;
-  const repair = () => { mended = true; s.commit({ "mise.toml": '[env]\nCI_BUDGET_SECONDS = "180"\n' }); };
+  const repair = () => {
+    mended = true;
+    writeFileSync(join(s.project, "mise.toml"), '[env]\nCI_BUDGET_SECONDS = "180"\n');
+    git(s.project, "commit", "-qm", "fix: the budget", "mise.toml");
+  };
   for (let i = 0; i < 2; i++) assert.match(await s.play("second", {}, { continue: "first" }), new RegExp(`must be a positive integer in seconds\\. No session can start in ${s.project} until somebody repairs that\\. Commit the repair there, then run t3 workflow resume second$`));
   repair();
-  assert.equal(await s.play("second", {}, { continue: "first" }), "passed");
+  // The repair is theirs, and what else they do there waits for their word as before any session.
+  const draft = join(s.project, "draft");
+  renameSync(draft, join(dir, "draft"));
+  assert.match(await s.play("second", {}, { continue: "first" }), /Put the files of the run back, then run t3 workflow resume second/);
+  renameSync(join(dir, "draft"), draft);
+  writeFileSync(join(s.project, "personal"), "mine");
+  assert.match(await s.play("second", {}, { continue: "first" }), /Move your work away, then run t3 workflow resume second/);
+  rmSync(join(s.project, "personal"));
+  assert.equal(await s.play("second", { "coder-1": () => { s.commit({}); } }, { continue: "first" }), "passed");
   assert.ok(mended && s.briefs["coder-1"] && !s.briefs["coder-1"].includes("can't be tested"));
+  assert.equal(git(s.project, "status", "--porcelain"), "");
   assert.equal(git(s.project, "show", "HEAD:draft"), "work");
 });
 
@@ -134,6 +147,17 @@ test("a reviewer that takes over from an invalid one gets what the owner said to
     "reviewer-1-again": () => ({ outcome: "failed", reason: "the agent's result did not fit: score", thread: { threadId: "first-reviewer-1-again" } }),
   }), "passed");
   for (const name of ["reviewer-1-again", "reviewer-1-fresh", "summary"]) assert.match(s.briefs[name], /Reject any export without a header/, name);
+});
+
+test("the reason of a stop reaches the summary and the next loop", async () => {
+  for (const failing of [false, true]) {
+    const s = scene();
+    T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "Use CSV only." } });
+    assert.match(await s.play("first", { "coder-1": () => failing ? { outcome: "failed", reason: "the agent could not be started: no seat" } : { status: "blocked", question: "Which format?" } }), /^the owner ended the run/);
+    if (!failing) assert.match(s.briefs.summary, /Use CSV only/);
+    assert.equal(await s.play("second", {}, { continue: "first" }), "passed");
+    assert.ok(Object.values(s.briefs).every((brief) => brief.includes("Use CSV only.")));
+  }
 });
 
 test("what the owner says stays with the run also where somebody cancels it at the look whether the failed session has stopped", async () => {

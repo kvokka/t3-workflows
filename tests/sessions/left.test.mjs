@@ -301,7 +301,7 @@ test("a session whose end nobody could see at first gives the next attempt its o
     const shown = { threadId: "writer", activeRunId: null, updatedAt: "" };
     let looks = 0, started = 0;
     commands.threads.writer = () => {
-      if (++looks > 1) return { ...shown, status: "failed" };
+      if (++looks > (unseen ? 1 : 3)) return { ...shown, status: "failed" }; // a look goes out three times
       return unseen ? { ...shown, status: "waiting", pendingBackgroundTasks: [{ taskId: "saving" }] } : refused("HTTP 503");
     };
     T3.agent = history.agent(() => {
@@ -397,7 +397,7 @@ test("a draft that somebody deletes before the run can confirm the end of a fail
       checkout.at = await tree(project).run();
     }
     let looks = 0, started = 0, updatedAt;
-    commands.threads.writer = () => started === attempts && ++looks === 1 ? refused("HTTP 503") : { threadId: "writer", activeRunId: null, status: "failed", updatedAt };
+    commands.threads.writer = () => started === attempts && ++looks <= 3 ? refused("HTTP 503") : { threadId: "writer", activeRunId: null, status: "failed", updatedAt };
     T3.agent = history.agent(() => {
       if (++started > attempts) return { outcome: "done", value: "done", thread: { threadId: "next" } };
       writeFileSync(file, "draft");

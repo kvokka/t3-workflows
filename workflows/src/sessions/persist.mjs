@@ -1,6 +1,7 @@
 // T3 retries a cut-short turn after interrupting it, and asks for corrections on the original
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { exec } from "../engine/exec.mjs";
+import { patiently } from "../engine/network.mjs";
 import { publicStep, runLink } from "../engine/links.mjs";
 import { forPeople, parsed } from "../engine/secrets.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
@@ -33,7 +34,7 @@ const diagnosis = ({ thread, reason }) =>
   Effect.gen(function* () {
     const id = thread?.threadId;
     if (!id) return { details: reason || "No reason recorded.", dead: false };
-    const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "20"]);
+    const shown = yield* patiently(exec("t3", ["thread", "show", id, "--json", "--messages", "20"]));
     const details = `${reason}, in the thread ${id}.`;
     if (shown.code !== 0) return { details: `${details} Its thread cannot be read.`, dead: false };
     const { thread: state, error, messages = [] } = parsed("t3 thread show", shown.stdout);
@@ -63,7 +64,7 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
       facts: [runLink(runId, `Open run ${runId} in T3`)],
       choices,
     }, `## ${who}\n\n${details}\n\n${where}`);
-    return !large && Option.isSome(answer) && answer.value.choice === "again" ? answer.value.reason?.trim() ?? "" : null;
+    return { again: !large && Option.isSome(answer) && answer.value.choice === "again", word: Option.isSome(answer) ? answer.value.reason?.trim() ?? "" : "" };
   });
 
 // A failure with a thread needs a fresh check after the owner's answer.
@@ -101,14 +102,14 @@ export const persist = (name, start, tell, first) =>
       const kind = failureOf(result);
       const correct = kind === "Result missing or invalid" && result.thread?.threadId;
       const automatic = n === 1 && dead && kind === "Session interrupted";
-      const word = automatic ? "" : yield* stuck(`${name}/stuck-${n}`, tell, kind, details, correct);
+      const { again, word } = automatic ? { again: true, word: "" } : yield* stuck(`${name}/stuck-${n}`, tell, kind, details, correct);
       // That look at the session can pause the run, and somebody can cancel it there.
       if (word) {
         words.push(word);
         yield* tell.heard?.(`${name}/stuck-${n}`, word) ?? Effect.void;
       }
       if (!automatic) yield* checkTurn(`${name}/attempt-${n}`, result);
-      if (word === null) return null;
+      if (!again) return null;
       const more = correct
         ? `Do not redo the work. Submit only the corrected result of the work already done. ${result.reason}`
         : "\n\n## Previous attempt\n\nContinue from its work. Check the tree first and avoid repeating completed actions. " +

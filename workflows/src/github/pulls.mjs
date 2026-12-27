@@ -6,7 +6,7 @@ import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
-import { amend, createdAfter, noteText, sending, textAt } from "./texts.mjs";
+import { amend, createdAt, noteText, sending, textAt } from "./texts.mjs";
 
 const S = Schema;
 
@@ -52,6 +52,7 @@ const VIEW = `query($owner: String!, $name: String!, $url: URI!) {
 // gh resolves the target from the checkout independently of the supplied PR URL.
 const queryPulls = (cwd, query, variable, ...flags) =>
   json(cwd, "api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "name={repo}", "-f", variable, ...flags);
+const LANDED = ["OPEN", "MERGED"]; // a person can merge one as soon as it is ready
 const matches = (p, target, branch, states = ["OPEN"]) =>
   states.includes(p.state) && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
   target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
@@ -76,11 +77,13 @@ export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) 
     const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
     const open = list.find((p) => matches(p, target, branch));
     if (!open) {
+      const merged = list.find((p) => p.headRefOid === head && matches(p, target, branch, ["MERGED"]));
+      if (merged) return merged.url;
       const own = list.filter((p) => p.headRepository?.id === target.id && p.headRefName === branch), numberOf = ({ url }) => Number(url.split("/").at(-1));
-      // The reply to its creation can have got lost, and by now a person can have closed it or given it another target.
-      const after = yield* createdAfter(place);
-      const lost = after !== undefined && own.find((p) => numberOf(p) > after);
-      if (lost) return yield* mismatch(lost.url, branch, head);
+      // T3 can have lost the reply to its creation or the end of this step, and by now a person can have closed it or given it another target.
+      const before = yield* createdAt(place, words);
+      const made = own.find((p) => (p.url === before.url || numberOf(p) > before.after) && !matches(p, target, branch, ["MERGED"]));
+      if (made) return yield* mismatch(made.url, branch, head);
       yield* sending(cwd, place, undefined, words, words.body, Math.max(0, ...own.map(numberOf)));
       const url = yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
       yield* noteText(place, url, words);
@@ -110,7 +113,7 @@ export const forgetPulls = (run) => publication(run).delete;
 export const stillReady = (branch, pulls) => Effect.gen(function* () {
   for (const { path, head, url } of pulls) {
     const { data: { repository: target, resource: now } } = yield* queryPulls(path, VIEW, `url=${url}`);
-    if (now?.url !== url || now.headRefOid !== head || now.isDraft || !matches(now, target, branch, ["OPEN", "MERGED"]))
+    if (now?.url !== url || now.headRefOid !== head || now.isDraft || !matches(now, target, branch, LANDED))
       return yield* mismatch(url, branch, head, "ready or merged");
   }
 });
@@ -141,7 +144,7 @@ export const setPulls = (run, branch, given, backToDraft) =>
     yield* entry.set(tracked);
     const read = ({ path, head, url }) => Effect.gen(function* () {
       const { data: { repository: target, resource: open } } = yield* queryPulls(path, VIEW, `url=${url}`);
-      if (!target || open?.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
+      if (!target || open?.url !== url || !matches(open, target, branch, draft ? undefined : LANDED) || open.headRefOid !== head)
         return yield* mismatch(url, branch, head);
       return { ...open, target };
     });

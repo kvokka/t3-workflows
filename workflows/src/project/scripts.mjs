@@ -62,5 +62,8 @@ export const gateIn = async (cwd, commit, compare = false) => {
 // Every project of a run has a gate and limits for it at the commit the run starts from.
 export const checkGates = async (projects) => {
   for (const [name, { path, base }] of Object.entries(projects))
-    await Promise.all([gateIn(path, base), budgetsIn(path, base)]).catch((cause) => { throw new Error(`${name} at ${base}: ${cause.message}`, { cause }); });
+    await Promise.all([gateIn(path, base), budgetsIn(path, base)]).catch((cause) => {
+      const { forPerson, advice } = cause;
+      throw Object.assign(new Error(`${name} at ${base}: ${cause.message}`, { cause }), { ...(forPerson && { forPerson }), ...(advice && { advice }) });
+    });
 };

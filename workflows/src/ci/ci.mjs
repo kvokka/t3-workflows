@@ -11,7 +11,7 @@ import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { noted } from "../runs/checkouts.mjs";
-import { afterThis, asLeft, asRecorded, foundAfter, onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterThis, asLeft, asRecorded, foundAfter, onBranch, privateDir, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -100,28 +100,32 @@ const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end
 // attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `known`: that of one which ended, where T3 has lost no more than
 // the result of this step, with the worktree `was` right after it. `again`: whether an earlier attempt has begun.
 const runIn = (id, { start, judged, gone, known, was = start, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
+  if (known) yield* ended(known.log, was, known); // the run that goes on after a cancellation needs the same
   if (gone ?? known) return { run: gone ?? known, end: start, stable: unchanged(judged, was) };
   yield* starting(log);
   const run = yield* logged(id, command, log, setup, start, seconds, prints);
   const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, run));
   return { run, end, stable: unchanged(start, end) && unchanged(judged, end) };
 });
+// As `asRecorded`, for the last CI: nobody can leave a change there to the run.
+const asWas = (id, { clean: _, ...place }, at) => asLeft(id, Effect.mapError(onBranch({ ...place, branch: at.branch, left: at }, at.head), (cause) => Object.assign(cause, { work: undefined })));
 // The signals by which a server or a person stops a script. By any other end it has said something of the project.
 const STOPPED = [129, 130, 137, 143];
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   // T3 can have stopped after the script and before the result of this step. Nothing of the run has changed the worktree since then.
   const { begun, first, at: known = at, over, ran, starting, ended } = yield* scriptOf(run, name);
-  // The shell of a script writes down its end also where the server has gone.
+  // The shell of a script writes down its end also where the server has gone. The script can still be at work.
+  if (begun && !over) yield* asLeft(run, privateDir(setup.worktree));
   const how = over || !begun ? ran : (yield* traceOf(begun)).ran;
   const whole = how && (how.timedOut || !STOPPED.includes(how.code));
   const { found: start, yes } = yield* (!at && !whole ? Effect.map(asLeft(run, onBranch(setup, head)), (found) => ({ found }))
-    : begun && !over ? foundAfter(run, setup, known, begun) : Effect.map(asRecorded(run, setup, known), (found) => ({ found })));
+    : begun && !over ? foundAfter(run, setup, known, begun) : Effect.map(at ? asRecorded(run, setup, known) : asWas(run, setup, known), (found) => ({ found })));
   const judged = first ?? start;
   // By the word of a person the worktree can be another one than the script left. And what a green one left there, a person can have taken away before the run saw it.
   const sure = whole && !yes && (over || how.code !== 0 || !unchanged(judged, start));
   return {
     start, judged, again: !!begun, ...(sure && { known: { ...how, log: begun }, was: over ? known : start }),
-    ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
+    ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...how, log: begun } }),
     // The next attempt of this step needs the one, and the next run the other.
     starting: (log) => at ? T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))) : starting(log, start, judged),
     ended: (log, left, how) => T3.store.transaction(Effect.andThen(ended(log, left, judged, how), noted(run, setup, left))),

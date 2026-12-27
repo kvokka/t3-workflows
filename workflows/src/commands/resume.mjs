@@ -86,6 +86,8 @@ const strayedFrom = (self, branch, { run, at, cwd, there }) => Effect.gen(functi
   return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, ${where}. ` +
     `${back}, then run t3 workflow resume ${self}. If the new epic can go on without it, first run ${command}`)));
 });
+// The worktrees whose uncommitted work the command `run` has put into a stash, for its answer.
+export const stashedBy = (run) => T3.store.entry(`stashes/${run}`, S.Array(S.String));
 // The work those epics of one issue, newest first, left in the repositories of `project`, by repository; null
 // when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
 // own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
@@ -110,6 +112,7 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
       yield* beforeTaking(self, cwd, branch, current);
       if (owned) {
         yield* shelve(cwd, current, self);
+        if (current.dirty) yield* stashedBy(self).update((known) => [...new Set([...(Option.getOrNull(known) ?? []), cwd])]);
         yield* stashed(self, { worktree: cwd, branch });
       } else if (current.dirty) {
         const ignored = yield* ignoredBefore(cwd, branch, current);

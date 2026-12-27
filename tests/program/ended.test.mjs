@@ -57,6 +57,24 @@ test("an instruction after an outage has the goal looked at again, and the progr
   assert.deepEqual([p.reads.length, p.pull.isDraft, p.told()], [2, false, 1]);
 });
 
+test("an instruction that comes while the word of the end waits for GitHub is read before the program tells its end, and gets its receipt after a fault", async () => {
+  const p = await reached();
+  p.heal();
+  const { on } = p.hub;
+  const down = new Set(["comment", "receipt"]);
+  p.hub.on = (args, go) => {
+    const line = args.join(" ");
+    const call = args[1] === "comment" && line.includes(DONE) ? "comment" : line.includes("addReaction") ? "receipt" : "";
+    if (!down.delete(call)) return on(args, go);
+    if (call === "comment") p.asked = p.hub.comment(p.issue, "Keep CSV.", { author: { login: "owner" }, viewerDidAuthor: false });
+    return refused("HTTP 503");
+  };
+  assert.equal(await p.go(), "Export complete");
+  assert.match(p.reads[1], /Keep CSV/);
+  assert.deepEqual([p.reads.length, p.told(), down.size], [2, 1, 0]);
+  assert.ok(p.asked.reactionGroups.some(({ content, viewerHasReacted }) => content === "EYES" && viewerHasReacted));
+});
+
 for (const [what, change, says, undo] of [
   ["its pull request has another commit", (p) => { p.pull.headRefOid = "b".repeat(40); }, /must be ready or merged from this repository's program\/abcd1234 at/, (p) => { p.pull.headRefOid = p.head; }],
   ["somebody merged its pull request into another branch", (p) => Object.assign(p.pull, { state: "MERGED", baseRefName: "release" }), /must be ready or merged .* into its default branch/, (p) => Object.assign(p.pull, { state: "OPEN", baseRefName: "main" })],
@@ -164,4 +182,19 @@ test("a milestone planned again says of a build that left no work that it did, a
   const again = [...p.hub.issues.values()].flatMap(({ comments }) => comments.map(({ body }) => body)).find((body) => body.includes("is planned again"));
   assert.match(again, /ended stopped: .*\. It left no work\./);
   assert.doesNotMatch(again, /stays on/);
+});
+
+test("what the owner said to the architect of a milestone reaches the architect of the run that plans it again", async () => {
+  const p = product();
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    if (briefs.length === 1) return { outcome: "failed", reason: "the agent could not be started: no seat" };
+    return { outcome: "done", value: { done: false, title: "", task: "", note: "", question: "Which columns?" } };
+  });
+  T3.ask = (name) => Effect.succeed({ value: name === "milestone-1/stuck-1" ? { choice: "again", reason: "Use CSV." } : { choice: "stop" } });
+  await assert.rejects(p.play({ milestones: 1 }), /owner/);
+  const { length } = briefs;
+  await assert.rejects(next(p), /owner/);
+  assert.match(briefs[length], /after a session gave no result: Use CSV\./);
 });

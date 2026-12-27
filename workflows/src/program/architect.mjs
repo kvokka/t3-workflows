@@ -37,7 +37,7 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
-    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept } = c;
+    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept, closed, closing } = c;
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Map();
@@ -68,9 +68,16 @@ export const architect = (c) =>
     }, (read) => lookingAt(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
       asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
-    const answers = []; // what the owner answered in T3 on this milestone, for the reviewers
+    // What the owner answered in T3 on this milestone, for the reviewers and for the run that plans it again.
+    const held = T3.store.entry(`${branch}/answers/m${n}`, S.String);
+    const before = yield* step("answers", { returns: S.NullOr(S.String), retry: READ_RETRY }, Effect.map(held.get, Option.getOrNull));
+    const answers = before ? [before] : [];
+    const keep = (name, answer) => {
+      answers.push(answer);
+      return step(`${name}/kept`, { returns: S.Void }, held.set(answers.join("\n")));
+    };
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where,
-      heard: (_, word) => Effect.sync(() => { answers.push(`- the owner, after a session gave no result: ${word}`); }) };
+      heard: (name, word) => keep(name, `- the owner, after a session gave no result: ${word}`) };
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
@@ -122,7 +129,7 @@ export const architect = (c) =>
               repos: bullets(Object.entries(setup.repos).map(([name, path]) => `\`${name}\`: \`${path}\``)) || "(none but this one)",
               built: prompts[setup.loop ? "by-loop" : "by-epic"],
               stand: stands ? "" : prompts.stand,
-              said: comments(),
+              said: [comments(), ...answers].join("\n"),
               quiet: QUIET,
               commits: commitsOf(PROGRAM, run.id, issue),
             }));
@@ -188,6 +195,7 @@ export const architect = (c) =>
             publicStep(run.id, `completion-${k}`, "Goal review found gaps"));
         heard = reconsider(yield* read(`heard-review-${k}`));
         if (heard) return heard;
+        if (yield* closed(`open-done-${k}`)) return { stop: closing[0], notice: closing[1] };
         const note = [draft.note.trim(), reached.coverage, ...found.missing].join("\n\n");
         const delivery = yield* land(reached, note, k, shown, messages);
         return reconsider(delivery.pending) ?? { plan: { ...draft, pulls: delivery.pulls, note } };
@@ -243,7 +251,7 @@ export const architect = (c) =>
         }, open ? where : `${execution(draft)}\n\n${where}`);
         const choice = Option.getOrNull(answer)?.choice;
         if (choice === "stop") return { stop: open ? "the owner ended the program." : `the owner ended the program at the plan of milestone ${n}.` };
-        if (choice === "answer") answers.push(open
+        if (choice === "answer") yield* keep(`owner-${what}-${k}`, open
           ? `- the owner, asked by the architect "${open}": ${answer.value.reason}`
           : `- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution(draft)}\n</plan>\n  answered: ${answer.value.reason}`);
         // A question withdrawn unanswered: the architect decides its own, and a plan stands approved, as an epic's does.

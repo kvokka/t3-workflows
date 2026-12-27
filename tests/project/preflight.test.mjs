@@ -11,6 +11,7 @@ import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { comment } = await import("../../workflows/src/github/comments.mjs");
 const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
+const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const { programIssue } = await import("../../workflows/src/program/issue.mjs");
 const { goesOnFrom } = await import("../../workflows/src/program/preflight.mjs");
@@ -228,6 +229,34 @@ test("a history that a run would refuse is refused here with the same words", as
   await refused(/Restore the place of api in engineering\/platform\.toml/);
   hub.comment(issue, "<!-- t3 program p bases platform=wrong -->");
   await refused(/Invalid or conflicting starting records for program\/p/);
+});
+
+test("the look and the run refuse the same milestones on the issue, and pass one that was dropped", async (t) => {
+  const { api, hub, look, record, resume, shop } = product(t);
+  for (const path of [shop, api]) {
+    git(path, "branch", branch);
+    git(path, "push", "-q", `${path}.git`, branch);
+  }
+  record("platform", head(shop), ".");
+  record("api", head(api), "../api");
+  const part = (n, fields) => hub.issue(`${hub.url}/issues/${n + 1}`, { parent: issue, viewerDidAuthor: true, title: `Milestone ${n}`, body: `Task\n\n<!-- t3 program p m${n} -->`, ...fields }).url;
+  const merged = (heads) => `Done\n\n${closureMark("p", "m1", "merge", false, heads.map(([repo, sha]) => ({ repo, head: sha })), null, null)}`;
+  for (const [seed, message] of [
+    [() => [part(2)], /Incomplete milestone history on \S+issues\/1$/],
+    [() => [part(1, { state: "CLOSED", stateReason: "COMPLETED" })], /Cannot verify the accepted commits of milestone 1: \S+issues\/2/],
+    [() => {
+      const url = part(1, { state: "CLOSED", stateReason: "COMPLETED" });
+      hub.comment(url, merged([["platform", head(shop)], ["api", commit(api, "unmerged")]]));
+      return [url];
+    }, /^Error: api: \w{40} must be reachable on both program\/p and origin\/program\/p$/],
+  ]) {
+    const parts = seed();
+    await assert.rejects(resume(), message);
+    await assert.rejects(look({ issue }), message);
+    for (const url of parts) hub.issues.delete(url);
+  }
+  part(1, { state: "CLOSED", stateReason: "NOT_PLANNED" });
+  assert.deepEqual([(await look({ issue })).issue, (await resume()).milestone], [issue, 2]);
 });
 
 test("the look and the run count the same records, whatever else the account wrote: by the store, by the key without it, and with neither both refuse", async (t) => {

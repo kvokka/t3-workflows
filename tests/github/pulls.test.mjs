@@ -183,6 +183,55 @@ test("epic: one that could not tell its end tells nothing once a pull request ha
   }
 });
 
+for (const type of ["epic", "program"]) test(`${type}: a pull request that somebody merges while the next one can't become ready holds nothing back`, async (t) => {
+  const { finish, hub, journal } = await accepted(t, type);
+  hub.fail = "pr ready";
+  await assert.rejects(finish(), /unavailable/);
+  assert.deepEqual([hub.pulls.shop.isDraft, hub.pulls.api.isDraft, hub.reports], [false, true, []]);
+  hub.pulls.shop.state = "MERGED";
+  hub.fail = null;
+  await finish();
+  assert.deepEqual([hub.pulls.api.isDraft, hub.reports.length], [false, 1]);
+  // Nor does it get a second one where T3 has lost the end of the steps about it.
+  for (const name of [...journal.keys()].filter((name) => !name.startsWith("comparison-"))) journal.delete(name);
+  await finish();
+  assert.deepEqual(hub.writes.filter((write) => write.startsWith("pr create")), ["pr create api"]);
+});
+
+test("epic: a final comment that goes out again after a fault looks at the pull requests again first", async (t) => {
+  const { finish, heads, hub, later } = await accepted(t, "epic");
+  const { gh } = commands;
+  let down = true;
+  commands.gh = (args, options) => {
+    if (!down || args[1] !== "comment") return gh(args, options);
+    down = false;
+    hub.pulls.api.headRefOid = later;
+    return refused("HTTP 503");
+  };
+  await assert.rejects(finish(), /must be ready or merged from this repository's epic\/demo at/);
+  assert.deepEqual([hub.reports, records.has("run-results/epic")], [[], false]);
+  hub.pulls.api.headRefOid = heads.api;
+  await finish();
+  assert.equal(hub.reports.length, 1);
+});
+
+for (const [what, lose, change] of [
+  ["GitHub's reply to its creation got lost", (gh) => (args, options) => args[1] === "create" ? (gh(args, options), refused("reply lost")) : gh(args, options), { state: "CLOSED" }],
+  ["T3 lost the end of the step that made it", (gh, journal) => (args, options) => {
+    if (args[1] === "ready") journal.delete("gh-pull-api");
+    return args[1] === "ready" ? refused("offline") : gh(args, options);
+  }, { baseRefName: "release" }],
+]) test(`epic: a pull request that a person closed or moved after ${what} gets no second one`, async (t) => {
+  const { finish, hub, journal } = await accepted(t, "epic");
+  const { gh } = commands;
+  commands.gh = lose(gh, journal);
+  await assert.rejects(finish(), /reply lost|offline/);
+  commands.gh = gh;
+  Object.assign(hub.pulls.api, change);
+  await assert.rejects(finish(), /must be open from this repository's epic\/demo/);
+  assert.deepEqual(hub.writes.filter((write) => write.startsWith("pr create")), ["pr create api"]);
+});
+
 test("a pull request that someone else made ready stays ready when the owner adds a requirement", async (t) => {
   const { branch, heads, hub, paths } = await accepted(t, "epic");
   const one = [{ path: paths.platform, head: heads.platform, url: hub.pulls.shop.url }];

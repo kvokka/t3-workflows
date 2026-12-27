@@ -11,10 +11,10 @@ import { fitsMarker, gh, originOf } from "../github/gh.mjs";
 import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
-import { PLATFORM } from "../project/platform.mjs";
+import { MAP, PLATFORM } from "../project/platform.mjs";
 import { checkGates } from "../project/scripts.mjs";
 import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
-import { forward, switchTo } from "../runs/worktrees.mjs";
+import { forward, goingAlong, switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
@@ -77,7 +77,9 @@ const candidates = (places, branch, epic, merging) =>
       yield* verifyMade(path, branch);
       const current = yield* tree(path);
       const switched = merging && current.branch === branch;
-      if (current.dirty || (!switched && current.branch !== epic.branch))
+      // An update of the submodules that a hook of one has cut short goes on with the merge.
+      const dirty = current.dirty && !(switched && (yield* goingAlong(path)));
+      if (dirty || (!switched && current.branch !== epic.branch))
         return yield* Effect.fail(withAdvice(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
       // Even an unchanged member may have a pending post-checkout hook.
       const accepted = switched && current.head === head;
@@ -116,7 +118,7 @@ const homeAll = ({ input, run, setup, branch, stored }) =>
       yield* verifyTree(project, worktree);
       yield* verifyMade(worktree, branch);
       const current = yield* tree(worktree);
-      if (current.branch === branch && !current.dirty) continue;
+      if (current.branch === branch && (!current.dirty || (yield* goingAlong(worktree)))) continue;
       const saved = stored.repos.find((r) => r.repo === repo)?.head;
       const { head } = yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` });
       // A person can have committed what no stash can keep. The branch has that as well.
@@ -174,25 +176,30 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
 // branch), the work is checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;
+    const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end, closed, closing } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
     const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.project, issue, id, n - 1, settings.commands.identity), (last) => last?.fell === true)));
-    const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || ownerPreview(input, milestone)));
+    // Without a usable map and gates neither a stand nor the next milestone can start, and the merge would fail.
+    const usable = stored?.repos.length ? yield* step.try(`usable-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.gen(function* () {
+      const { head } = stored.repos.find((r) => r.repo === PLATFORM);
+      if (yield* git(setup.places[PLATFORM], "diff", "--name-only", `refs/heads/${branch}`, head, "--", MAP)) yield* checkMap(input, head, setup);
+      yield* tryPromise(() => checkGates(Object.fromEntries(stored.repos.map((r) => [r.repo, { path: setup.places[r.repo], base: r.head }]))));
+    })) : null;
+    const unfit = usable?.outcome === "failed";
+    const look = stored !== null && (unfit || !!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || ownerPreview(input, milestone)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
     const bases = look ? yield* step(`diff-${at}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
       changesOf(c)) : {};
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // A failed writer or repair can leave a stand record and uncommitted work.
-    const eligible = changed.length
-      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.andThen(
+    const eligible = unfit ? usable : changed.length
+      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.asVoid(
         // The owner gets a question about it, so the run doesn't pause with the advice.
-        Effect.mapError(candidates(setup.places, branch, stored, false), (cause) => cause.forPerson ? cause : new Error(cause.message, { cause })),
-        // Without a usable gate neither a stand nor the next milestone can start.
-        tryPromise(() => checkGates(Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, { path: setup.places[repo], base: head }]))))))
+        Effect.mapError(candidates(setup.places, branch, stored, false), (cause) => cause.forPerson ? cause : new Error(cause.message, { cause }))))
       : null;
     const unavailable = eligible?.outcome === "failed";
     const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
@@ -223,7 +230,7 @@ export const settle = (c) =>
           (changed.length ? `${fell ? "merge" : "Merge"} ${fell ? "it" : `milestone ${n}`} into ${branch}, drop it` : "It left no changes to merge. Drop it") +
           ", or stop the program?",
         why:
-          (blocked
+          (unfit ? `no milestone can start from the commits of milestone ${n}, so the program can't take them.` : blocked
             ? `milestone ${n} could not be checked: ${blocked}, which is no fault of its work.`
             : passed && changes.length
               ? "the stand passed with commits made after review. You decide whether to take those commits."
@@ -235,7 +242,8 @@ export const settle = (c) =>
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
           "The closing comment on GitHub includes your reason for merging or dropping. Keep private details out.",
-          unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits, with a usable t3.json and mise.toml"),
+          unfit ? publicStep(c.run.id, `usable-${at}`, "A merge requires a usable map of the repositories, and a usable t3.json and mise.toml in each")
+            : unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
           shows.length && `## What its stand showed\n\n${bullets(heads)}`,
           fell && !unavailable && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,
@@ -279,6 +287,10 @@ export const settle = (c) =>
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
     yield* standDown(c, at);
+    if (choice === "merge" && (yield* closed())) {
+      const [reason, notice] = closing;
+      return yield* end(`${reason} ${milestone.title} is not merged${stored.repos.length ? `, its work is on ${stored.branch}` : ""}. ${where}`, "", notice);
+    }
     // The preview can be the first place a prerequisite is missing, including after QA delivery stopped the stand.
     if (choice === "again") return { choice, pinned: !!needsOwner };
     if (choice === "stop")

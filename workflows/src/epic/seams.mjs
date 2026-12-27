@@ -12,7 +12,7 @@ import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
-import { hasOpenGaps, seamReview, sideResult, treeOf } from "./schema.mjs";
+import { hasOpenGaps, planAnswersOf, seamReview, sideResult, treeOf } from "./schema.mjs";
 import { sideText, taskFor, withProviders } from "./text.mjs";
 
 const { title } = T3;
@@ -103,6 +103,8 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
         issue,
         thread: input.thread,
         where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
+        heard: (at, word) => step(`${at}/kept`, { returns: Schema.Void }, Effect.asVoid(planAnswersOf(run.id).update((prior) =>
+          [...new Set([Option.getOrNull(prior), `- the owner, after a session of \`${repo}\` on ${label} gave no result: ${word}`])].filter(Boolean).join("\n")))),
       }, first);
       return { name, first: start(name, ""), recover };
     };

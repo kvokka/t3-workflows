@@ -171,19 +171,25 @@ test("an origin that fails for a moment is asked again, and one that refuses is 
   esac
   exec '${real}' "$@"`);
   symlinkSync(REAL.map((folder) => join(folder, "grep")).find((file) => existsSync(file)), join(dir, "bin/grep"));
-  const tries = async (look, count, code) => {
+  const http = (code) => `fatal: unable to access 'https://github.com/o/shop.git/': The requested URL returned error: ${code}\n`;
+  const ssh = (cause) => `${cause}\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n`;
+  const tries = async (look, count, said) => {
     writeFileSync(calls, "");
     writeFileSync(faults, `${count}`);
-    writeFileSync(why, `fatal: unable to access 'https://github.com/o/shop.git/': The requested URL returned error: ${code}\n`);
-    const said = await look().catch(({ message }) => message);
-    return [said, readFileSync(calls, "utf8").length];
+    writeFileSync(why, said);
+    return [await look().catch(({ message }) => message), readFileSync(calls, "utf8").length];
   };
   for (const [look, answer] of [[() => tipOf(project, "main"), head], [() => hostOf([project], { pushes: true }).run(), "commits by t <t@example.org>"]]) {
-    assert.deepEqual(await tries(look, 2, 503), [answer, 3]);
-    const [down, all] = await tries(look, 9, 503);
-    assert.match(down, /returned error: 503 \(after 3 attempts\)/);
-    const [refusal, once] = await tries(look, 9, 403);
-    assert.match(refusal, /returned error: 403(?!.*attempts)/);
-    assert.deepEqual([all, once], [3, 1]);
+    for (const [passing, refusal] of [
+      [http(503), http(403)],
+      [ssh("ssh: connect to host github.com port 22: Connection timed out"), ssh("git@github.com: Permission denied (publickey).")],
+    ]) {
+      assert.deepEqual(await tries(look, 2, passing), [answer, 3]);
+      for (const [cause, count, attempts] of [[passing, 3, true], [refusal, 1, false]]) {
+        const [said, all] = await tries(look, 9, cause);
+        assert.ok(said.includes(cause.split("\n")[0].split(": ").at(-1)), said);
+        assert.deepEqual([all, said.includes("(after 3 attempts)")], [count, attempts]);
+      }
+    }
   }
 });

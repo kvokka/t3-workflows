@@ -2,7 +2,7 @@
 // Small scripts that refuse everything but a read play `t3`, `gh`, the clients and the plugin of Engineering Principles.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { requestOf } from "../support/records.mjs";
@@ -39,6 +39,7 @@ echo "No project at $4" >&2; exit 1\n`, 0o755);
 case "$*" in
   "issue view --help") echo "blockedBy, parent, subIssues"; exit;;
 esac
+test -e '${at("fault")}' && rm '${at("fault")}' && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
 test "$GH_REPO" = o/shop || { echo "gh was left to choose a repository" >&2; exit 1; }
 case "$*" in
   "repo view o/shop --json nameWithOwner,viewerPermission") test -e '${at("repository")}' && exec cat '${at("repository")}'
@@ -112,6 +113,13 @@ test("a platform that is ready passes for an epic and a program, and each line s
   const program = check(["--workflow", "program", "--goal", "PRD.md"]);
   assert.deepEqual([program.status, program.note, program.fail], [0, {}, {}]);
   assert.deepEqual([program.ok.plan, program.ok.stand], ["the goal is PRD.md", "stack-up and stack-down"]);
+});
+
+test("a fault of GitHub that passes fails no project", (t) => {
+  const { at, check, write } = ready(t);
+  write(at("fault"), "");
+  const { status, ok } = check(["--workflow", "program", "--goal", "PRD.md"]);
+  assert.deepEqual([status, ok.GitHub, existsSync(at("fault"))], [0, "o/shop, where gh may write", false]);
 });
 
 test("the plugin gets the commits of the other repositories, as in a run, and none for a review loop or a repository without the shared laws", (t) => {

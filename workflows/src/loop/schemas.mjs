@@ -1,7 +1,8 @@
 // What a review loop runs on: its input, the results of its sessions and the place it works in.
 import { Check } from "../ci/ci.mjs";
 import { closed } from "../engine/input.mjs";
-import { Comparison, DESCRIPTION, Proposal, validPair } from "../evidence/comparison.mjs";
+import { Comparison, Proposal } from "../evidence/comparison.mjs";
+import { DESCRIPTION, validPair } from "../evidence/pair.mjs";
 import { Tree } from "../git/tree.mjs";
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";

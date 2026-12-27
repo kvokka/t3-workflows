@@ -166,11 +166,22 @@ test("with an issue the loop says there that it started, asks there, names it in
   assert.ok(briefs["coder-1"].includes(`Refs: ${issue}\nT3-Run: review-loop issue`));
   await loop.onEnd({ project, issue, thread: "owner" }, { id: "issue", outcome: "cancelled", reason: "PRIVATE" }).run();
   const posted = hub.issues.get(issue).comments.map((comment) => comment.body);
-  assert.deepEqual(hub.calls.filter((call) => call.startsWith("issue ")).map((call) => call.split(" ", 3).join(" ")), Array(3).fill(`issue comment ${issue}`));
+  assert.deepEqual(hub.calls.filter((call) => call.startsWith("issue ") && call.includes(issue)).map((call) => call.split(" ", 3).join(" ")), Array(3).fill(`issue comment ${issue}`));
   const [started, asked, cancelled] = posted;
   assert.equal(plain(started), "Review loop `issue` started.\n\n<!-- t3 review-loop issue started -->");
   assert.match(asked, /Which pink\?.*A comment here does not answer it.*<!-- t3 ask issue owner-coder-1 -->$/s);
   assert.match(cancelled, /`issue` was cancelled.*Cancellation recorded.*<!-- t3 review-loop issue cancelled -->$/s);
   assert.doesNotMatch(cancelled, /PRIVATE/);
   assert.match(records.get("notifications/owner/issue/cancelled"), /`issue` was cancelled\n\nPRIVATE/);
+});
+
+test("a loop whose issue somebody closes hands no other round to a coder", async () => {
+  const closing = "https://github.com/o/web/issues/2";
+  T3.ask = () => Effect.sync(() => {
+    const { state } = hub.issues.get(closing);
+    hub.issues.get(closing).state = "CLOSED";
+    return { value: state === "OPEN" ? { choice: "answer", reason: "Hot pink" } : { choice: "stop" } };
+  });
+  await assert.rejects(run("closed", { task: "Paint", issue: closing }), /not passed: somebody closed \S+\/issues\/2, which ends the work on it\. The work is in /);
+  assert.deepEqual(Object.keys(briefs), ["coder-1", "summary"]);
 });

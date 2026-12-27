@@ -4,7 +4,7 @@ import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
-import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { asLeft, onBranch, privateDir, unlessMoved } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 import { budgetsOf, Ci, ciOf, ciOfProject } from "./ci.mjs";
 
@@ -12,6 +12,7 @@ import { budgetsOf, Ci, ciOf, ciOfProject } from "./ci.mjs";
 // result T3 has lost needs no other one, and what it left there is its own.
 export const onceReady = (run, { worktree, head, creator }, branch, name, effect) => Effect.gen(function* () {
   const { begun } = yield* scriptOf(run.id, name);
+  if (begun) yield* asLeft(run.id, privateDir(worktree)); // it can still be at work
   if (begun && (yield* traceOf(begun)).ran) return yield* effect;
   const ready = asLeft(run.id, onBranch({ worktree, branch, clean: true, creator }, head));
   return yield* Effect.andThen(ready, unlessMoved(ready, effect));

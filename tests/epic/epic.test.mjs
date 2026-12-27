@@ -240,7 +240,7 @@ const wavesOf = async ({ platform }, members, end, ctx) => {
   });
   const paths = { platform, ...members };
   const waves = loopsOf({
-    input: {}, run: { id: "parent" }, id: "trial", branch: "epic/trial", settings: await loadSettings(), refs: {}, plan, headline: "build",
+    endIfClosed: () => Effect.void, input: {}, run: { id: "parent" }, id: "trial", branch: "epic/trial", settings: await loadSettings(), refs: {}, plan, headline: "build",
     planned: git(platform, "rev-parse", "HEAD"), working: Object.keys(members),
     repos: Object.fromEntries(Object.entries(paths).map(([name, path]) => [name, { path }])),
     places: Object.fromEntries(Object.entries(paths).map(([name, path]) => [name, { path, base: "initial" }])),

@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec, traceOf } from "../engine/exec.mjs";
+import { patiently } from "../engine/network.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
 import { closeScratch, removeScratch, scratchOf } from "../engine/scratch.mjs";
@@ -33,7 +34,7 @@ export const findRun = (filter, match) => Effect.map(runsOf(filter, match), (run
 
 // Only the CLI gives a run's steps and whether its version is retired. What T3 says of a failure is for people.
 export const showRun = (runId) =>
-  Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), (shown) =>
+  Effect.flatMap(patiently(exec("t3", ["workflow", "show", runId, "--json"])), (shown) =>
     shown.code === 0 ? tryPromise(async () => {
       const { run, steps, ...more } = parsed("t3 workflow show", shown.stdout);
       return { ...more, run: told(run), steps: steps.map(told) };
@@ -187,7 +188,7 @@ export const idle = (thread, id) =>
 // background work of the thread ends. `busy`: called where something of it still is.
 export const lastWordOf = (id, busy = Effect.void) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
-  const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"]);
+  const shown = yield* patiently(exec("t3", ["thread", "show", id, "--json", "--messages", "0"]));
   const thread = shown.code === 0 ? parsed("t3 thread show", shown.stdout).thread : null;
   if (idle(thread, id)) return thread.updatedAt;
   if (thread) yield* busy;
@@ -252,7 +253,7 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
   return {
     begun, first, at, over, ran,
     starting: (log, at, first) => entry.set({ logs: [...logs, log], first, at }),
-    ended: (log, at, first, { code, timedOut, seconds }) => entry.set({ logs: [...logs, log], first, at, over: true, ran: { code, timedOut, seconds } }),
+    ended: (log, at, first, { code, timedOut, seconds }) => entry.set({ logs: [...logs.filter((one) => one !== log), log], first, at, over: true, ran: { code, timedOut, seconds } }),
   };
 });
 // The checkouts as the look after the session `name` found them, from before T3 has the result of that look. A second one compares.

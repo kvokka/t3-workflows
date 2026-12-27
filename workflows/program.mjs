@@ -15,7 +15,7 @@ import { bullets } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, sign } from "./src/github/issues.mjs";
+import { abandon, isClosed, sign } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { recordRestart, remember } from "./src/github/saved-input.mjs";
@@ -121,6 +121,11 @@ export default workflow(
       if (input.thread) yield* subject({ threadId: input.thread });
       const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id, settings);
       const issue = read.url;
+      // Whoever closes the issue ends the program. The run looks before each part of the work.
+      const closing = `Somebody closed ${issue}, which ends the program.`;
+      const reopen = "Somebody closed this issue. Open it again, then use `/t3 resume` to go on.";
+      const closed = (name) => isClosed(name, input.project, issue);
+      if (yield* closed("open")) return yield* refuse(issue, closing, reopen);
       const going = input.program && !input.chain;
       // Recovery can stop before the owner's new settings reach the issue.
       if (going) yield* recordRestart(run.id, input.project, issue, id, run.id);
@@ -232,12 +237,13 @@ export default workflow(
         `The program's work is on the branch ${branch} of every repository; the roadmap is ` +
         `${ROADMAP} in ${setup.worktree}. The program on GitHub: ${issue}`;
 
-      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept: (heads) => { ctx.accepted = heads; } });
+      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, closed, closing: [closing, reopen], accept: (heads) => { ctx.accepted = heads; } });
       if (milestone.done) {
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
       }
 
+      if (yield* closed("open-plan")) return yield* end(`${closing} Milestone ${n}, "${milestone.title}", is planned and not built. ${where}`, "", reopen);
       yield* title(`${m} ${milestone.title}`);
       const ticket = yield* step(
         `gh-milestone-${n}`,
@@ -339,6 +345,8 @@ export default workflow(
           status,
           asking,
           end,
+          closed: () => closed(`open-${n}-${round + 1}`),
+          closing: [closing, reopen],
         });
         if (settled.choice !== "again") break;
         checked.next.pinned = settled.pinned;
@@ -383,6 +391,7 @@ export default workflow(
         choice === "merge" ? pulls : undefined,
         `${reason} Use \`/t3 resume\` on this issue to continue.`,
       );
+      if (yield* closed("open-next")) return yield* finish(closing);
       if (left <= 1) return yield* finish(`The run's limit of milestones is reached. Start the program again with "program": "${id}" to go on.`);
       const next = yield* step(
         "next",

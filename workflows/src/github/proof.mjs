@@ -15,7 +15,8 @@ const S = Schema;
 
 const Request = S.Struct({ digest: S.String, after: S.Number, by: S.optional(S.String), url: S.optional(S.String), seen: S.optional(S.Literals(["text", "doubt", "other"])) });
 const Said = S.Struct({ of: S.String, after: S.Number, turn: S.Number, sent: S.Array(Request) });
-const Written = S.Struct({ said: S.optional(S.Array(Said)), mark: S.optional(S.String) });
+// `loose`: a run has made the issue for a parent and doesn't know yet that GitHub shows it there.
+const Written = S.Struct({ said: S.optional(S.Array(Said)), mark: S.optional(S.String), loose: S.optional(S.Boolean) });
 const entry = (issue) => T3.store.entry(recordsKey(issue), Written);
 const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOrNull(held) ?? {});
 const note = (issue, change) => Effect.map(entry(issue).update((held) => change(Option.getOrNull(held) ?? {})), Option.getOrNull);
@@ -59,7 +60,10 @@ export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningA
 export const beginIssue = (target, mark, after, words) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning)
   .update((begun) => ({ ...(Option.getOrNull(begun) ?? { word: randomUUID(), after }), words })), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.
-export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, mark }));
+export const noteIssue = (issue, mark, loose) => note(issue, ({ loose: _, ...known }) => ({ ...known, mark, ...(loose && { loose }) }));
+// The issues that runs made for a parent under a marker that `counts(mark)`, and that have maybe never come there.
+export const looseIssues = (counts) => Effect.map(T3.store.entries(RECORDS, Written), (all) =>
+  all.filter(({ value }) => value.loose && counts(value.mark)).map(({ key }) => decodeURIComponent(key.slice(RECORDS.length))));
 // The marker under which a run of this T3 made `issue`, by its store alone; "" without one.
 export const madeHere = (issue) => Effect.map(writtenOn(issue), ({ mark = "" }) => mark);
 // The word of its creation is out of its text.

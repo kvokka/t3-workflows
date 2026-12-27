@@ -7,7 +7,7 @@ import { READ_RETRY, step, toText, tryPromise } from "../engine/step.mjs";
 import { bullets, fill, numbered } from "../engine/text.mjs";
 import { pairText } from "../evidence/comparison.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
-import { comment, commented } from "../github/comments.mjs";
+import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
@@ -76,7 +76,8 @@ export const finishOf = (ctx, disposition, outcome) =>
         outcome = failure;
       }
     }
-    let notice = disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
+    let notice = ctx.withheld ? "somebody closed this issue. Open it again, then use `/t3 resume` to go on"
+      : disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
@@ -116,7 +117,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     let publication = "";
     let ready = false;
     const batch = []; // the pull requests made ready
-    if (issue && plan && input.push !== false) {
+    if (issue && plan && input.push !== false && !ctx.withheld) {
       const required = disposition === "passed";
       yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local base of the platform it needs.
@@ -179,15 +180,15 @@ export const finishOf = (ctx, disposition, outcome) =>
     }
     if (issue) {
       const told = marker("epic", run.id, "end", disposition);
-      // GitHub can have been away since the work was ready, and an earlier attempt can have told of it by then.
+      // GitHub can have been away since the work was ready.
       const still = Effect.gen(function* () {
-        if (input.parent || disposition !== "passed" || (yield* commented(run.id, input.project, issue, told))) return;
+        if (input.parent || disposition !== "passed") return;
         yield* verify();
         yield* stillReady(branch, batch);
       });
       yield* delivery(
         !input.parent && !lacking, "gh-end", S.String,
-        Effect.andThen(still, comment(
+        comment(
           run.id,
           input.project,
           issue,
@@ -199,7 +200,8 @@ export const finishOf = (ctx, disposition, outcome) =>
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
               : publication),
-        )),
+          still,
+        ),
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
       // and the program says where it stands.

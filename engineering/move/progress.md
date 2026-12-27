@@ -37,6 +37,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `acb1b29` | A program published a commit that its architect had made and the run had refused. No session got a comment that a person had put back to an earlier text |
 | `6c741d5` | A switch of a worktree with submodules broke the folder of another worktree |
 | `f16158c` | A program that went on published a plan that the run before had refused. A loop couldn't continue from a commit without a usable CI command |
+| `34aa7ce` | An outage of GitHub for some seconds stopped a run. A script went again from its start after the loss of the server, though it had ended |
 
 ### Next
 

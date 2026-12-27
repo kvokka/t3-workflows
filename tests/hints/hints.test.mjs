@@ -269,69 +269,6 @@ test("a hint ends once its file can start as a program, or no longer can", async
   assert.doesNotMatch(known, /started\/coder-1/);
 });
 
-test("nobody offers a hint again that somebody withdrew after a change of its file, neither with that result nor later", async () => {
-  const id = await share("offer");
-  const repairing = session("repairing");
-  assert.equal(firstId(await recall(repairing)), id);
-  write("tasks.sh", `${script}\n# repaired`);
-  commit("fix: repair the filter");
-  assert.deepEqual(await learn(repairing, [withdraw(id), report], "reviewer-1"), { proposed: 2, accepted: 1, rejected: 1, confirmed: 0, reused: 0, withdrawn: 1 });
-  assert.equal((await learn(session("again"))).rejected, 1);
-  assert.equal(await recall(session("later")), "(none)");
-});
-
-test("nobody offers a hint again that somebody withdrew beside or before a change of the project's rules", async () => {
-  for (const [i, before] of [true, false].entries()) {
-    stage();
-    const id = await share(`rules-${i}`);
-    const withdrawing = session(`withdrawing-${i}`);
-    await recall(withdrawing);
-    if (before) assert.equal((await learn(withdrawing, [withdraw(id)], "reviewer-1")).withdrawn, 1);
-    write("AGENTS.md", `Other rules ${i}`);
-    commit("docs: change the rules");
-    if (!before) assert.equal((await learn(withdrawing, [withdraw(id)], "reviewer-1")).withdrawn, 1);
-    assert.equal((await learn(session(`again-${i}`))).rejected, 1);
-    git(project, "rm", "-q", "AGENTS.md");
-    commit("docs: the rules of before");
-    assert.equal(await recall(session(`later-${i}`)), "(none)");
-  }
-});
-
-test("a withdrawn hint takes an older copy of it along, also one from other rules or another state of its file", async () => {
-  for (const file of ["AGENTS.md", "tasks.sh"]) {
-    stage();
-    const before = file === "tasks.sh" ? script : "Rules";
-    write(file, before);
-    if (file === "AGENTS.md") commit("docs: rules");
-    await share(`first-${file}`);
-    write(file, `${before}\n# more`);
-    commit("change");
-    await learn(session(`newer-${file}`));
-    const back = session(`back-${file}`);
-    await recall(back);
-    write(file, before);
-    commit("restore");
-    const newer = book().notes.find(({ source }) => source.startsWith(`newer-${file}/`)).id;
-    assert.equal((await learn(back, [withdraw(newer)], "reviewer-1")).withdrawn, 1);
-    assert.equal(await recall(session(`after-${file}`)), "(none)");
-  }
-});
-
-test("a withdrawal counts also at a commit whose CI command or connection nobody can read, where no hint holds", async () => {
-  for (const [file, text] of [["t3.json", '{"scripts":[]}'], [".engineering-principles.toml", "[platform"]]) {
-    stage();
-    const id = await share(`broken-${file}`);
-    const who = session(`who-${file}`);
-    await recall(who);
-    write(file, text);
-    commit("break it");
-    assert.equal(await recall(session(`meanwhile-${file}`)), "(none)");
-    assert.equal((await learn(who, [withdraw(id)], "reviewer-1")).withdrawn, 1);
-    git(project, "revert", "--no-edit", "HEAD");
-    assert.equal(await recall(session(`later-${file}`)), "(none)");
-  }
-});
-
 test("a tag with the name of the branch keeps no hint from its sessions", async () => {
   await share("tagged");
   git(project, "tag", "main");

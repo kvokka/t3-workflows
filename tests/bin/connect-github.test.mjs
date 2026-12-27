@@ -52,7 +52,8 @@ esac\n`, 0o755);
   write(file("sent"), "");
   write(file("bin/gh"), `#!/bin/sh
 case "$*" in
-  'api --paginate --slurp repos/'*'/hooks?per_page=100') cat '${home}/hooks';;
+  'api --paginate --slurp repos/'*'/hooks?per_page=100') test -e '${home}/fault' && rm '${home}/fault' && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+    cat '${home}/hooks';;
   'api --method '*' --input -') ${echoes ? `{ ${echoes}; } >&${echoTo}; exit 1` : "true"}; echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
   *) echo "unexpected gh $*" >&2; exit 1;;
 esac\n`, 0o755);
@@ -70,7 +71,7 @@ esac\n`, 0o755);
       const sent = lines.flatMap((line, i) => i % 2 ? [] : [{ args: line, hook: JSON.parse(lines[i + 1]) }]);
       resolve({ code: error?.code ?? 0, stdout, stderr, sent });
     }));
-  return { connect, requests, url };
+  return { connect, requests, url, fault: () => write(file("fault"), "") };
 };
 
 test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async (t) => {
@@ -90,6 +91,13 @@ test("a webhook at the address that was off or got no comments is told as connec
     assert.equal(sent[0].args, "api --method PATCH repos/o/shop/hooks/2 --input -");
     assert.match(stdout, says);
   }
+});
+
+test("a list of webhooks that GitHub gives at the second try connects the repository", async (t) => {
+  const { connect, fault } = await setup(t);
+  fault();
+  const { code, stdout } = await connect();
+  assert.deepEqual([code, stdout], [0, "o/shop: connected\n"]);
 });
 
 test("other webhooks of these workflows that still get each comment are named, and stay", async (t) => {
