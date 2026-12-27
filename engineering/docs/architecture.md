@@ -416,7 +416,9 @@ the text, or opened a closed issue again. `github/texts.mjs` sends the title and
 Other words of the run go out again. When the reply to such a request gets lost, the history on GitHub shows whether
 the request arrived. `close` in `github/issues.mjs` stores how often people had opened the issue again before its comment.
 After one more reopening, a repeated close leaves the issue open. It counts them once more right before it closes. `adviseReopening` notes that the run asked a person to
-open it again. The next close then counts as the first one.
+open it again. The next close then counts as the first one. `subIssue` in the same module attaches the issue of a task to its parent once. GitHub counts the
+parents that an issue has had, also after a person has detached it. With one in that count, a repeated step leaves the issue without a parent. The
+step fails while GitHub gives no answer, and the issue stays as it is.
 
 GitHub and an origin can fail for a moment, such as with the status 503. `engine/network.mjs` then sends a command that doesn't write
 up to two more times. The function of a write looks whether that has arrived, and else sends it once more. In a longer outage the step fails.

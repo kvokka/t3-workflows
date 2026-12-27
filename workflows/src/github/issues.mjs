@@ -205,9 +205,14 @@ export const sign = (cwd, issue, { type, status }) =>
 const ATTACH = `mutation($parent: ID!, $child: ID!) {
   addSubIssue(input: {issueId: $parent, subIssueId: $child, replaceParent: false}) { issue { id } }
 }`;
+// How often the issue at `url` got a parent. GitHub keeps that also once a person has detached it. Without an answer nobody can tell that from an attachment
+// that never arrived.
+const ATTACHED = "query($url: URI!) { resource(url: $url) { ... on Issue { url timelineItems(itemTypes: PARENT_ISSUE_ADDED_EVENT, first: 1) { filteredCount } } } }";
+const attachmentsOf = (cwd, url) => Effect.flatMap(anywhere(cwd, ATTACHED, url), ({ timelineItems }) => Number.isInteger(timelineItems?.filteredCount)
+  ? Effect.succeed(timelineItems.filteredCount) : Effect.fail(new Error(`GitHub does not say whether ${url} has had a parent`)));
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization. There is one per
 // marker, which gets the title and body once (a milestone planned again keeps its issue and gets new ones). What people
-// made of them since stays, also when the step runs again. Gives its address.
+// made of them since stays, also when the step runs again. One that a person has detached gets no parent again. Gives its address.
 export const subIssue = (run, cwd, parent, mark, title, body) =>
   lookingAgain(Effect.gen(function* () {
     yield* wanted(run);
@@ -218,9 +223,10 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
     const { id, parent: over } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
     if (over !== null && over?.url !== parent)
       return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
+    const due = over === null && !(yield* attachmentsOf(cwd, url));
     // The program reads its sub-issues by proof. One whose attachment loses its reply has to have it already.
-    yield* noteIssue(url, mark, over === null);
-    if (over === null) {
+    yield* noteIssue(url, mark, due);
+    if (due) {
       const target = yield* json(cwd, "issue", "view", parent, "--json", "id");
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ATTACH}`, "-f", `parent=${target.id}`, "-f", `child=${id}`);
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
@@ -297,10 +303,7 @@ export const closeTasks = (run, cwd, issue, mark, epic, text) =>
       if (begun) loose.push(begun.url);
     }
     for (const url of new Set(loose)) {
-      const { timelineItems } = yield* anywhere(cwd, ATTACHED, url);
-      if (!closed.includes(url) && !timelineItems.filteredCount && (yield* closeOnce(run, cwd, url, mark, text, "not planned")).due) closed.push(url);
+      if (!closed.includes(url) && !(yield* attachmentsOf(cwd, url)) && (yield* closeOnce(run, cwd, url, mark, text, "not planned")).due) closed.push(url);
     }
     return closed;
   });
-// How often an issue got a parent.
-const ATTACHED = "query($url: URI!) { resource(url: $url) { ... on Issue { url timelineItems(itemTypes: PARENT_ISSUE_ADDED_EVENT, first: 1) { filteredCount } } } }";

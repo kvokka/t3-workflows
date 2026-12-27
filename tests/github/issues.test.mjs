@@ -10,7 +10,7 @@ const { beginExecution, endExecution, watch } = await import("../../workflows/sr
 const { marker } = await import("../../workflows/src/github/gh.mjs");
 const { foundIssue, ownIssue, readRequest, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { issuesMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
-const { madeAs } = await import("../../workflows/src/github/proof.mjs");
+const { looseIssues, madeAs } = await import("../../workflows/src/github/proof.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";
@@ -393,6 +393,43 @@ test("a task whose attachment lost its reply is known as the run's own already",
   const [, made] = [...hub.issues.values()];
   assert.equal(made.parent, url);
   assert.equal(await madeAs(made.url, made, null).run(), task);
+});
+
+test("a retry attaches a task that never came to its parent, and leaves one that a person has detached since", async () => {
+  // How the first attempt ends, by the call that attaches (`go`) and what follows the end of the step.
+  for (const [what, lose, times] of [
+    ["the request got lost", () => refused("connection cut"), 1],
+    ["the reply got lost", (go) => (go(), refused("connection cut")), 0],
+    ["the reply got lost for a moment", (go, detach) => (go(), detach(), refused("HTTP 503: Service Unavailable")), 0],
+    ["T3 lost the result", (go) => go(), 0],
+  ]) {
+    records.clear();
+    const hub = shop();
+    const made = () => [...hub.issues.values()][1], detach = () => { made().parent = null; };
+    const attached = (args) => args.join(" ").includes("addSubIssue(");
+    hub.on = (args, go) => attached(args) ? lose(go, detach) : go();
+    await subIssue("run", cwd, url, task, "Title", "Task").run().catch(({ message }) => assert.match(message, /connection cut/));
+    detach();
+    let again = 0;
+    hub.on = (args, go) => { if (attached(args)) again++; return go(); };
+    for (let i = 0; i < 2; i++) assert.equal(await subIssue("run", cwd, url, task, "Title", "Task").run(), made().url);
+    assert.deepEqual([again, made().parent], [times, times ? url : null], what);
+    assert.deepEqual([made().title, made().body, hub.issues.size], ["Title", `Task\n\n${task}`, 2], what);
+    assert.deepEqual(await looseIssues(() => true).run(), [], what);
+  }
+});
+
+test("a task stays as it is while GitHub can't say whether it has had a parent", async () => {
+  const hub = shop();
+  const real = hub.issue("real", { title: "Old", body: task, viewerDidAuthor: true });
+  for (const answer of [refused("offline"), { data: { resource: null } }, { data: { resource: { url: "real", timelineItems: null } } }]) {
+    hub.on = (args, go) => args.join(" ").includes("PARENT_ISSUE_ADDED_EVENT") ? answer : go();
+    await assert.rejects(subIssue("run", cwd, url, task, "Title", "Task").run(), /offline|No issue at real|whether real has had a parent/);
+    assert.deepEqual([real.parent, real.title, real.body], [null, "Old", task]);
+  }
+  hub.on = null;
+  await subIssue("run", cwd, url, task, "Title", "Task").run();
+  assert.deepEqual([real.parent, real.title], [url, "Title"]);
 });
 
 test("a task keeps one issue and its signature whatever people wrote around the hidden lines and however the origin spells its name", async () => {
