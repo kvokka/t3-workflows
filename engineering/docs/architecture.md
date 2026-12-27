@@ -270,6 +270,7 @@ the rest of the run, even if they took the change back. For this reason, the CI 
 come from the commit that the run knows. A step also needs the working files for the pages of the plugin and for the choice of
 hints. `whileThere` looks at the checkout after such a read. If it finds another state than the run left, the run pauses for the person.
 `unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
+A hint also ends with a change of the laws that the project takes from its platform (`sharedLaws` in `project/principles.mjs`). If the server has no copy of the platform, the newest commit there on GitHub decides.
 The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
 touched after that state. A hint of a session belongs to the commit that the session left or reviewed. If `HEAD` has moved since, the run
 stores none. A session can also wait between the search and its start, while a hint ends or a person changes the cited file. The step
@@ -414,7 +415,7 @@ The run also keeps one that a person has merged at the accepted commit.
 
 A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
 can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
-each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). It pauses the step until somebody opens the issue again. `launch` hands the
+each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push does the same. `wanted` pauses the step until somebody opens the issue again. `launch` hands the
 issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
@@ -489,10 +490,10 @@ workflows never delete a value marked *stays*.
 | `review-loop/receipt/<run>` | `hints` | The last write of hints, to recognize a repeated one | Until the run ends |
 | `review-loop/last-sweep` | `hints` | The time of the last search for expired hints | Stays |
 | `epic/<id>/board` | `loop` | Requests between repositories and their answers | Stays |
-| `epic/<run>/answers` | `epic` | The owner's answers during planning | Stays |
+| `epic/<run>/answers` | `epic` | The owner's answers during planning, each with the step that asked | Stays |
 | `program/<id>/name`, `program/<id>/issue` | `program` | The title, the starting commit, and the issue of a program | Stays |
 | `program/<id>/planning` | `planning` | The commits before planning started. Until a run accepts a plan, it publishes these, or what origin has beyond them | Until the build of the milestone ends |
-| `program/<id>/answers/<milestone>` | `program` | What the owner answered in T3 while the program planned this milestone | Stays |
+| `program/<id>/answers/<milestone>` | `program` | The owner's answers about the plan of this milestone and about its work, each with the step that asked | Stays |
 | `program/<id>/loops/<milestone>` | `program` | The run that made the branch for a loop's milestone | Stays |
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
@@ -505,7 +506,7 @@ workflows never delete a value marked *stays*.
 | `accepted/<run>/<state>` | `runs` | With `true`, a person says that this state of a checkout belongs to the run | Until the clean-up of the run |
 | `accepted/after-<run>/<state>` | `runs` | The same for a checkout that an ended loop left, when another run goes on there | Stays |
 | `background/<run>/<session>` | `runs` | A look found the thread at work after the session had given its result | Until the clean-up of the run |
-| `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
+| `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand. The end of a run stops each one left, whatever its outcome | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |

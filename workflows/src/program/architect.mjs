@@ -21,7 +21,7 @@ import { oneShot } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { checkGoal, finalGate, Goal, prdGoal, verifyGoal } from "./completion.mjs";
-import { answersOf, completionReview, keepAnswer, milestonePlan, milestoneResult } from "./keys.mjs";
+import { answersOf, completionReview, milestonePlan, milestoneResult } from "./keys.mjs";
 import { milestonesOf } from "./told.mjs";
 
 const S = Schema;
@@ -69,11 +69,11 @@ export const architect = (c) =>
       asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     // What the owner answered in T3 on this milestone, for the reviewers and for the run that plans it again.
-    const before = yield* step("answers", { returns: S.NullOr(S.String), retry: READ_RETRY }, Effect.map(answersOf(branch, n).get, Option.getOrNull));
+    const before = yield* step("answers", { returns: S.NullOr(S.String), retry: READ_RETRY }, answersOf(branch, n).told);
     const answers = before ? [before] : [];
     const keep = (name, answer) => {
       answers.push(answer);
-      return step(`${name}/kept`, { returns: S.Void }, keepAnswer(branch, n, answer));
+      return step(`${name}/kept`, { returns: S.Void }, answersOf(branch, n).keep(`${run.id}/${name}`, answer));
     };
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where, endIfClosed,
       heard: (name, word) => keep(name, `- the owner, after a session gave no result: ${word}`) };
@@ -251,9 +251,9 @@ export const architect = (c) =>
         }, open ? where : `${execution(draft)}\n\n${where}`);
         const choice = Option.getOrNull(answer)?.choice;
         const said = Option.getOrNull(answer)?.reason?.trim();
-        if ((choice === "stop" && said) || choice === "answer") yield* keep(`owner-${what}-${k}`, (open
+        if (said) yield* keep(`owner-${what}-${k}`, (open
           ? `- the owner, asked by the architect "${open}"`
-          : `- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution(draft)}\n</plan>\n `) + `${choice === "stop" ? " ended the program" : open ? "" : " answered"}: ${said}`);
+          : `- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution(draft)}\n</plan>\n `) + `${{ stop: " ended the program", approve: " approved it" }[choice] ?? (open ? "" : " answered")}: ${said}`);
         if (choice === "stop") return { stop: open ? "the owner ended the program." : `the owner ended the program at the plan of milestone ${n}.` };
         // A question withdrawn unanswered: the architect decides its own, and a plan stands approved, as an epic's does.
         return open || choice === "answer" ? { answer } : {};

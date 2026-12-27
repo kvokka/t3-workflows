@@ -78,12 +78,12 @@ test("an uncommitted edit in a build leaves only drop and stop, and stays in the
   assert.match(s.git("status", "--porcelain"), /unfinished/);
 });
 
-test("a build whose commit has no usable list of scripts leaves only drop and stop, with the reason, and the drop goes on", async (t) => {
+test("a build whose commit has no usable list of scripts can be mended and checked again, with the reason, or dropped, and the drop goes on", async (t) => {
   for (const [text, reason] of [['{"scripts":[{"name":"ci","command":"true"},{"name":"stack-up","command":"true"}]}', /stack-up and stack-down must be defined together/], ["{", /t3\.json/]]) {
     const { s, repos, ask } = stopped(t, {}, LOGIN);
     repos[0].head = s.commit("t3.json", text);
     const { choices, details, facts } = await ask();
-    assert.deepEqual(choices, ["drop", "stop"]);
+    assert.deepEqual(choices, ["again", "drop", "stop"]);
     assert.match(details, /## Preview unavailable/);
     assert.match(details, reason);
     assert.match(facts, /No stand was started/);

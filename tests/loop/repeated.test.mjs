@@ -9,7 +9,7 @@ import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git as gitIn, NO_CONSENT, records } from "../support/runtime.mjs";
 
 const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { checksOf, ciOf } = await import("../../workflows/src/ci/ci.mjs");
+const { checksOf, ciOf, failureKey } = await import("../../workflows/src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-again");
 after(cleanup);
 let worktree, options, made = 0; // the repository of the test, on the branch `main`
@@ -102,6 +102,18 @@ test("a script that ended does not run again when T3 loses its result, also wher
       if (code !== null) assert.equal(first.code, code);
       if (times === 1) assert.deepEqual([second.log, second.excerpt, second.seconds], [first.log, first.excerpt, first.seconds]);
     }
+});
+
+test("a red CI that leaves a file is the same failure whether T3 lost its result or not", async () => {
+  const at = await tree(worktree).run();
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  const go = (n) => ciOf(n, { ...step, ci: 'echo report >report; echo "error: no fonts"; exit 7' }).run();
+  const first = await go(80);
+  for (const gone of [false, true]) {
+    if (gone) unseen();
+    const again = await go(80);
+    assert.equal(failureKey(again, again.left), failureKey(first, first.left));
+  }
 });
 
 test("a CI that left a file has not passed, whatever a person does with that file before the run goes on", async () => {

@@ -7,7 +7,7 @@ import { tipOf } from "../git/source.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, asLeft, claim, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { ancestor, asLeft, claim, madeFor, onBranch, rebasing, verifyTree, wayBack, worktrees } from "../runs/ownership.mjs";
 import { forward, worktreePath } from "../runs/worktrees.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
@@ -35,7 +35,7 @@ const remoteTip = (path, branch) => tryPromise(() => tipOf(path, branch));
 
 // A paused publication may find earlier pushes already on origin, even under newer commits.
 // Push only the accepted SHA. A normal push refuses divergence and concurrent unrelated changes.
-export const publishHeads = (branch, repos, places) =>
+export const publishHeads = (run, branch, repos, places) =>
   Effect.gen(function* () {
     if (!repos.some((r) => r.repo === PLATFORM) || repos.some((r) => !/^[0-9a-f]{40}$/.test(r.head)))
       return yield* Effect.fail(new Error(`Cannot publish ${branch} without the accepted commits`));
@@ -43,7 +43,7 @@ export const publishHeads = (branch, repos, places) =>
       const tip = yield* remoteTip(path, branch);
       if (!tip || !(yield* ancestor(path, head, tip))) {
         yield* onBranch({ project: path, worktree: places[repo], branch, clean: true }, head);
-        yield* pushCommit(path, branch, head);
+        yield* pushCommit(run, path, branch, head);
       }
     }
   });
@@ -62,17 +62,18 @@ export const syncProgram = (branch, self, { path, local, tip }) =>
 const advance = (path, branch, self, tip, local) =>
   Effect.gen(function* () {
     const ref = `refs/heads/${branch}`;
-    const checkout = (yield* worktrees(path)).find((entry) => entry.branch === branch);
+    const all = yield* worktrees(path);
+    const checkout = all.find((entry) => entry.branch === branch);
+    const held = (at, advice) => Effect.fail(withAdvice(`${branch} can't go ahead to its commit on origin, since ${at} has it`, advice));
     if (!checkout) {
-      // Git keeps the name of a branch for a rebase or a bisection, which has it checked out nowhere. It refuses to move that also to where it is.
-      const free = yield* exec("git", ["branch", "--force", "--no-track", branch, local], path);
-      if (free.code) return yield* Effect.fail(withAdvice(`${branch} in ${path} can't go ahead to the commit of origin: ${free.out.trim()}`, "Finish there what Git has begun, or take it back, such as with git rebase --abort"));
+      // A rebase keeps the name of its branch aside, and the checkout has none meanwhile.
+      // Git also lists one whose folder has gone.
+      for (const { path: at } of all) if (yield* Effect.orElseSucceed(rebasing(at, branch), () => false)) return yield* held(at, yield* wayBack(at, [branch]));
       yield* git(path, "update-ref", ref, tip, local);
     } else {
-      const cwd = yield* worktreePath(path, branch);
+      const cwd = yield* worktreePath(path, branch, true);
       yield* verifyTree(path, checkout.path);
-      if (checkout.path !== cwd)
-        return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
+      if (checkout.path !== cwd) return yield* held(checkout.path, `Switch that checkout to another branch, and ${cwd} back to ${branch} if that worktree is there`);
       yield* claim(cwd, { id: self });
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));

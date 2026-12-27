@@ -47,7 +47,7 @@ export const ciState = () => ({
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
 // why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it is.
 // `at`: the worktree as the coder left it, and in the result as the scripts of the phase did.
-export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle }) =>
+export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle, endIfClosed }) =>
   Effect.gen(function* () {
     // What the coder left there has to be on the branch of the run and on top of its base. Nobody could review it otherwise.
     const candidate = yield* step(`candidate-${round}`, { returns: S.Struct({ at: Tree, problem: S.optional(S.String) }), retry: READ_RETRY }, Effect.gen(function* () {
@@ -108,6 +108,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, e
     yield* keep(`ci-${round}`);
     const runs = c.checks ?? [];
     if (runs.length) {
+      yield* endIfClosed(`open-checks-${round}`);
       const { lastCi, feedback } = ci, tested = evidence.at(-1);
       const tell = (checked) => {
         const links = checksText(round, checked, false);

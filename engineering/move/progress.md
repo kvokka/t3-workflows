@@ -39,6 +39,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `f16158c` | A program that went on published a plan that the run before had refused. A loop couldn't continue from a commit without a usable CI command |
 | `34aa7ce` | An outage of GitHub for some seconds stopped a run. A script went again from its start after the loss of the server, though it had ended |
 | `2ced415` | A program went on for hours after somebody had closed its issue. A pull request that a person had merged before the end blocked the others |
+| `c893422` | A loop of a member and a publication went on after somebody had closed the issue of the whole. A switch could leave the commit of a person in a submodule without a branch |
 
 ### Next
 

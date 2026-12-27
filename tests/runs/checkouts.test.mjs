@@ -1,5 +1,6 @@
 // The last word on a checkout tells the next run what the one before left there, wherever that was cut short.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
@@ -141,6 +142,14 @@ test("a session that stopped in a rebase leaves it to a person to end that", asy
   await noted("one", place(), { ...start, branch: "(detached)" }).run();
   git(worktree, "switch", "-q", "--detach");
   assert.match(await said(take()), /left it on \(detached\) instead of main\. Switch back to main, then run/);
+  git(worktree, "switch", "-q", "main");
+  put("f", "edited\n");
+  git(worktree, "commit", "-qam", "feat: edit");
+  execFileSync("git", ["-c", "sequence.editor=sed -i 1s/pick/edit/", "-c", "user.name=t", "-c", "user.email=t@example.org", "rebase", "-qi", "HEAD~1"], { cwd: worktree, stdio: "pipe" });
+  await noted("one", place(), { ...(await now()), branch: "(detached)" }).run();
+  const { groups: { command } } = /Finish the rebase of main there with (?<command>git -C '\S+' rebase --continue)\. To take it back, first copy the files/.exec(await said(take()));
+  execFileSync("sh", ["-ec", command], { stdio: "pipe" });
+  assert.equal((await take()).branch, "main");
 });
 
 test("a recovery misses each file that somebody took out after the last word, and none that is committed or that the session took out itself", async () => {

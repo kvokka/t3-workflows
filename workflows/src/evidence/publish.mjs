@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { wanted } from "../engine/executions.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { discardCopy, workingCopy } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
@@ -59,7 +60,8 @@ export const commitEvidence = (runId, project, folder, hashes, branch) => Effect
     return { path, head };
   }), (error) => Effect.andThen(discardCopy(runId, path), Effect.fail(error)));
 });
-export const publish = (root, { path, head }, branch) => Effect.gen(function* () {
+export const publish = (run, root, { path, head }, branch) => Effect.gen(function* () {
+  yield* wanted(run);
   const remote = yield* git(root, "remote", "get-url", "origin");
   yield* git(path, "push", "--no-follow-tags", "-q", remote, `${head}:refs/heads/${branch}`);
 });
@@ -85,7 +87,7 @@ export const publishComparisons = (run, branch, repos) => Effect.gen(function* (
       refused.push(`\`${repo}\`: ${publicStep(run, `comparison-commit-${repo}`, why)}`);
       continue;
     }
-    yield* step(`comparison-push-${repo}`, { returns: S.Void }, publish(path, copy.value, target));
+    yield* step(`comparison-push-${repo}`, { returns: S.Void }, publish(run, path, copy.value, target));
     published[repo] = { base, head, description, format, sha: copy.value.head };
   }
   return { published, refused };

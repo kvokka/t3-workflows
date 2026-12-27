@@ -1,5 +1,6 @@
 // The tool that connects the repositories of the settings (bin/connect-github.mjs), whole, as its user runs it: with a
 // home of its own, and `t3`, `gh` and the relay played by the test.
+import "../support/environment.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

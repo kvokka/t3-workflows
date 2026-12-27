@@ -78,6 +78,7 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
   let previous;
   let name;
   for (const label of [tag, `${tag}-recapture`]) {
+    yield* c.endIfClosed(`open-qa-${label}`);
     const folder = yield* step(`qa-start-${label}`, { returns: S.String, retry: previous ? undefined : READ_RETRY },
       Effect.andThen(verify(), previous ? tryPromise(() => mkdtemp(`${base}-recapture-`)) : Effect.succeed(base)));
     const checked = yield* oneShot(c.run.id, `qa-${label}`, {

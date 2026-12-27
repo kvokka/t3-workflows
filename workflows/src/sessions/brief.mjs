@@ -185,6 +185,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     if (refusal) {
       const { timeout, quiet, returns } = options;
       const mending = { ...checkout, at: result.left, since: undefined };
+      if (watched(runId)) yield* lastLook(runId, `${name}/laws-fix`, "open", Effect.asVoid(wanted(runId)));
       if (writes) yield* standsIn(runId, `${name}/laws-fix`, mending, true);
       let again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       executionOf(runId).begun.add(`${name}/laws-fix`);

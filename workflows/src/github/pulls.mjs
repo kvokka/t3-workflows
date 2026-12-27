@@ -18,16 +18,18 @@ export const hasCommits = (cwd, head, base) =>
 // A member push can trigger hosted CI that pins the platform's commit. Check origin inside the member's step, even
 // when the platform's push was recorded before a pause.
 export const platformFirst = (repos) => repos.toSorted((a, b) => Number(b.repo === PLATFORM) - Number(a.repo === PLATFORM));
-export const pushCommit = (cwd, branch, head, platform) => lookingAgain(Effect.gen(function* () {
+// A push of the run `run` goes out while somebody wants its work.
+export const pushCommit = (run, cwd, branch, head, platform) => lookingAgain(Effect.gen(function* () {
+  yield* wanted(run);
   const ref = `refs/heads/${branch}`;
   if (platform && (platform.repo !== PLATFORM || (yield* tryPromise(() => tipOf(platform.path, branch))) !== platform.head))
     return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
   yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
 }));
-export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
+export const push = (run, cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
     if (!(yield* hasCommits(cwd, head, base))) return false;
-    yield* pushCommit(cwd, branch, head);
+    yield* pushCommit(run, cwd, branch, head);
     return true;
   });
 
@@ -122,11 +124,12 @@ export const stillReady = (branch, pulls) => Effect.gen(function* () {
       return yield* mismatch(url, branch, head, "ready or merged");
   }
 });
-// `wanted` for the step of the run that makes `pulls` ready. The merge of one can close the issue, and the word of the end is due all the same.
+// `wanted` for the step of the run that makes `pulls` ready. Their merge can close the issue, and the word of the end is due all the same.
 export const wantedReady = (run, pulls) => Effect.gen(function* () {
   if (!watched(run)) return;
-  for (const { path, url } of pulls) if ((yield* queryPulls(path, VIEW, `url=${url}`)).data.resource?.state === "MERGED") return;
-  yield* wanted(run);
+  let merged = 0;
+  for (const { path, url } of pulls) if ((yield* queryPulls(path, VIEW, `url=${url}`)).data.resource?.state === "MERGED") merged++;
+  if (merged < pulls.length || !merged) yield* wanted(run);
 });
 const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
 export const cancelledPulls = (project, run) => Effect.gen(function* () {

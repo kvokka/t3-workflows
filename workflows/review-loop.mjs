@@ -373,7 +373,7 @@ export default workflow(
         }
 
         yield* endIfClosed(`open-ci-${round}`);
-        const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle });
+        const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle, endIfClosed });
         if (cycle.returned) returned = cycle.returned;
         ({ at } = cycle);
         if (cycle.outcome === "stopped") return yield* end(cycle.reason, setup);

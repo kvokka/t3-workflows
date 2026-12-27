@@ -38,7 +38,7 @@ test("a stand needs both stack-up and stack-down, and starts neither without the
   const s = stand(t);
   for (const [n, name] of [[1, "stack-up"], [2, "stack-down"]]) {
     const { blocked } = await s.check(s.milestone(n, { qa: scenarios }, { [name]: "touch unexpected" }));
-    assert.equal(blocked, "no stand can start from its commits");
+    assert.equal(blocked, "its commits can't go into the program");
     assert.match(s.hub.written.at(-1).body, /it could not start/);
     assert.ok(!existsSync(join(s.root, "unexpected")));
   }

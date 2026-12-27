@@ -15,7 +15,7 @@ import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { forward, goingAlong, switchTo } from "../runs/worktrees.mjs";
-import { closingOf, keepAnswer, ownerPreview } from "./keys.mjs";
+import { answersOf, closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home, startable } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
 import { addresses, printed, standDown, standHeads, standUp } from "./stack.mjs";
@@ -47,7 +47,7 @@ const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
       const diff = yield* step.try(name, { returns: S.NullOr(S.String) }, Effect.gen(function* () {
         // The stand can change a checkout after the diff. A dirty index still permits this exact commit.
         yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
-        yield* pushCommit(path, stored.branch, head, repo === PLATFORM ? null : publish[0]);
+        yield* pushCommit(run, path, stored.branch, head, repo === PLATFORM ? null : publish[0]);
         if (!from) return null;
         const { target } = yield* originOf(path);
         return `${yield* gh(path, "repo", "view", target, "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
@@ -223,13 +223,14 @@ export const settle = (c) =>
         kind: "work",
         // The question names the choices it gives: a build that left no commit has no merge.
         decide:
+          unfit ? "Mend the commits of this milestone and check it again, drop it, or stop the program?" :
           unavailable ? "Drop this milestone or stop the program to keep working on it?" :
           (blocker ? "Look at the milestone again once the stand has what it lacks. Otherwise: " : "") +
           (fell ? `Check milestone ${n} again once ${blocked ? "what was missing is there" : "you repaired the cause"}, ` : "") +
           (changed.length ? `${fell ? "merge" : "Merge"} ${fell ? "it" : `milestone ${n}`} into ${branch}, drop it` : "It left no changes to merge. Drop it") +
           ", or stop the program?",
         why:
-          (unfit ? `no milestone can start from the commits of milestone ${n}, so the program can't take them.` : blocked
+          (unfit ? `no milestone can start from the commits of milestone ${n}, so the program can't take them. The question in T3 says what they lack.` : blocked
             ? `milestone ${n} could not be checked: ${blocked}, which is no fault of its work.`
             : passed && changes.length
               ? "the stand passed with commits made after review. You decide whether to take those commits."
@@ -241,7 +242,7 @@ export const settle = (c) =>
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
           "The closing comment on GitHub includes your reason for merging or dropping. Keep private details out.",
-          unfit ? publicStep(c.run.id, `usable-${at}`, "A merge requires a usable map of the repositories, and a usable t3.json and mise.toml in each")
+          unfit ? publicStep(c.run.id, `usable-${at}`, "A merge requires the goal, a usable map of the repositories, and a usable t3.json and mise.toml in each")
             : unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
           shows.length && `## What its stand showed\n\n${bullets(heads)}`,
@@ -270,7 +271,8 @@ export const settle = (c) =>
             `The program on GitHub: ${issue}${drafts}`,
         },
         choices: [
-          ...(fell && !unavailable ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] :
+          // The owner can mend the commits themselves, and the check then takes those.
+          ...(unfit ? [{ value: "again", description: `You committed on ${stored.branch} what is missing. Check the work once more.` }] : fell && !unavailable ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] :
             blocker && !unavailable ? [{ value: "again", description: "The prerequisite is available: bring the stand up on these commits, then decide." }] : []),
           // A build that ended before it had a commit (its outcome says why) has nothing to take in.
           ...(changed.length && !unavailable ? [{ value: "merge", description: "Take it as it is. A reason goes to the next milestone's architect." }] : []),
@@ -279,10 +281,11 @@ export const settle = (c) =>
         ],
       }, details);
       // A question withdrawn unanswered ends the program: merging is the owner's word. The run that plans the milestone again gets what they said.
-      if (Option.isSome(answer) && answer.value.choice === "stop" && answer.value.reason?.trim()) yield* step(`owner-merge-${at}/kept`, { returns: S.Void }, keepAnswer(branch, n,
-        `- the owner, asked about the work of "${milestone.title}" on ${stored.branch}, ended the program: ${answer.value.reason.trim()}`));
+      const said = Option.getOrNull(answer);
+      if (said?.reason?.trim()) yield* step(`owner-merge-${at}/kept`, { returns: S.Void }, answersOf(branch, n).keep(`${c.run.id}/owner-merge-${at}`,
+        `- the owner, asked about the work of "${milestone.title}" on ${stored.branch}, chose "${said.choice}": ${said.reason.trim()}`));
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
-      if (unavailable && choice !== "drop") choice = "stop";
+      if (unavailable && choice !== "drop" && !(unfit && choice === "again")) choice = "stop";
       if (!changed.length && choice === "merge") choice = "stop";
       if (needsOwner && choice !== "again") choice = "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
@@ -323,8 +326,7 @@ export const settle = (c) =>
       const note = outcome + word + (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : "");
       const repos = stored.repos.map(({ repo, head, issue }) => ({ repo, head, issue: issue ?? null }));
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.gen(function* () {
-        yield* wanted(c.run.id);
-        yield* publishHeads(branch, stored.repos, setup.places);
+        yield* publishHeads(c.run.id, branch, stored.repos, setup.places);
         yield* closingOf(branch).set({ n, ticket, mark, note, repos });
       }));
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);

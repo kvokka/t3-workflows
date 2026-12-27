@@ -3,6 +3,7 @@
 import { closed } from "../engine/input.mjs";
 import { Comparison } from "../evidence/comparison.mjs";
 import { limitFields } from "../runs/results.mjs";
+import { answersAt } from "../runs/answers.mjs";
 import { Parent } from "../runs/runs.mjs";
 import { draftResult } from "../sessions/findings.mjs";
 import { Choice, Choices } from "../settings/run.mjs";
@@ -21,12 +22,8 @@ export const buildOptions = {
   seamReview: S.optional(S.Boolean), // false: the seams get no review
 };
 
-export const planAnswersOf = (run) => T3.store.entry(`epic/${run}/answers`, S.String);
-// Adds one to these, once however often its step runs.
-export const keepPlanAnswer = (run, answer) => Effect.asVoid(planAnswersOf(run).update((held) => {
-  const known = Option.getOrNull(held);
-  return known?.includes(answer) ? known : [known, answer].filter(Boolean).join("\n");
-}));
+// What the owner answered this epic in T3, for the one that goes on after it.
+export const planAnswersOf = (run) => answersAt(`epic/${run}/answers`);
 export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String), planAnswers: S.optional(S.String) });
 export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of the platform repository, a T3 project with engineering/platform.toml

@@ -73,6 +73,12 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("missing", { ci: "shop-build --check", ciCycles: 5 }), /no progress.*2\/5/);
   const suites = 'echo "test result: ok. 23 passed; 0 failed; 0 ignored"; test -f "$HOME/second" && echo "error: image download" || echo "error: database refused"; touch "$HOME/second"; exit 1';
   await assert.rejects(run("suites", { ci: suites, ciCycles: 5 }), /no progress.*3\/5/);
+  // The reporter of Node marks the test that failed, and counts at the end.
+  const node = `env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${join(tmp, "flaky.test.mjs")}'`;
+  writeFileSync(join(tmp, "flaky.test.mjs"), `import { appendFileSync, readFileSync } from "node:fs"; import { test } from "node:test";
+    appendFileSync(new URL("tries", import.meta.url), "."); const tries = readFileSync(new URL("tries", import.meta.url), "utf8").length;
+    test("adds tax", () => { if (tries === 1) throw "wrong"; }); test("includes shipping", () => { if (tries === 2) throw "wrong"; });`);
+  assert.equal((await run("reporter", { ci: node, ciCycles: 5 })).ciCycles, 3);
 });
 
 test("an unchanged green checkpoint survives the loss of its temporary files, a new check still runs, and asking for CI again is no progress", async () => {

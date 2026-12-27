@@ -182,7 +182,7 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
   for (const [text, refusal] of [["", /Restore api in engineering\/platform.toml/],
     [mapOf("api").replace("api =", "service ="), /Restore api in engineering\/platform.toml/], [moved("web"), /Restore the place of api/]]) {
     assert.equal((await build(text)).choice, "stop");
-    assert.deepEqual(asked[0], ["drop", "stop"]);
+    assert.deepEqual(asked[0], ["again", "drop", "stop"]);
     assert.match(asked[1], refusal);
     for (const path of Object.values(places)) assert.equal(git(path, "branch", "--show-current"), "epic/build");
   }
@@ -191,7 +191,7 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
   git(web, "rm", "-q", "t3.json");
   git(web, "commit", "-qm", "no gate");
   assert.equal((await build(mapOf("api", "web"))).choice, "stop");
-  assert.deepEqual(asked[0], ["drop", "stop"]);
+  assert.deepEqual(asked[0], ["again", "drop", "stop"]);
   assert.match(asked[1], /web at \w+: .*t3\.json/);
   git(web, "reset", "-q", "--hard", ready);
   assert.equal((await build(`${mapOf("api", "web")}\n`)).choice, "merge");
@@ -281,12 +281,14 @@ test("a program leaves a branch that somebody rebases, in its own worktree or in
     const at = own ? setup.worktree : theirs, before = git(at, "rev-parse", "HEAD");
     assert.throws(() => execFileSync("git", ["rebase", "-q", "--exec", "false", "--root"], { cwd: at, stdio: "pipe", env: { ...process.env, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" } }));
     const resume = () => resumeOf("p", branch, s.project, "main", issue, [], "next").run();
-    await assert.rejects(resume(), ({ message, advice }) => /program\/p in \S+ can't go ahead to the commit of origin: .*used by worktree at/.test(message) && /git rebase --abort/.test(advice));
+    const waits = async (text) => assert.rejects(resume(), ({ message, advice }) => new RegExp(`program/p can't go ahead to its commit on origin, since ${at} has it`).test(message) && text.test(advice));
+    await waits(/Finish the rebase of program\/p there with git -C .* rebase --continue\. To take it back, first copy .* rebase --abort/);
     assert.equal(git(s.project, "rev-parse", branch), before);
-    if (own) await assert.rejects(home(at, branch, [], "next").run(), /Finish the rebase of program\/p there, or take it back with git -C '\S+' rebase --abort, then run t3 workflow resume next/);
+    if (own) await assert.rejects(home(at, branch, [], "next").run(), /Finish the rebase of program\/p there with git -C '\S+' rebase --continue\. .* rebase --abort, then run t3 workflow resume next/);
     git(at, "rebase", "--abort");
     if (!own) {
-      git(s.project, "worktree", "remove", theirs);
+      await waits(/^Switch that checkout to another branch, and \S+program-p back to program\/p if that worktree is there$/);
+      git(theirs, "switch", "-q", "--detach");
       git(setup.worktree, "switch", "-q", branch);
     }
     await resume();

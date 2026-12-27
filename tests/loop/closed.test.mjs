@@ -1,7 +1,7 @@
 // Somebody closes the issue of a loop, or that of the run which waits for it, at any moment. No session, script, or question begins after that. The loop
 // ends at its next step, or waits where it had stopped for a person, and goes on once the issue is open again.
 import assert from "node:assert/strict";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -30,7 +30,8 @@ const stage = (when, { child, acts = {}, say = "again" } = {}) => {
   commands.on = null;
   commands.runs = { closed: { steps: [] }, epic: { run: { endedAt: null, status: "waiting" }, steps: [] } };
   const history = replay();
-  const s = { project, did: [], close: () => { hub.issues.get(issue).state = "CLOSED"; }, open: () => hub.reopen(issue), history };
+  const s = { project, did: [], close: () => { hub.issues.get(issue).state = "CLOSED"; }, open: () => hub.reopen(issue), history,
+    said: () => hub.issues.get(issue).comments.map(({ body }) => body).join("\n") };
   const at = (name) => { if (s.did.push(name) && name === when) s.close(); when = name === when ? "" : when; };
   T3.agent = history.agent((name) => {
     at(name);
@@ -109,6 +110,32 @@ test("a loop whose issue somebody closes around its CI starts neither that nor a
   beforeStep("keep-ci-1", during.close);
   assert.match(await during.go(), ENDS);
   assert.deepEqual(during.did, ["coder-1"]);
+});
+
+test("a loop runs none of the checks that its coder asked for once somebody has closed its issue, and the rest once it is open", async () => {
+  for (const [when, ran, says] of [["keep-ci-1", "", ENDS], ["check-1-2", "one\n", WAITS]]) {
+    const log = join(dir, `checks-${scenes}`);
+    const checks = ["one", "two"].map((word) => ({ command: `echo ${word} >>'${log}'`, why: "It decides" }));
+    const s = stage("", { acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value: { status: "done", report: "work", observations: [], checks } }) } });
+    writeFileSync(log, "");
+    let done = false;
+    beforeStep(when, () => { if (!done) s.close(); done = true; });
+    assert.match(await s.go(), says, when);
+    assert.equal(readFileSync(log, "utf8"), ran);
+    if (says === ENDS) continue;
+    s.open();
+    assert.match(await s.go(), /^passed/);
+    assert.equal(readFileSync(log, "utf8"), "one\ntwo\n");
+  }
+});
+
+test("a loop asks nothing on an issue that somebody closes while its question goes out", async () => {
+  const blocked = { outcome: "done", thread: { threadId: "coder-1" }, value: { status: "blocked", question: "Which colour?", report: "", observations: [] } };
+  const s = stage("", { acts: { "coder-1": () => blocked } });
+  beforeStep("gh-owner-coder-1", s.close);
+  assert.match(await s.go(), WAITS);
+  assert.deepEqual(s.did, ["coder-1"]);
+  assert.doesNotMatch(s.said(), /Which colour/);
 });
 
 test("a loop keeps an issue that GitHub can't show for open", async () => {

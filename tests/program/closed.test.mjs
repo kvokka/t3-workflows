@@ -1,11 +1,11 @@
 // Somebody closes the issue of a program, which ends it: before its plan, before its build, before the merge and before the
 // next milestone. The program publishes nothing after that, and goes on once the issue is open again.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { branch, cleanup, placeOf, product, run } from "../support/program.mjs";
-import { beforeStep, git, refused } from "../support/runtime.mjs";
+import { branch, cleanup, dir, placeOf, product, run } from "../support/program.mjs";
+import { beforeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(cleanup);
 const { default: program } = await import("../../workflows/program.mjs");
@@ -174,4 +174,20 @@ test("a program that couldn't deliver its goal at first delivers nothing once so
     assert.equal((await p.play()).note.split("\n")[0], "Export complete");
     assert.ok(!p.hub.pulls[0].isDraft);
   }
+});
+
+test("a program whose issue somebody closes while QA looks at its stand leaves none up", async () => {
+  const up = join(dir, "stand-is-up");
+  const p = product({ plan: { qa: [{ id: "export", action: "Export the orders" }] }, scripts: { "stack-up": `touch '${up}'`, "stack-down": `rm -f '${up}'` } });
+  const plan = { done: false, title: "Export", task: "Export", note: "", qa: [{ id: "export", action: "Export the orders" }] };
+  T3.agent = p.history.agent((name) => {
+    if (!name.startsWith("qa-")) return { outcome: "done", value: plan };
+    assert.ok(existsSync(up));
+    p.hub.issues.get(p.issue).state = "CLOSED";
+    return { outcome: "done", value: { checks: [], report: "None" } };
+  });
+  await assert.rejects(p.play(), /Somebody closed \S+, which ends the program\. Export is not merged/);
+  await program.onEnd(p.input, { ...run, outcome: "stopped" }).run();
+  assert.ok(!existsSync(up));
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("stands/")), []);
 });

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import "../support/environment.mjs";
 
 const at = (path) => JSON.stringify(new URL(path, import.meta.url));
 

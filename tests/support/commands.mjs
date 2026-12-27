@@ -120,7 +120,7 @@ export const on = async (body, { truth = {}, result, planning = {}, step: played
   if (after) await command.onEnd({}, { id: "run", outcome: after }).run();
   else for (const key of [...records.keys()]) if (!key.startsWith("inputs/")) records.delete(key);
   T3.step = step;
-  for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
+  for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, [{ at: "plan-1", said: answers }]);
   if (result) records.set("run-results/e1", result);
   for (const [key, value] of Object.entries(seed)) records.set(key, value);
   stage.runs.forEach(link);

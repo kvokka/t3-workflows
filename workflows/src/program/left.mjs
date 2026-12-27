@@ -89,7 +89,7 @@ export const leftOf = (places, branch, epics, run, step) =>
     const planning = [];
     for (const epic of epics.filter((r) => r.id)) {
       if (epic.workflow !== LOOP) {
-        const answers = Option.getOrNull(yield* planAnswersOf(epic.id).get);
+        const answers = yield* planAnswersOf(epic.id).told;
         if (answers) planning.unshift(answers);
       }
       for (const loop of yield* loopsIn(epic)) {

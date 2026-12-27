@@ -108,7 +108,7 @@ test("an error of Git has no password of the address that a command took", async
   t.after(() => { commands.on = null; });
   commands.on = (file, args) => file !== "git" ? undefined
     : args[0] === "remote" ? `https://octocat:${SECRETS.NPM_TOKEN}@github.com/o/shop.git` : args[0] === "push" ? refused("remote: quota exceeded") : undefined;
-  const { message } = await publish(shop, { path: shop, head: "HEAD" }, "qa/demo/m1").run().then(assert.fail, (cause) => cause);
+  const { message } = await publish("run", shop, { path: shop, head: "HEAD" }, "qa/demo/m1").run().then(assert.fail, (cause) => cause);
   assert.match(message, /^git push .* https:\/\/github\.com\/o\/shop\.git HEAD:refs\/heads\/qa\/demo\/m1: remote: quota exceeded$/);
 });
 

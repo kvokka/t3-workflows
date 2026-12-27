@@ -6,7 +6,7 @@ import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
-import { checkRoadmap } from "../project/goal.mjs";
+import { checkRoadmap, goalFile } from "../project/goal.mjs";
 import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
@@ -68,10 +68,13 @@ export const checkMap = ({ project, base }, head, setup, branch) => tryPromise(a
   await checkGates(Object.fromEntries(await Promise.all(added.map(async ([name, { path }]) => [name, { path, base: (await selectSource(path, branch, undefined, base)).head }]))));
 });
 
-// A milestone starts only from commits with a usable map of the repositories, and a usable t3.json and mise.toml in each.
+// The program takes only commits from which the next milestone can start: with the goal, a usable map of the repositories, and a usable t3.json and mise.toml in
+// each. Only the architect retires a goal, once the program has reached it.
 export const startable = (c, repos) => Effect.gen(function* () {
   const { places } = c.setup, { head } = repos.find((r) => r.repo === PLATFORM);
   if (yield* git(places[PLATFORM], "diff", "--name-only", `refs/heads/${c.branch}`, head, "--", MAP)) yield* checkMap(c.input, head, c.setup, c.branch);
+  const goal = (at) => tryPromise(() => goalFile(c.input.project, c.input.goal, at));
+  if ((yield* goal(`refs/heads/${c.branch}`)) && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} is gone at ${head}, and the program has not reached that goal`));
   yield* tryPromise(() => checkGates(Object.fromEntries(repos.map((r) => [r.repo, { path: places[r.repo], base: r.head }]))));
 });
 

@@ -251,3 +251,60 @@ test("a milestone that changes a submodule alone can go into a merge, whatever G
   const { choice } = await s.settle(at, await s.check(at), (spec) => (assert.deepEqual(spec.choices.map(({ value }) => value), ["merge", "drop", "stop"]), "merge"));
   assert.deepEqual([choice, s.merged()], ["merge", at.stored.repos[0].head]);
 });
+
+test("an edit of a person after the hook of a checkout had cut a switch short waits for them, before that hook runs again", async (t) => {
+  for (const choice of ["merge", "drop"]) {
+    const { s, at } = parted(t, () => {});
+    if (choice === "merge") at.stored.disposition = "passed";
+    s.git("branch", "-f", PROGRAM, `${at.stored.branch}~1`);
+    const hook = join(s.root, ".git/hooks/post-checkout");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    const end = await s.check(at);
+    const go = async () => (s.restart(), (await s.settle(at, end, () => choice)).choice);
+    writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+    await assert.rejects(go(), /git switch program\/p in \S+ exited 1/);
+    writeFileSync(hook, `#!/bin/sh\ngit show HEAD:t3.json >t3.json\n`, { mode: 0o755 });
+    writeFileSync(join(s.root, "t3.json"), "mine");
+    await assert.rejects(go(), /Move your work away|Uncommitted changes/, choice);
+    assert.equal(readFileSync(join(s.root, "t3.json"), "utf8"), "mine");
+  }
+});
+
+test("a drop asks nobody about the commit of a submodule that the milestone names, whatever Git is told to leave out of a history", async (t) => {
+  const { s, own, go } = parted(t, (own) => git(own, "switch", "-q", "--detach"));
+  s.git("config", "submodule.part.ignore", "all");
+  s.git("config", "diff.ignoreSubmodules", "all");
+  const head = git(own, "rev-parse", "HEAD");
+  assert.equal(await go(), "drop");
+  assert.equal(git(own, "rev-parse", `refs/t3-workflows/${head}`), head);
+});
+
+test("a commit in a submodule waits for its author also beside a draft, and the run goes on from there without another question", async (t) => {
+  for (const next of [false, true]) {
+    const { s, own, at } = parted(t, () => {});
+    const end = await s.check(at);
+    // The end of this milestone, and the beginning of the next one.
+    const go = next ? async () => (await home(s.root, PROGRAM, [at.stored.branch], "next").run(), "drop") : async () => (s.restart(), (await s.settle(at, end, () => "drop")).choice);
+    const hook = join(git(own, "rev-parse", "--absolute-git-dir"), "hooks/post-checkout");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+    await assert.rejects(go(), /git checkout of the submodule/);
+    rmSync(hook);
+    git(own, "switch", "-q", "--detach");
+    commit(own, "private");
+    const head = git(own, "rev-parse", "HEAD");
+    writeFileSync(join(own, "draft"), "mine");
+    const said = [];
+    for (let i = 0; i < 4; i++) {
+      const { message } = await go().then((choice) => ({ message: choice }), (cause) => cause);
+      said.push(message);
+      if (message === "drop") break;
+      const [, command] = /which no branch has\. Keep it with (git -C '.*' branch \S+ \w+)/.exec(message) ?? [];
+      if (command) execFileSync("sh", ["-ec", command]);
+      else renameSync(join(own, "draft"), join(s.dir, "draft"));
+    }
+    assert.equal(said.at(-1), "drop", said.join("\n"));
+    assert.ok(said.length <= 3, said.join("\n"));
+    assert.match(git(own, "branch", "--contains", head), /left-/);
+  }
+});

@@ -23,26 +23,26 @@ const connection = async (path, commit) => {
     throw new Error(`${SETTINGS} of ${path} does not parse: ${cause.message.split("\n")[0]}`, { cause });
   }
   const { platform, platformPath } = settings;
-  return typeof platform === "string" && typeof platformPath === "string" ? { platform, platformPath } : null;
+  return typeof platform === "string" ? { platform, ...(typeof platformPath === "string" && { platformPath }) } : null;
 };
 // A session takes the revision file only in a repository that is connected to the platform. The plugin refuses the
 // first message elsewhere.
 export const connectedTo = async (path, commit, platform) => {
   const connected = await connection(path, commit);
-  if (!connected) return false;
+  if (!connected?.platformPath) return false;
   return connected.platform.toLowerCase() === (await originOf(platform)).toLowerCase();
 };
 // The text of the file that gives a session these branches or commits of the other repositories.
 export const refsText = (refs) => `[refs]\n${Object.entries(refs).map(([repo, ref]) => `${repo} = ${JSON.stringify(ref)}`).join("\n")}\n`;
 // The laws and the presets a repository takes from its platform, as the Git objects that hold them; "" without any. `checkout` is the
 // platform's worktree in an epic. Otherwise its default branch counts, as for a session that names no revision: the local one, or that of the last fetch
-// where there is none.
+// where there is none. The plugin reads the platform on GitHub where no copy of it is here, so the newest commit there tells of a change.
 export const sharedLaws = async (project, commit, checkout) => {
   const connected = await connection(project, commit);
   if (!connected) return "";
   // By a link to the project, its neighbours are elsewhere.
-  const cwd = checkout ?? resolve(await realpath(project), connected.platformPath);
-  if (!await stat(cwd).catch(optional)) return "";
+  const cwd = checkout ?? (connected.platformPath && resolve(await realpath(project), connected.platformPath));
+  if (!cwd || !await stat(cwd).catch(optional)) return (await git(project, ["ls-remote", "--exit-code", `https://github.com/${connected.platform}.git`, "HEAD"])).split("\t")[0];
   const at = async (ref, path) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], 1))?.trim() ?? "";
   const remote = checkout ? null : (await git(cwd, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], 1))?.trim();
   const local = remote?.replace(/^refs\/remotes\/origin\//, "refs/heads/");

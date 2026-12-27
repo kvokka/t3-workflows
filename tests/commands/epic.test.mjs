@@ -102,6 +102,16 @@ test("a resume that loses its right in the middle of the takeover says which wor
   assert.match(replies()[0], /What nobody had committed in its worktrees is in the stashes `left on <branch>` there\. The command no longer stands/);
 });
 
+test("a resume whose issue somebody closes in the middle takes over nothing after that and starts nothing", async () => {
+  for (const [when, status] of [["begun", "?? open"], ["start", ""]]) {
+    const api = await left();
+    const play = fakeStep((name, _, body) => (name === when && (stage.issue.state = "CLOSED"), body));
+    await assert.rejects(on("/t3 resume", { step: play }), /This issue is closed/);
+    assert.match(replies()[0], /^This issue is closed\. Open it again, then write the command again\. Nothing started\./);
+    assert.deepEqual([startedWith(), git(api, "status", "--porcelain")], [undefined, status], when);
+  }
+});
+
 test("a path the caller supplied and a checkout someone placed at the usual path both lack proof of creation: the owner's edit there stops the resume", async () => {
   await left();
   const custom = join(home, "o", "shop work");

@@ -11,7 +11,7 @@ import { beforeStep, commands, fakeStart, git, records, replay } from "../suppor
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
-const { keepPlanAnswer } = await import("../../workflows/src/epic/schema.mjs");
+const { planAnswersOf } = await import("../../workflows/src/epic/schema.mjs");
 const { fromText } = await import("../../workflows/src/engine/step.mjs");
 const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
@@ -198,6 +198,7 @@ test("a stopped loop of the platform goes on with the owner's words, and the law
         return { status: "stopped", disposition: "stopped", summary: "outdated summary" };
       }
       assert.equal(readFileSync(join(path, law), "utf8"), "unfinished");
+      assert.match(records.get("epic/recover/answers")[0].said, /asked about the loops of platform that did not pass, chose "more": keep my work/);
       commit(path, law, "finished");
     },
   });
@@ -231,10 +232,11 @@ test("without more rounds for a loop that did not pass, the epic goes on to fail
     // Its branch keeps the work, and the store what the owner said, for an epic that goes on. It has that once, however often the step runs.
     assert.equal(headsOf(result()).api, head(api));
     const said = `- the owner, asked about the loops of api that did not pass, chose "${choice}": Its header is wrong.`;
-    const kept = () => records.get(`epic/${choice.replace(" ", "-")}/answers`);
-    assert.equal(kept(), said);
-    await keepPlanAnswer(choice.replace(" ", "-"), said).run();
-    assert.equal(kept(), said);
+    const { keep, told } = planAnswersOf(choice.replace(" ", "-"));
+    assert.equal(await told.run(), said);
+    await keep("build-word-1", said).run();
+    await keep("later", "Its header").run();
+    assert.equal(await told.run(), `${said}\nIts header`);
   }
 });
 

@@ -30,7 +30,7 @@ import { chosenIn, forgetSettings, settingsOf } from "./src/settings/run.mjs";
 const { workflow, webhook, WebhookRequest, skip, stop, title, subject } = T3;
 const S = Schema;
 
-const SHUT = "This issue is closed. Open it again, then write the command again. Nothing started.";
+const SHUT = "This issue is closed. Open it again, then write the command again.";
 const USAGE =
   "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now), `/t3 resume` (what stopped or failed goes on).";
 
@@ -138,9 +138,11 @@ export default workflow(
       // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, or `{ writers }` for a run
       // that goes on with a text on GitHub.
       // `target`: what the command acts on, as `Target`. Somebody can have detached the issue from it since.
-      const against = (request, target) => Effect.gen(function* () {
+      // `starts`: a new run, which would end at once on a closed issue.
+      const against = (request, target, starts) => Effect.gen(function* () {
         const ended = yield* refusalOf(project, repo, said);
         if (ended) return { ended };
+        if (starts && (yield* Effect.orElseSucceed(closedNow(project, said.issue), () => false))) return { told: SHUT };
         const told = request ? yield* requestRefusal(project, said.issue, request) : target && (yield* detached(target));
         return told ? { told } : null;
       });
@@ -154,9 +156,9 @@ export default workflow(
       // What a command does, it does as it was read and for people the project trusts at that moment, a word on GitHub
       // included. After a no it ends, which frees the issue for the next command. `advice`: what the writer can do about the
       // request.
-      const act = (name, returns, action, { request, target, advice } = {}) => Effect.gen(function* () {
+      const act = (name, returns, action, { request, target, advice, starts } = {}) => Effect.gen(function* () {
         const done = yield* at(name, { returns: S.Struct({ ended: S.optional(S.String), told: S.optional(S.String), value: S.optional(returns) }) },
-          Effect.flatMap(against(request, target), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
+          Effect.flatMap(against(request, target, starts), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
         return done.ended ?? done.told ? yield* refused(done, advice, `${name}/reply`) : done.value;
       });
       // The end after a no. Whoever reads the issue learns of what the command has done before, also when its writer lost the
@@ -235,7 +237,7 @@ export default workflow(
       if (going) {
         if (!found) return yield* answer("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
         if (taken && !live.length) return yield* answer(`The program \`${found.id}\` of this T3 reports to an issue that is neither this one nor a parent of it. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
-        if (!found.part && (yield* shut())) return yield* answer(SHUT);
+        if (!found.part && (yield* shut())) return yield* answer(`${SHUT} Nothing started.`);
         const stuck = yield* at("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
@@ -288,10 +290,10 @@ export default workflow(
           const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(configOf(project, input.base)));
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
           // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
-          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice: stuck.tree.length ? `See \`t3 workflow show ${found.id}\` for the state of the old epic. ${advice}` : advice });
+          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { starts: true, request: wish, advice: stuck.tree.length ? `See \`t3 workflow show ${found.id}\` for the state of the old epic. ${advice}` : advice });
           if (stuck.tree.length) took = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work.`;
-          yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
-          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
+          yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { starts: true, request: wish, advice });
+          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { starts: true, request: wish, advice });
           if (begun) input = { ...input, begun };
         }
       }
@@ -299,7 +301,7 @@ export default workflow(
       if (live.length > 0 && !going) return yield* answer(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
       if (!going) {
-        if (yield* shut()) return yield* answer(SHUT);
+        if (yield* shut()) return yield* answer(`${SHUT} Nothing started.`);
         const read = yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
         if (read.text === null) return yield* answer(`${untrusted(read)}. Nothing started.`);
         wish = { text: read.text };
@@ -308,7 +310,7 @@ export default workflow(
       }
       const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
       // A program ends first what cannot go on of it.
-      const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, against(wish)));
+      const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, against(wish, undefined, true)));
       if (!start) return;
       if (!start.run) return yield* refused(start, advice);
       const started = start.run;

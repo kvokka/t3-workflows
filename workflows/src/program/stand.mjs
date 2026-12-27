@@ -39,6 +39,7 @@ const unchecked = (script, r) => r.timedOut || prerequisite(script, r);
 export const verdictOf = (checks) =>
   checks.some((x) => x.state === "fail") ? "fail" : checks.length > 0 && checks.every((x) => x.state === "pass") ? "pass" : "blocked";
 
+const notMerged = ({ n, milestone }, stored) => `Milestone ${n}, "${milestone.title}", is not merged. Its work is on ${stored.branch}.`;
 const platformHead = (stored) => stored.repos.find((r) => r.repo === PLATFORM)?.head;
 
 // A run of a loop of the platform, in its worktree on the milestone's branch, reviewed from where that branch stands.
@@ -50,6 +51,7 @@ const loopOf = (c, stored, name, work, about) =>
     const { input: { project, thread }, run, m, ticket, setup } = c;
     const worktree = setup.places[PLATFORM];
     const base = platformHead(stored);
+    yield* c.endIfClosed(`open-${name}`, notMerged(c, stored));
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
     const refs = setup.loop ? null : (yield* step(`${name}/refs`, { returns: S.Record(S.String, S.String) },
       refsOf(c, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])), Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, head])))))[PLATFORM];
@@ -130,7 +132,7 @@ const accepted = (c, r) =>
         const heads = yield* standHeads(c.setup.places, stored, c.branch, `refs/heads/${c.branch}`);
         // Nothing holds the run to a repair that lacks something. The person can add that and go on.
         return yield* Effect.as(Effect.mapError(startable(c, stored.repos.map((x) => ({ ...x, head: heads[x.repo] }))),
-          (cause) => cause.advice || cause.forPerson ? cause : withAdvice(`No stand can start from ${stored.branch}: ${cause.message}`, "Commit there what it lacks")), heads);
+          (cause) => cause.advice || cause.forPerson ? cause : withAdvice(`The program can't take ${stored.branch}: ${cause.message}`, "Commit there what it lacks")), heads);
       }));
     const moved = stored.repos.filter((x) => x.head !== now[x.repo]);
     return {
@@ -338,7 +340,7 @@ const seen = (c, r) =>
     let at = null;
     let link = "";
     if (copy) {
-      yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(input.project, copy, branch));
+      yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(c.run.id, input.project, copy, branch));
       yield* step(`discard-shots-${tag}`, { returns: S.Void }, discardCopy(c.run.id, copy.path));
       const repo = c.issue.split("/issues/")[0];
       at = `${repo}/blob/${copy.head}/`;
@@ -409,7 +411,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
     const write = milestone.e2e?.write.trim() ?? ""; // the end-to-end tests to write
     const run = milestone.e2e?.run ?? { mode: "none" };
     const looked = !!milestone.qa || run.mode !== "none";
-    const endIfClosed = ({ tag, stored }, part) => c.endIfClosed(`open-stand-${tag}-${part}`, `Milestone ${n}, "${milestone.title}", is not merged. Its work is on ${stored.branch}.`);
+    const endIfClosed = ({ tag, stored }, part) => c.endIfClosed(`open-stand-${tag}-${part}`, notMerged(c, stored));
     let writer = from.writer; // the last run of the loop that writes the end-to-end tests (`loopOf`)
     let reworks = from.reworks; // the times the milestone was built again
     let changes = from.changes ?? [];
@@ -431,12 +433,13 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           next: { k: k + 1, writer: r.writer, reworks, changes: r.changes },
         };
       };
-      if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done();
+      if (stored?.disposition !== "passed") return done();
       if (!from.pinned && k === from.k && k > 0) r = yield* accepted(c, r);
+      if (!looked && (!write || writer)) return done();
       const fit = yield* step.try(`fit-${r.tag}`, { returns: S.Void, retry: READ_RETRY, asks: true }, startable(c, r.stored.repos));
       if (fit.outcome === "failed") {
-        yield* told(c, r, "Stand", "⛔ it could not start", `No stand can start from these commits.\n\n${fit.reason}`);
-        r = over(r, NONE, "no stand can start from its commits");
+        yield* told(c, r, "Stand", "⛔ it could not start", `The program can't take these commits.\n\n${fit.reason}`);
+        r = over(r, NONE, "its commits can't go into the program");
         return done();
       }
       for (const [i, phase] of [ordered, written, started, tested, seen].entries()) {

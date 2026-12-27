@@ -64,7 +64,7 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
-const rebasing = (worktree, branch) => Effect.gen(function* () {
+export const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
     const file = yield* git(worktree, "rev-parse", "--path-format=absolute", "--git-path", `${state}/head-name`);
     if ((yield* tryPromise(() => readFile(file, "utf8").catch(optional)))?.trim() === `refs/heads/${branch}`) return true;
@@ -74,7 +74,8 @@ const rebasing = (worktree, branch) => Effect.gen(function* () {
 // How a person gets the checkout there back to `branch`, the first of `branches`, where one of them can be in a rebase.
 export const wayBack = (worktree, branches) => Effect.gen(function* () {
   for (const branch of branches) if (yield* rebasing(worktree, branch))
-    return `Finish the rebase of ${branch} there, or take it back with git -C ${quoted(worktree)} rebase --abort`;
+    return `Finish the rebase of ${branch} there with git -C ${quoted(worktree)} rebase --continue. To take it back, first copy the files you need that Git ignores there, ` +
+      `since Git can write over them or show them as new ones. Then run git -C ${quoted(worktree)} rebase --abort`;
   return branches.length > 1 ? "Switch back" : `Switch back to ${branches[0]}`;
 });
 
@@ -132,9 +133,10 @@ export const asRecorded = (id, { project, common, worktree, creator, branch }, a
 // that back, and they decide which commits come along. So there the head doesn't count, only a `base` below it and the uncommitted work.
 export const asLeftOn = (id, { branch, ...place }, at, because, holder) => {
   if (!branch || !at.branch || at.branch === branch) return asLeft(id, onBranch({ ...place, branch: at.branch ?? branch, left: at }, at.head), because, holder);
-  return asLeft(id, Effect.mapError(onBranch({ ...place, branch, left: at }), (cause) => cause.on !== at.branch ? cause :
-    withAdvice(`The last session in ${place.worktree} left it on ${at.branch} instead of ${branch}`,
-      `Switch back to ${branch}${at.branch === DETACHED ? "" : `, and merge ${at.branch} there if its commits belong to the work`}`)), because, holder);
+  return asLeft(id, Effect.catch(onBranch({ ...place, branch, left: at }), (cause) => cause.on !== at.branch ? Effect.fail(cause) : Effect.gen(function* () {
+    return yield* Effect.fail(withAdvice(`The last session in ${place.worktree} left it on ${at.branch} instead of ${branch}`, (yield* wayBack(place.worktree, [branch])) +
+      (at.branch === DETACHED ? "" : `, and merge ${at.branch} there if its commits belong to the work`)));
+  })), because, holder);
 };
 
 // `effect` relies on the checkout that `look` looks at, and somebody can change that right before. A failure counts unless the look

@@ -1,7 +1,6 @@
 // T3 retries a cut-short turn after interrupting it, and asks for corrections on the original
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { exec } from "../engine/exec.mjs";
-import { wanted, watched } from "../engine/executions.mjs";
 import { patiently } from "../engine/network.mjs";
 import { publicStep, runLink } from "../engine/links.mjs";
 import { forPeople, parsed } from "../engine/secrets.mjs";
@@ -51,7 +50,6 @@ const diagnosis = ({ thread, reason }) =>
 
 const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, correct) =>
   Effect.gen(function* () {
-    if (watched(runId)) yield* step(`${name}/open`, { returns: Schema.Void }, wanted(runId));
     const large = kind === "Brief too large";
     const choices = [{ value: "stop", description: "End the run. The branch keeps the work." }];
     if (!large) choices.unshift({

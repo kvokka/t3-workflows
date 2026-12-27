@@ -215,6 +215,20 @@ test("the look and the run find the issue that replaced a deleted one also once 
   assert.notEqual(url, first);
 });
 
+test("a program whose branch another checkout has is refused before a run, as by the run, and its own worktree is no such checkout", async (t) => {
+  const { api, dir, look, record, resume, shop } = product(t);
+  record("platform", head(shop), ".");
+  record("api", head(api), "../api");
+  for (const path of [shop, api]) git(path, "branch", branch);
+  for (const path of [shop, api]) git(path, "push", "-q", `${path}.git`, branch);
+  git(shop, "switch", "-q", branch);
+  await assert.rejects(look({ issue }), /o\/shop has program\/p, and the program works on it in \S+\/shop\/program-p\. Switch that checkout to another branch/);
+  git(shop, "switch", "-q", "main");
+  git(shop, "worktree", "add", "-q", join(dir, ".t3/worktrees/shop/program-p"), branch);
+  assert.equal((await look({ issue })).issue, issue);
+  assert.ok(await resume());
+});
+
 test("a history that a run would refuse is refused here with the same words", async (t) => {
   const { api, hub, look, record, resume, shop } = product(t);
   const refused = async (message, options) => {

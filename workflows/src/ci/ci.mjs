@@ -69,15 +69,19 @@ export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Bool
 
 // A line of a log that names a fault.
 export const FAULT_LINE = /error|fail|panic|exception|fatal|assert/i;
-// The count in the summary of a suite that passed, such as "23 passed; 0 failed".
-const NO_FAULTS = /\b(?:0|no) (?:fail(?:ed|ing|ures?)?|errors?)\b|\b(?:fail(?:ed|ures?)?|errors?)[:=]? ?0\b/gi;
+// The counts of a suite, such as "23 passed; 0 failed" or "fail 1", name no fault.
+const COUNTS = /\b(?:\d+|no) (?:tests? |suites? )?(?:fail(?:ed|ing|ures?)?|errors?)\b|\b(?:fail(?:ed|ures?)?|errors?)[:=]? ?\d+\b/gi;
+// How runners mark a test that failed, whose line need not say so.
+const MARKED = /^\s*(?:[✖✗✘×●]|not ok\b)/;
+const NAMED = 5; // the lines that tell one failure from another
 // Compare the diagnostic, never the timing, log path or coder's description. The shell names the log in its own errors.
 // Different faults can share an exit code. A timeout can cut off different tests.
 export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
   const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
+  const faults = [...new Set(lines.filter((line) => MARKED.test(line) || FAULT_LINE.test(line.replace(COUNTS, ""))))].slice(0, NAMED);
   const diagnostic = timedOut || unreadable ? "" :
-    (lines.find((line) => FAULT_LINE.test(line.replace(NO_FAULTS, ""))) ?? lines.at(-1))
+    (faults.length ? faults : lines.slice(-1)).join("\n")
       .replace(/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b/g, "");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };
@@ -157,7 +161,7 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, name 
       const changes = (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
       feedback.excerpt += `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`;
     }
-    return { ...run, ...start, head: judged.head, branch: judged.branch, ci, stable, left: end, ...feedback };
+    return { ...run, ...judged, ci, stable, left: end, ...feedback };
   });
 
 // The checks `asked` of a coder, each in a step of its own, so none runs again for the sake of a later one. One can run after a
@@ -176,6 +180,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at, each = () => 
       const name = `check-${round}-${i + 1}`;
       const last = at;
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
+        yield* wanted(id);
         const log = join(yield* folderOf(logs, name), "check.log");
         const began = yield* startOf(id, name, setup, last);
         const { run: ran, end: left, stable } = yield* runIn(id, began, one.command, log, setup, CHECK_SECONDS, prints);

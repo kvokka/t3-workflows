@@ -1,7 +1,10 @@
 // What ends a hint for good: a withdrawal by somebody who got it, and laws that changed under the session that offers one.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, beforeEach, mock, test } from "node:test";
-import { book, commit, confirm, firstId, learn, more, project, recall, repo, report, script, session, stage, withdraw, write } from "../support/hints.mjs";
+import { book, commit, confirm, firstId, learn, more, project, recall, repo, report, root, script, session, stage, withdraw, write } from "../support/hints.mjs";
 import { git } from "../support/runtime.mjs";
 
 const LAW = "engineering/laws/tests.md";
@@ -120,4 +123,23 @@ test("a session offers no hint once the laws of its platform have changed since 
   const broken = session("broken");
   assert.equal(await recall(broken), "(none)");
   assert.equal((await learn(broken, [{ ...report, symptom: "Another omission" }], "reviewer-1")).accepted, 0);
+});
+
+test("a hint of a member without a copy of its platform ends with the next commit of the platform on GitHub, and none holds while nobody can read that", async (t) => {
+  write(".engineering-principles.toml", 'platform = "octocat/shop"\n');
+  commit("chore: connect");
+  const bin = join(root, "remote"), real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ntest "$1" = ls-remote || exec '${real}' "$@"\ntest "$3" = https://github.com/octocat/shop.git && cat '${bin}/tip'\n`, { mode: 0o755 });
+  t.mock.property(process, "env", { ...process.env, PATH: `${bin}:${process.env.PATH}` });
+  const tip = (sha) => sha ? writeFileSync(join(bin, "tip"), `${sha.repeat(40)}\tHEAD\n`) : rmSync(join(bin, "tip"));
+  tip("1");
+  await share("first");
+  assert.match(await recall(session("same")), /acceptance/);
+  tip();
+  assert.equal(await recall(session("offline")), "(none)");
+  tip("2");
+  assert.equal(await recall(session("moved")), "(none)");
+  tip("1");
+  assert.match(await recall(session("back")), /acceptance/);
 });

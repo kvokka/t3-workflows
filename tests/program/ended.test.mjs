@@ -222,5 +222,22 @@ test("the reason of a stop at the work of a milestone reaches the architect of t
   T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "The header is missing." } });
   await assert.rejects(p.play({ milestones: 1, autoMerge: false }), /Not merged/);
   await next(p).catch(() => {});
-  assert.match(briefs[1], /asked about the work of "Export" on milestone\/abcd1234-m1, ended the program: The header is missing\./);
+  assert.match(briefs[1], /asked about the work of "Export" on milestone\/abcd1234-m1, chose "stop": The header is missing\./);
+});
+
+test("a later answer that repeats a part of an earlier one reaches the next architect as well, and none comes twice", async () => {
+  const p = product();
+  const briefs = [];
+  let started = false;
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    return started ? { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "" } } : { outcome: "failed", reason: "the agent could not be started: no seat" };
+  });
+  const said = [{ choice: "again", reason: "Use CSV and XML." }, { choice: "stop", reason: "Use CSV" }];
+  T3.ask = () => Effect.sync(() => ({ value: said.shift() }));
+  await assert.rejects(p.play({ milestones: 1 }), /owner/);
+  started = true;
+  const { length } = briefs;
+  await next(p).catch(() => {});
+  assert.deepEqual(briefs[length].match(/after a session gave no result: .*/g), ["Use CSV and XML.", "Use CSV"].map((words) => `after a session gave no result: ${words}`));
 });

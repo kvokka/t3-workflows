@@ -11,13 +11,13 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import "./environment.mjs";
 import { Schema as real } from "effect";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
 // Every test file has a home of its own, without anything in it, until its process ends.
-for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN",
-  ...Object.keys(process.env).filter((name) => name.startsWith("GIT_"))]) delete process.env[name]; // a hook of Git names the index of its own repository
+for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN"]) delete process.env[name];
 process.env.HOME = mkdtempSync(join(tmpdir(), "t3w-home-"));
 process.env.XDG_CONFIG_HOME = join(process.env.HOME, ".config");
 process.on("exit", (home => () => rmSync(home, { recursive: true, force: true }))(process.env.HOME));

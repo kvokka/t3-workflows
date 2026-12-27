@@ -187,7 +187,7 @@ test("the epics before go on newest first by their first words, so the answers o
   remove();
   const { found, epics } = await readAsked(cwd, url, trusted).run();
   assert.deepEqual([found.id, epics], ["def", ["def", "abc"]]);
-  for (const id of epics) records.set(`epic/${id}/answers`, id);
+  for (const id of epics) records.set(`epic/${id}/answers`, [{ at: "plan-1", said: id }]);
   const { planAnswers } = await leftOf({}, "HEAD", epics.map((id) => ({ id, workflow: "epic" })), "run", "begun").run();
   assert.equal(planAnswers, "abc\ndef");
 });

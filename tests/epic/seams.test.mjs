@@ -14,6 +14,21 @@ const { sideResult, seamReview } = await import("../../workflows/src/epic/schema
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
 const { mergeOrder } = await import("../../workflows/src/github/pulls.mjs");
 
+// The epic `id` of a program whose issue is as `state()` says.
+const whole = (t, id, state, options) => {
+  const issue = "https://github.com/o/shop/issues/1", heads = {};
+  const s = stage(t, id, { ...options, input: { parent: { run: "whole", key: id, tag: "m1", issue, lender: "program/p", plan: "", heads } } });
+  Object.assign(heads, s.bases);
+  keepSettings("whole");
+  records.set(`children/epic/${id}`, { parent: "whole", id, workflow: "epic", key: id });
+  commands.runs.whole = { run: { endedAt: null, status: "waiting" }, steps: [] };
+  for (const path of Object.values(s.paths)) {
+    provenTo(path, "program/p");
+    records.set(`worktrees${path}`, ["whole"]);
+  }
+  commands.gh = (args) => args.join(" ").includes("{ url state }") ? { data: { resource: { url: issue, state: state() } } } : refused("offline");
+  return s;
+};
 // The sessions commit whatever they find.
 const sweep = (at) => {
   git(at, "add", ".");
@@ -103,6 +118,27 @@ test("the architect and each side of a seam mend the page that the plugin would 
   await scene.run();
   assert.deepEqual(mended, Object.keys(writers));
   assert.deepEqual([...scene.loops.keys()].sort(), ["platform", "web"]);
+});
+
+test("no session mends its page once somebody has closed the issue of the program that waits for the epic", async (t) => {
+  const page = (path) => join(path, "guide.md");
+  const writers = [];
+  let state = "OPEN";
+  const s = whole(t, "mending", () => state, { seams: single, edit: (name, path) => {
+    if (writers.push(name) > 1) return;
+    writeFileSync(page(path), "# Guide\n");
+    git(path, "add", "guide.md");
+    git(path, "commit", "-qm", "docs: add a guide");
+    state = "CLOSED";
+  } });
+  commands.on = (file, args) => {
+    if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
+    if (file === "python3") return existsSync(page(args[args.indexOf("--project") + 1])) ? refused("Expected a nonempty list of tags") : { interfaceVersion: 1, split: [] };
+  };
+  t.after(() => { commands.on = null; });
+  await assert.rejects(s.run(), /^Error: Somebody closed \S+issues\/1, which ends the work on it\. Open it again, then run t3 workflow resume mending/);
+  assert.equal(git(s.paths.platform, "log", "-1", "--format=%s"), "docs: add a guide");
+  assert.deepEqual(writers, ["plan-1"]);
 });
 
 test("independent seams are served, then used, then reviewed two at a time, and each side gets only its own instructions", async (t) => {
@@ -323,21 +359,9 @@ test("what the owner says to go on after a failed session of a seam reaches the 
 });
 
 test("no other phase of a seam begins once somebody has closed the issue of the program that waits for the epic", async (t) => {
-  const issue = "https://github.com/o/shop/issues/1";
   for (const [when, seen] of [["seam-1-stock/serve", 1], ["seam-1-web/use", 2]]) {
     let state = "OPEN";
-    const heads = {};
-    const s = stage(t, "closing", { seams: single, during: (name) => { if (name === when) state = "CLOSED"; }, input: {
-      parent: { run: "whole", key: "closing", tag: "m1", issue, lender: "program/p", plan: "", heads } } });
-    Object.assign(heads, s.bases);
-    keepSettings("whole");
-    records.set("children/epic/closing", { parent: "whole", id: "closing", workflow: "epic", key: "closing" });
-    commands.runs.whole = { run: { endedAt: null, status: "waiting" }, steps: [] };
-    for (const path of Object.values(s.paths)) {
-      provenTo(path, "program/p");
-      records.set(`worktrees${path}`, ["whole"]);
-    }
-    commands.gh = (args) => args.join(" ").includes("{ url state }") ? { data: { resource: { url: issue, state } } } : refused("offline");
+    const s = whole(t, "closing", () => state, { seams: single, during: (name) => { if (name === when) state = "CLOSED"; } });
     await assert.rejects(s.run(), /somebody closed \S+issues\/1, which ends the epic/);
     assert.equal(s.seams().length, seen, when);
   }

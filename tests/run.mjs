@@ -9,6 +9,7 @@ import { randomInt } from "node:crypto";
 import { globSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { parseArgs } from "node:util";
+import "./support/environment.mjs";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { seed: { type: "string" } } });
 const seed = values.seed ?? String(randomInt(2 ** 31));

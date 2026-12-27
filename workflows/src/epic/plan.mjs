@@ -42,7 +42,7 @@ export const planOf = (ctx) =>
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
       heard: (name, word) => {
         answers.push(`- the owner, after a session gave no result: ${word}`);
-        return step(`${name}/kept`, { returns: Schema.Void }, planAnswersOf(run.id).set(answers.join("\n")));
+        return step(`${name}/kept`, { returns: Schema.Void }, planAnswersOf(run.id).keep(name, answers.at(-1)));
       },
     };
     const turn = architectOf(tell, "the architect",
@@ -146,11 +146,11 @@ export const planOf = (ctx) =>
         const answer = yield* owner(question, details);
         const choice = Option.getOrNull(answer)?.choice;
         const said = Option.getOrNull(answer)?.reason?.trim();
-        if (choice === "answer" || (choice === "stop" && said)) {
+        if (choice === "answer" || said) {
           const asked = open || [question.decide, ...question.facts, details, ...Object.values(question.folded ?? {})].filter(Boolean).join("\n\n");
-          answers.push(`- Asked about ${asked}\n  The owner ${choice === "stop" ? "ended the epic" : "answered"}: ${said}`);
+          answers.push(`- Asked about ${asked}\n  The owner ${{ stop: "ended the epic", approve: "approved the plan" }[choice] ?? "answered"}: ${said}`);
           // Save just this run's exchanges before another turn can stop planning.
-          yield* step(`keep-answer-${n}`, { returns: Schema.Void }, planAnswersOf(run.id).set(answers.join("\n")));
+          yield* step(`keep-answer-${n}`, { returns: Schema.Void }, planAnswersOf(run.id).keep(`plan-${n}`, answers.at(-1)));
         }
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.

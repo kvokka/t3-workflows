@@ -1,13 +1,14 @@
 // Pull requests: how the end of a program and of an epic pushes accepted commits, opens drafts, makes them ready and takes
 // them back, over local origins and a GitHub played for three repositories. A run that failed is replayed from there.
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { accepted, checkouts, commit, issue, message, said, settings } from "../support/pulls.mjs";
 import { wordKey } from "../support/records.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
+const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
 const { setPulls } = await import("../../workflows/src/github/pulls.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
@@ -180,6 +181,30 @@ test("epic: one that could not tell its end tells nothing once a pull request ha
     hub.pulls.api.state = "MERGED";
     await finish();
     assert.deepEqual([hub.reports.length, records.get("run-results/epic").disposition], [1, "passed"]);
+  }
+});
+
+test("epic: neither its pictures nor a pull request go out after a pause once somebody has closed its issue, also where one is merged", async (t) => {
+  for (const [prepare, wait] of [
+    // The pictures go to a branch of their own first.
+    [({ origins }) => writeFileSync(join(origins.api, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }), ({ origins, pushed }) => (rmSync(join(origins.api, "hooks/pre-receive")), () => assert.deepEqual(pushed("api"), []))],
+    [({ hub }) => { hub.fail = "pr ready"; }, ({ hub }) => (Object.assign(hub.pulls.shop, { state: "MERGED" }), hub.fail = null, () => assert.ok(hub.pulls.api.isDraft))],
+  ]) {
+    const s = await accepted(t, "epic");
+    let closed = false;
+    beginExecution("epic");
+    t.after(() => endExecution("epic"));
+    watch("epic", issue, Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("the issue is closed")); }));
+    mkdirSync(join(s.origins.api, "hooks"), { recursive: true });
+    prepare(s);
+    await assert.rejects(s.finish(), /pre-receive|unavailable/);
+    closed = true;
+    const holds = wait(s);
+    await assert.rejects(s.finish(), /the issue is closed/);
+    holds();
+    closed = false;
+    await s.finish();
+    assert.equal(s.hub.reports.length, 1);
   }
 });
 

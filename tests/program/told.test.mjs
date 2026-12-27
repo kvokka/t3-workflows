@@ -108,8 +108,14 @@ test("conflicting starting records, an origin on a sibling history and one that 
   s.duringClosure = () => s.onOrigin("sibling");
   await assert.rejects(s.goesOn(), /origin.*changed during recovery/);
   assert.equal(git(s.project, "rev-parse", branch), s.start);
-  s.duringClosure = undefined;
   s.onOrigin(s.accepted[0].head);
+  // A person can commit to the branch here at that time as well.
+  const mine = git(s.project, "commit-tree", `${s.start}^{tree}`, "-p", s.start, "-m", "mine");
+  s.duringClosure = () => git(s.project, "update-ref", `refs/heads/${branch}`, mine);
+  await assert.rejects(s.goesOn(), /update-ref/);
+  assert.equal(git(s.project, "rev-parse", branch), mine);
+  s.duringClosure = undefined;
+  git(s.project, "update-ref", `refs/heads/${branch}`, s.start);
   assert.equal((await s.goesOn()).milestone, 2);
 });
 

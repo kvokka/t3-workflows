@@ -97,7 +97,7 @@ test("a stop at the next question leaves no commits, stashes or loops to recover
   await epic.onEnd({}, { id, outcome: "stopped" }).run();
   const begun = await begunBy(platform, [id], "resume").run();
   assert.match(begun.planAnswers, /Who owns the missing guide\?.*Use b for the private guide/s);
-  assert.equal(records.get(`epic/${id}/answers`), begun.planAnswers);
+  assert.equal(records.get(`epic/${id}/answers`).length, 1);
   assert.deepEqual(begun.repos, {});
 });
 
@@ -124,6 +124,19 @@ test("the reason of a stop at the architect's question reaches the next epic, wi
   await assert.rejects(run(epic.body({ project: platform, task: "build" }, { id })), /owner ended the run at the plan/);
   await epic.onEnd({}, { id, outcome: "stopped" }).run();
   assert.match((await begunBy(platform, [id], "resume").run()).planAnswers, /Asked about Which format\?[^]*The owner ended the epic: Keep CSV and remove JSON\./);
+});
+
+test("what the owner says beside the approval of a plan reaches the next epic", async () => {
+  const { platform } = product("b");
+  const id = "deadbeef0004";
+  const { agent, run } = replay();
+  T3.agent = agent((name) => answer(name.startsWith("scout-") ? digest(name) : plan));
+  T3.ask = () => Effect.succeed({ value: { choice: "approve", reason: "Keep CSV because our partners need it." } });
+  T3.runs = () => Effect.succeed([]);
+  T3.start = () => Effect.fail(new Error("cut"));
+  await assert.rejects(run(epic.body({ project: platform, task: "build", approvePlan: true, planReviewers: [] }, { id })), /cut/);
+  await epic.onEnd({}, { id, outcome: "failed" }).run();
+  assert.match((await begunBy(platform, [id], "resume").run()).planAnswers, /The owner approved the plan: Keep CSV because our partners need it\./);
 });
 
 // One epic over seven repositories, begun from earlier work, that the scenarios below look at. It keeps each call of a

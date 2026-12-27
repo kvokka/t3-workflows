@@ -2,9 +2,13 @@
 // the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It counts the same records
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
+import { realpath } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { t3Path } from "../engine/files.mjs";
 import { retried } from "../engine/network.mjs";
 import { parsed } from "../engine/secrets.mjs";
 import { isAncestor, resolve } from "../git/read.mjs";
+import { worktreesIn } from "../git/registry.mjs";
 import { verifier } from "../github/keys.mjs";
 import {
   beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
@@ -121,5 +125,12 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   const records = startsOf(branch, url, own, claimed);
   const { projects } = await selectProjects(project, branch, records, base, { goal: goal ?? kept("name")?.file, start: kept("name")?.start });
   if (url) await checkHistory(project, id, url, { env, verify, own, projects, branch });
+  // The program works on its branch in a worktree of its own, and Git gives a branch to one worktree alone.
+  for (const { path } of Object.values(projects)) {
+    const folder = t3Path("worktrees", basename(await realpath(path)));
+    const own = join(await realpath(folder).catch(() => folder), branch.replace("/", "-"));
+    const other = (await worktreesIn(path)).find((entry) => entry.branch === branch && entry.path !== own);
+    if (other) throw new Error(`${other.path} has ${branch}, and the program works on it in ${own}. Switch that checkout to another branch`);
+  }
   return { issue: url, projects, records };
 };

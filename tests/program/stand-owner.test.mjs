@@ -70,9 +70,9 @@ for (const [what, file, text, says] of [
   const at = s.milestone(1, {});
   at.stored.repos[0].head = s.commit(file, text);
   const settled = await s.settle(at, await s.check(at), (spec, _, details) => {
-    assert.deepEqual(choices(spec), ["drop", "stop"]);
+    assert.deepEqual(choices(spec), ["again", "drop", "stop"]);
     assert.match(spec.why, /no milestone can start from the commits of milestone 1/);
-    assert.match(spec.facts.join("\n"), /A merge requires a usable map/);
+    assert.match(spec.facts.join("\n"), /A merge requires the goal, a usable map/);
     assert.match(details, says);
     return "drop";
   });
@@ -173,6 +173,25 @@ for (const script of ["stack-build", "stack-up"]) {
   });
 }
 
+test("a milestone that takes the goal away before the program has reached it is merged only once the goal is back", async (t) => {
+  const s = stand(t);
+  s.commit("PRD.md", "# Export and import");
+  const at = s.milestone(1, {});
+  at.c.input.goal = "PRD.md";
+  s.git("rm", "-q", "PRD.md");
+  s.git("commit", "-qm", "docs: done");
+  at.stored.repos[0].head = s.git("rev-parse", "HEAD");
+  const end = await s.check(at);
+  const { choice } = await s.settle(at, end, (spec, _, details) => (assert.match(details, /PRD\.md is gone at \w+, and the program has not reached that goal/), "again"));
+  assert.equal(choice, "again");
+  s.restart();
+  s.git("revert", "--no-edit", "HEAD");
+  const mended = await s.check({ c: at.c, stored: end.stored }, undefined, end.next);
+  s.restart();
+  assert.equal((await s.settle(at, mended, () => "merge", { round: 1 })).choice, "merge");
+  assert.equal(s.git("show", `${PROGRAM}:PRD.md`), "# Export and import");
+});
+
 test("a repair after the word of the owner that lacks something waits for the rest of it, and a stand starts only from commits that can start a milestone", async (t) => {
   const s = stand(t);
   const at = s.milestone(2, all);
@@ -183,7 +202,7 @@ test("a repair after the word of the owner that lacks something waits for the re
   const scripts = { ci: "true", "stack-up": "true", "stack-e2e": "true" };
   s.scripts(scripts);
   const again = () => (s.restart(), s.check({ c: at.c, stored: end.stored }, undefined, end.next));
-  await assert.rejects(again(), /No stand can start from milestone\/p-m2: .*stack-up and stack-down must be defined together\. Commit there what it lacks/);
+  await assert.rejects(again(), /The program can't take milestone\/p-m2: .*stack-up and stack-down must be defined together\. Commit there what it lacks/);
   s.scripts({ ...scripts, "stack-down": "true" });
   const { failed, blocked, stored } = await again();
   assert.deepEqual([failed, blocked, stored.repos[0].head], [false, null, s.git("rev-parse", "HEAD")]);
@@ -195,7 +214,7 @@ test("a prerequisite that commits without a CI command lack too is no question w
   s.loops = { "e2e-write-1": () => (s.scripts({ ...UP, "stack-up": "exit 75" }), true) };
   const end = await s.check(at);
   const settled = await s.settle(at, end, (spec) => {
-    assert.deepEqual(choices(spec), ["drop", "stop"]);
+    assert.deepEqual(choices(spec), ["again", "drop", "stop"]);
     assert.doesNotMatch(spec.why, /milestone 0/);
     return "drop";
   });

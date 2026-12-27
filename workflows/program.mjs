@@ -31,7 +31,7 @@ import { Payload, ProgramInput, Setup } from "./src/program/keys.mjs";
 import { closeAll, settle } from "./src/program/merge.mjs";
 import { refsOf, setupOf } from "./src/program/places.mjs";
 import { endStuck, Resume, resumeOf } from "./src/program/resume.mjs";
-import { stopOnCancel } from "./src/program/stack.mjs";
+import { stopOnCancel, stopStands } from "./src/program/stack.mjs";
 import { checkOf } from "./src/program/stand.mjs";
 import { cancelHandoff, chainOf, stopUrl, successorKey } from "./src/program/stop.mjs";
 import { goalPath, ROADMAP } from "./src/project/goal.mjs";
@@ -67,6 +67,7 @@ export default workflow(
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
           yield* forgetPulls(end.id);
+          yield* stopStands(end.id); // a run can end in the middle of a check
           yield* release(end.id);
           return yield* forgetSettings(end.id);
         }
@@ -282,7 +283,7 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
+        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
         yield* step.try(
           `gh-plan-${n}`,
           { returns: S.String },

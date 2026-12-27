@@ -143,11 +143,10 @@ export const finishOf = (ctx, disposition, outcome) =>
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
-          yield* wanted(run.id);
           yield* checkout(name, repo.head);
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === PLATFORM && publish.some((r) => r.head !== places[r.repo].base)))
-            yield* pushCommit(repo.worktree, branch, repo.head, name === PLATFORM ? null : publish[0]);
+            yield* pushCommit(run.id, repo.worktree, branch, repo.head, name === PLATFORM ? null : publish[0]);
           return changed;
         }));
         if (pushed.outcome === "done" && !pushed.value) continue;
