@@ -11,7 +11,7 @@ import { tipOf } from "../git/source.mjs";
 import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { isClosed, sign } from "../github/issues.mjs";
-import { delivery, draftsAgain, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
+import { delivery, draftsAgain, hasCommits, pullRequest, pullStates, push, setPulls, stillReady } from "../github/pulls.mjs";
 import { questions } from "../github/questions.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
@@ -107,9 +107,7 @@ export const reporting = (c) => {
               );
         if (goal) ready.push({ path, head, url: opened.value });
         const failedStep = outcome === "failed" ? `gh-branch-${tag}-${name}` : `gh-pull-${tag}-${name}`;
-        pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : publicStep(run.id, failedStep, "Pull request unavailable")}`);
-        if (pair && opened.outcome === "done" && (published || goal))
-          pulls.push("\n" + pairText(pair, opened.value.split("/pull/")[0]) + "\n");
+        pulls.push({ name, path, pair: (published || goal) && pair, ...(opened.outcome === "done" ? { url: opened.value } : { failed: publicStep(run.id, failedStep, "Pull request unavailable") }) });
       }
       if (goal) {
         // A failed delivery can resume long after review. A read saved before the
@@ -131,7 +129,11 @@ export const reporting = (c) => {
         }
         if (ready.length) yield* status(`gh-status-${tag}`, issue, "In review");
       }
-      return { ready, proof: listed?.value.proof, pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
+      const opened = pulls.filter(({ url }) => url);
+      const states = !goal && opened.length ? yield* pullStates(`gh-states-${tag}`, opened) : {};
+      const lines = pulls.flatMap(({ name, url, failed, pair }) => [`- \`${name}\`: ${failed ?? url}${states[url] ? ` (${states[url]})` : ""}`,
+        ...(url && pair ? [`\n${pairText(pair, url.split("/pull/")[0])}\n`] : [])]);
+      return { ready, proof: listed?.value.proof, pulls: `\n\n🔀 **Pull requests**\n\n${lines.join("\n") || "(none: no repository has commits)"}` };
     });
   const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its

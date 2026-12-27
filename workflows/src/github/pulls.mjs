@@ -1,7 +1,7 @@
 // Branches and pull requests: pushed only at accepted commits, made as drafts, and checked around each change.
 import { wanted, watched } from "../engine/executions.mjs";
 import { lookingAgain } from "../engine/network.mjs";
-import { step, tryPromise } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
@@ -142,12 +142,20 @@ const wantedReady = (run, pulls) => Effect.gen(function* () {
   if (merged < pulls.length || !merged) yield* wanted(run);
 });
 const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
+const stateOf = (p) => !p ? "state unavailable" : p.state !== "OPEN" ? p.state.toLowerCase() : p.isDraft ? "draft" : "ready";
+// What `pulls` are by now, for a report that comes without a check of them, as the step `name`: by address. A person can merge or close one at any time, or make it
+// ready.
+export const pullStates = (name, pulls) => step(name, { returns: S.Record(S.String, S.String), retry: READ_RETRY }, Effect.gen(function* () {
+  const states = {};
+  for (const { path, url } of pulls) states[url] = stateOf(yield* Effect.orElseSucceed(viewPull(path, url), () => null));
+  return states;
+}));
+export const isOver = (state) => ["merged", "closed"].includes(state);
 export const cancelledPulls = (project, run) => Effect.gen(function* () {
   const lines = [];
   for (const { url, head } of Option.getOrNull(yield* publication(run).get) ?? []) {
     const p = yield* Effect.orElseSucceed(viewPull(project, url), () => null);
-    const state = !p ? "state unavailable" : `${p.state === "OPEN" ? (p.isDraft ? "draft" : "ready") : p.state} at ${p.headRefOid}`;
-    lines.push(`${url} — ${state}${p?.headRefOid === head ? "" : ` (expected ${head})`}`);
+    lines.push(`${url} — ${stateOf(p)}${p ? ` at ${p.headRefOid}` : ""}${p?.headRefOid === head ? "" : ` (expected ${head})`}`);
   }
   return lines.length ? `\n\n## Pull requests at cancellation\n\n${bullets(lines)}` : "";
 });

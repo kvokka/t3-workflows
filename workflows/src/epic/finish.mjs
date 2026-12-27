@@ -11,7 +11,7 @@ import { publishComparisons } from "../evidence/publish.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
+import { delivery, hasCommits, isOver, mergeOrder, platformFirst, pullRequest, pullStates, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
 import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { lastWord, takenOver } from "../runs/checkouts.mjs";
@@ -127,7 +127,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       }
       if (left?.branch === branch) platform.head = left.head;
     }
-    // A passed epic waits for each changed repository. A failed build still reports its available drafts.
+    // A passed epic waits for each changed repository. A failed build still reports the pull requests it has.
     let publication = "";
     let ready = false;
     const batch = []; // the pull requests made ready
@@ -187,9 +187,12 @@ export const finishOf = (ctx, disposition, outcome) =>
         yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, batch));
         ready = true;
       }
+      const states = !required && pulls.length ? yield* pullStates("gh-states", pulls.map((r) => ({ path: r.worktree, url: r.pull }))) : {};
+      const listed = ({ repo, pull }) => `\`${repo}\`: ${pull}${states[pull] ? ` (${states[pull]})` : ""}`;
+      const over = pulls.filter((r) => isOver(states[r.pull])), open = pulls.filter((r) => !over.includes(r));
       publication = [
-        pulls.length && `🔀 **Pull requests${required ? "" : " (drafts)"}, in the order to merge**\n\n` +
-          numbered(pulls.map(({ repo, pull }) => `\`${repo}\`: ${pull}`)),
+        open.length && `🔀 **Pull requests, in the order to merge**\n\n${numbered(open.map(listed))}`,
+        over.length && `**No longer open**\n\n${bullets(over.map(listed))}`,
         ...pulls.filter((r) => pairs[r.repo]).map((r) => pairText(pairs[r.repo], r.pull.split("/pull/")[0])),
         unavailable.length && `⚠️ **Publication failures**\n\n${bullets(unavailable)}`,
       ].filter(Boolean).join("\n\n") || "No pull requests. No repository has new commits.";

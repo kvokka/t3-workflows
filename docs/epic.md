@@ -118,7 +118,7 @@ serve as the task. In that case everybody who wrote or edited them needs a place
 | --- | --- |
 | The plan stands | Comments the plan on the issue. Opens a sub-issue for each repository with a task, blocked by the issues of its providers |
 | The epic passed | Pushes the branches with commits, opens a pull request for each into the default branch and marks them ready |
-| The epic failed or stopped after the plan | Opens draft pull requests instead |
+| The epic failed or stopped after the plan | Opens draft pull requests instead. The report gives the state of each one, and lists those that somebody has merged or closed apart from the rest |
 | Every end | Comments the summary and the pull requests in merge order |
 
 The pull request of a repository closes its sub-issue. Close the epic's issue yourself after the last merge. If

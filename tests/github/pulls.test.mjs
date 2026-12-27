@@ -402,7 +402,7 @@ test("a pull request of a failed epic that cannot be made is a publication failu
   const { end, hub } = ending(t, { tasks: ["api", "platform"] });
   hub.fail = "pr create";
   await end("failed");
-  assert.deepEqual(hub.reports.at(-1).match(/^\d+\. .*$/gm), [`1. \`platform\`: ${hub.pulls.shop.url}`]);
+  assert.deepEqual(hub.reports.at(-1).match(/^\d+\. .*$/gm), [`1. \`platform\`: ${hub.pulls.shop.url} (draft)`]);
   assert.match(hub.reports.at(-1), /Publication failures.*`api`.*gh-pull-api/s);
 });
 
@@ -434,4 +434,36 @@ test("a failed epic pushes no draft from another branch, and none of a member wh
   assert.deepEqual(pushed("api"), []);
   assert.match(hub.reports.at(-1), /`api`: Skipped because the platform's commit was not published/);
   assert.doesNotMatch(hub.reports.at(-1), /order to merge|^\d+\./m);
+});
+
+// What the report of a failed epic says of the platform's pull request, which somebody changes while the run makes the member's.
+for (const [what, change, says] of [
+  ["merged", { state: "MERGED" }, "merged"], ["closed", { state: "CLOSED" }, "closed"], ["made ready", { isDraft: false }, "ready"], ["left alone", {}, "draft"],
+]) test(`a failed epic reports a pull request that somebody has ${what} as what it is, and lists only open ones in the order to merge`, async (t) => {
+  const { end, hub } = ending(t, { tasks: ["platform", "api"] });
+  hub.wrote = (write) => { if (write === "pr create api") Object.assign(hub.pulls.shop, change); };
+  await end("failed");
+  const [platform, api] = ["shop", "api"].map((repo) => hub.pulls[repo].url);
+  const open = !change.state, report = hub.reports.at(-1);
+  assert.ok(report.includes(`🔀 **Pull requests, in the order to merge**\n\n${open ? `1. \`platform\`: ${platform} (${says})\n2. ` : "1. "}\`api\`: ${api} (draft)` +
+    (open ? "" : `\n\n**No longer open**\n\n- \`platform\`: ${platform} (${says})`) + "\n\n<!--"), report);
+  assert.ok(report.includes(records.get("run-results/e1").summary));
+});
+
+test("a report of pull requests whose state GitHub does not give says so", async (t) => {
+  const { end, hub } = ending(t, { tasks: ["platform", "api"] });
+  const { gh } = commands;
+  commands.gh = (args, options) => args[1] === "view" && args[2].includes("/shop/") ? refused("offline") : gh(args, options);
+  await end("stopped");
+  assert.match(hub.reports.at(-1), /1\. `platform`: \S+\/shop\/pull\/\d+ \(state unavailable\)\n2\. `api`: \S+ \(draft\)/);
+});
+
+test("a program that has not reached its goal reports each of its pull requests as what it is by then", async (t) => {
+  const { hub, program, run } = await accepted(t, "program");
+  const publish = (tag) => run(reporting({ ...program, input: { ...program.input, program: "demo" } }).publish(tag));
+  assert.match(await publish("one"), /\*\*Pull requests\*\*\n\n- `platform`: \S+ \(draft\)\n- `api`: \S+ \(draft\)$/);
+  hub.pulls.shop.state = "MERGED"; // at the commit of the program
+  const { gh } = commands;
+  commands.gh = (args, options) => { if (args[1] === "view") hub.pulls.api.state = "CLOSED"; return gh(args, options); };
+  assert.match(await publish("two"), /- `platform`: \S+ \(merged\)\n- `api`: \S+ \(closed\)$/);
 });
