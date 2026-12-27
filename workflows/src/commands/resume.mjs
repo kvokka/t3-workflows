@@ -113,7 +113,7 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
         yield* stashed(self, { worktree: cwd, branch });
       } else if (current.dirty) {
         const ignored = yield* ignoredBefore(cwd, branch, current);
-        yield* askingAway(cwd, branch, tryPromise(() => beforeStash(cwd, { other: true })));
+        yield* askingAway(cwd, branch, ignored, tryPromise(() => beforeStash(cwd, { other: true })));
         yield* noted(self, { worktree: cwd, branch }, current, undefined, ignored); // what the commit or the stash of the person has to have
         return yield* Effect.fail(new Error(
           `Uncommitted changes in ${cwd} on ${branch}, which the new epic takes over from a commit or a stash. Commit them, or run git -C ${quoted(cwd)} stash push --include-untracked ` +

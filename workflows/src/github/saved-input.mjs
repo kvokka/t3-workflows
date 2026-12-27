@@ -10,7 +10,7 @@ import { markerLine, unmarked } from "./markers.mjs";
 const S = Schema;
 
 // The fields of `schema` a value has. Whatever else a run was given is not the owner's to change or to keep. Beside them a
-// copy says whether the task came from the issue: whoever wrote it there has to be trusted also when a run goes on.
+// copy has the people who wrote the task on GitHub: they have to be trusted also when a run goes on.
 const pick = (source, { fields }) => Object.fromEntries(Object.keys(fields)
   .filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 
@@ -43,7 +43,7 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
 export const remember = (origin, schema, input, settings) => Effect.gen(function* () {
   const { workflow, id, run, issue } = origin;
   const { identity } = settings.commands;
-  const own = { ...pick(input, schema), ...(input.fromIssue && { fromIssue: input.fromIssue }) };
+  const own = { ...pick(input, schema), ...(input.writers && { writers: input.writers }) };
   yield* step("keep-input", { returns: S.Void }, kept(origin).set(own));
   const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
     if (tooLarge(schema, input, settings)) return null;
@@ -63,8 +63,8 @@ export const sealedInput = (bodies, { workflow, id, started = id }) => {
 };
 
 // The input to go on with, with the owner's `changes`; null when neither T3 nor the issue has it. A new task in the
-// changes takes the place of the one from the issue.
-export const restore = ({ workflow, id, started = id }, issue, sealed, { schema, changes, check }, { commands: { identity } }) =>
+// changes is a text of `by`. An earlier version kept that the task came from the issue, and nobody's name: no `writers` in the list then.
+export const restore = ({ workflow, id, started = id }, issue, sealed, { schema, changes, by, check }, { commands: { identity } }) =>
   Effect.gen(function* () {
     const origin = { workflow, id, run: started, issue };
     const own = Option.getOrNull(yield* kept(origin).get) ?? (sealed ? yield* tryPromise(() => unseal(identity, aboutOf(origin), sealed)) : null);
@@ -76,6 +76,6 @@ export const restore = ({ workflow, id, started = id }, issue, sealed, { schema,
     const validated = yield* S.decodeEffect(schema)({ ...pick(own, schema), ...changes });
     const invalid = check(validated);
     if (invalid) return yield* Effect.fail(new Error(invalid));
-    const fromIssue = own.fromIssue && !["task", "goal"].some((key) => Object.hasOwn(changes ?? {}, key));
-    return { ...validated, ...(fromIssue && { fromIssue }) };
+    const writers = ["task", "goal"].some((key) => Object.hasOwn(changes ?? {}, key)) ? [by] : own.writers ?? (own.fromIssue && []);
+    return { ...validated, ...(writers && { writers }) };
   });

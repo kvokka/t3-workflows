@@ -1,6 +1,6 @@
 // The time budgets of a project, from the environment of the server and `[env]` of its mise.toml, as mise reads them.
 import assert from "node:assert/strict";
-import { rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -56,7 +56,7 @@ test("a mise.toml that does not parse is an error, not a project without budgets
 });
 
 test("a mise.toml that links to another file of the repository has the budgets of that one, and no link leads out of it", async () => {
-  const project = repo("linked", { files: { "config/mise.toml": "[env]\nCI_BUDGET_SECONDS = 450\n" } });
+  const project = repo("linked", { files: { "config/mise.toml": "[env]\nCI_BUDGET_SECONDS = 450\n", note: "text" } });
   const at = (target) => {
     rmSync(join(project, "mise.toml"), { force: true });
     symlinkSync(target, join(project, "mise.toml"));
@@ -65,9 +65,14 @@ test("a mise.toml that links to another file of the repository has the budgets o
     return budgetsIn(project, git(project, "rev-parse", "HEAD"));
   };
   assert.deepEqual(await at("config/mise.toml"), { ci: 450, test: 20 });
-  symlinkSync("config", join(project, "current"));
-  assert.deepEqual(await at("current/mise.toml"), { ci: 450, test: 20 });
-  for (const target of ["../mise.toml", "/etc/hostname", "mise.toml", "config", "nowhere"]) await assert.rejects(at(target), /mise\.toml at \w+ in \S+ is a link to no file of the repository/, target);
+  // Each of these also opens the file for a program.
+  symlinkSync("./config", join(project, "current"));
+  symlinkSync("..", join(project, "config/up"));
+  for (const target of ["current/mise.toml", "./config/mise.toml", "config/./mise.toml", "config//mise.toml", "config/../config/mise.toml", "./current/up/config/mise.toml", "config/up/current/mise.toml"]) {
+    assert.deepEqual(await at(target), { ci: 450, test: 20 }, target);
+    assert.match(readFileSync(join(project, "mise.toml"), "utf8"), /450/, target);
+  }
+  for (const target of ["note/../config/mise.toml", "config/mise.toml/.", "config/up/../mise.toml", "config/mise.toml/none", "../mise.toml", "/etc/hostname", "mise.toml", "config", "nowhere"]) await assert.rejects(at(target), /mise\.toml at \w+ in \S+ is a link to no file of the repository/, target);
 });
 
 test("the budgets are those of a commit, whatever the working file says", async () => {

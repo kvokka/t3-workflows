@@ -1,60 +1,24 @@
 // What the builds of a milestone that did not end leave for the run that goes on: their branches, the stashes of what
 // was uncommitted, and where their loops stood. And a checkout brought back to the program's branch without losing any.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { after, test } from "node:test";
-import { startedBy, wordKey } from "../support/records.mjs";
-import { provenTo, sandbox, submoduleGone } from "../support/repos.mjs";
+import { test } from "node:test";
+import { program, store } from "../support/left.mjs";
+import { wordKey } from "../support/records.mjs";
+import { submoduleGone } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { beforeTaking, leftOf } = await import("../../workflows/src/program/left.mjs");
+const { beforeTaking } = await import("../../workflows/src/program/left.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { home } = await import("../../workflows/src/program/places.mjs");
-const { begunFor } = await import("../../workflows/src/sessions/brief.mjs");
 
-const folders = [];
-after(() => folders.forEach((cleanup) => cleanup()));
-const program = "program/p";
 // Two epics that built the milestone, one after the other, and a review loop, from when it was the only repository.
 const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
 const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1" };
 const built = "milestone/p-m1-3"; // the branch of that loop
-
-// A repository on the program's branch, whose owner hides untracked files from the status. `stood(run, history, more)`:
-// what a loop kept when it ended. `left(attempts)`: what the run that goes on is told, null for nothing.
-const store = () => {
-  records.clear();
-  const { dir, repo, cleanup } = sandbox("program-left");
-  folders.push(cleanup);
-  const path = repo("store", { branch: program, files: { f: "merged" }, origin: true });
-  provenTo(path, program);
-  const at = (...args) => git(path, ...args);
-  at("config", "status.showUntrackedFiles", "no");
-  const loops = [];
-  T3.runs = ({ keyPrefix }) => Effect.succeed(loops.filter((r) => r.key.startsWith(keyPrefix)));
-  const kept = { worktree: path, branch: program, base: at("rev-parse", "HEAD"), common: join(path, ".git"),
-    task: "build", feedback: "", gaps: [], answers: [], evidence: [], round: 1 };
-  return {
-    dir, path, git: at,
-    file: () => readFileSync(join(path, "f"), "utf8"),
-    write: (file, text) => writeFileSync(join(path, file), text),
-    // The branch `name` with one commit of its own, left for the program's branch again.
-    branch: (name, text) => {
-      at("switch", "-qc", name);
-      writeFileSync(join(path, "f"), text);
-      at("commit", "-qam", text);
-      at("switch", "-q", program);
-    },
-    stood: (run, history, more) => { loops.push(run); records.set(keptKey(run.id), { ...kept, history, ...more }); if (run.by) startedBy(run.by, run); },
-    left: async (attempts) => {
-      const found = await leftOf({ platform: path }, program, attempts, "resume", "setup").run();
-      return found && begunFor(found);
-    },
-  };
-};
 const loopOf = (epic, id) => ({ id, workflow: "review-loop", key: `${epic.id}/build/platform`, by: epic.id });
 
 test("attempts that left nothing are told as nothing, and a loop that changed nothing and was reviewed leaves its review", async () => {
@@ -278,80 +242,6 @@ test("a folder that a run left in the place of a tracked file goes home with its
   await going();
   assert.equal(s.git("show", "stash@{0}:f/part"), "work");
   assert.equal(s.file(), "merged");
-});
-
-// `[what, make, advise]`: what a run left, and what a person does by the advice of each error in turn.
-const moveAway = (name) => (s, advice) => { assert.match(advice, /^Move it away/); renameSync(join(s.path, name), join(s.dir, `away-${name.replaceAll("/", "-")}`)); };
-const follow = (pattern) => (s, advice) => execFileSync("sh", ["-ec", pattern.exec(advice)?.[1] ?? assert.fail(advice)], { stdio: "pipe" });
-const folderInPlace = (name, change) => (s) => {
-  if (change) s.write(name, change), s.git("add", name);
-  rmSync(join(s.path, name));
-  mkdirSync(join(s.path, name));
-  s.write(`${name}/part`, "work");
-};
-const commitIndex = (s, advice) => { assert.match(advice, /, or commit what the index has$/); s.git("commit", "-qm", "docs: keep the text of the index"); };
-for (const [what, make, advise, kept] of [
-  ["whose ends of lines an attribute changes", (s) => { s.write(".gitattributes", "*.txt text eol=lf\n"); s.git("add", "."); s.git("commit", "-qm", "chore: ends of lines"); s.write("draft.txt", "one\r\n"); }, [moveAway("draft.txt")], []],
-  ["that a setting of Git refuses", (s) => { s.write(".gitattributes", "*.txt text eol=lf\n"); s.git("add", "."); s.git("commit", "-qm", "chore: ends of lines"); s.git("config", "core.safecrlf", "true"); s.write("draft.txt", "one\r\n"); }, [(s) => rmSync(join(s.path, "draft.txt"))], []],
-  ["in a repository of its own", (s) => { mkdirSync(join(s.path, "nested")); git(join(s.path, "nested"), "init", "-q"); s.write("nested/work", "mine"); }, [moveAway("nested")], []],
-  ["in a folder that took the place of a new file in the index, which goes away", folderInPlace("draft", "index-only"), [moveAway("draft"), follow(/^Run (git .*?) to get it back, or /)], [["stash:draft", "index-only"]]],
-  ["in a folder that took the place of a new file in the index, which goes too", folderInPlace("draft", "index-only"), [moveAway("draft"), follow(/ to get it back, or (git .*?) to leave it out$/)], []],
-  ["in a folder that took the place of a new file in the index", folderInPlace("draft", "index-only"), [commitIndex, follow(/, or run (git .*?) to keep it/)], [["epic/11111111:draft", "index-only"], ["stash:draft/part", "work"]]],
-  ["in a folder that took the place of a file with a staged edit", folderInPlace("f", "index-only"), [commitIndex, follow(/, or run (git .*?) to keep it/)], [["epic/11111111:f", "index-only"], ["stash:f/part", "work"]]],
-]) test(`the errors about work ${what} lead a recovery on, one after the other, and none asks for what another one had moved away`, async () => {
-  const s = store();
-  s.branch("epic/11111111", "one");
-  s.git("switch", "-q", "epic/11111111");
-  make(s);
-  s.write("notes", "work");
-  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
-  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
-  for (const act of advise) {
-    const { message, advice } = await going().then(assert.fail, (cause) => cause);
-    assert.match(message, /^(?:No stash can keep |Git can't take an uncommitted file in )/);
-    act(s, advice);
-  }
-  await going();
-  for (const [name, text] of [...kept, ["stash^3:notes", "work"]]) assert.equal(s.git("show", name), text);
-});
-
-test("a file that Git ignored before a stash took the rule for it goes to no later stash, and waits for a person", async () => {
-  for (const [i, change] of [(s) => s.write(".gitignore", "f\n.env\ncache/\n"), (s) => { s.write(".gitignore", "f\n.env\ncache/\n"); s.git("add", ".gitignore"); }].entries()) {
-    const s = store();
-    s.branch("epic/11111111", "one");
-    s.git("switch", "-q", "epic/11111111");
-    s.git("rm", "-q", "f");
-    s.git("commit", "-qm", "feat: remove the sample");
-    change(s);
-    for (const file of ["f", ".env"]) s.write(file, "local");
-    mkdirSync(join(s.path, "cache"));
-    s.write("cache/one", "local");
-    records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
-    const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
-    await assert.rejects(going(), /Git would write over f/);
-    rmSync(join(s.path, "f"));
-    for (const [files, act] of [[".env, cache/", () => s.write(".git/info/exclude", ".env\n")], ["cache/", () => renameSync(join(s.path, "cache"), join(s.dir, `cache-${i}`))]]) {
-      const { message, advice } = await going().then(assert.fail, (cause) => cause);
-      assert.equal(message, `Git ignored ${files} in ${s.path}, and a stash has taken the rule for that`);
-      assert.equal(advice, `Move that away, or give each of these a line in ${join(realpathSync(s.path), ".git/info/exclude")}`);
-      act();
-    }
-    // Another stash changes nothing in that, also while the file is elsewhere.
-    s.write(".git/info/exclude", ".env\nf\n");
-    s.write("f", "local");
-    s.write(i ? ".gitignore" : "late", "work\n");
-    renameSync(join(s.path, ".env"), join(s.dir, "env"));
-    await assert.rejects(going(), /Git would write over f/);
-    rmSync(join(s.path, "f"));
-    renameSync(join(s.dir, "env"), join(s.path, ".env"));
-    s.write(".git/info/exclude", "");
-    await assert.rejects(going(), /Git ignored \.env in /);
-    s.write(".git/info/exclude", ".env\n");
-    await going();
-    assert.equal(readFileSync(join(s.path, ".env"), "utf8"), "local");
-    const stashes = s.git("stash", "list", "--format=%H").split("\n");
-    assert.deepEqual(stashes.map((stash) => s.git("stash", "show", "--include-untracked", "--name-only", stash)), [i ? ".gitignore" : "late", ".gitignore"]);
-  }
 });
 
 test("a file that somebody took out of the work of a cancelled loop waits for them before a recovery, and other changes of theirs go along", async () => {

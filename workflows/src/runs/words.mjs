@@ -21,10 +21,11 @@ export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work 
     const repo = commonAt(worktree);
     return yield* wordOf(worktree, branch ?? on).set({ run: id, ...(repo && { repo }), at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now(), ...(ignored?.length && { ignored }) });
   });
-// Runs a check before a stash of the work of `branch` in `worktree`. Its error can ask a person to take something out, which then is no loss.
-export const askingAway = (worktree, branch, check) => Effect.catch(check, (cause) => Effect.gen(function* () {
-  const word = cause?.away === undefined ? null : yield* lastWord(worktree, branch);
-  if (word) yield* wordOf(worktree, branch).set({ ...word, away: [...new Set([...(word.away ?? []), cause.away])] });
+// Runs a check before a stash of the work of `branch` in `worktree`. Its error can ask a person to take something out, which then is no loss. The rule
+// for what Git ignores there, `ignored`, can go with that.
+export const askingAway = (worktree, branch, ignored, check) => Effect.catch(check, (cause) => Effect.gen(function* () {
+  const word = cause?.away?.length ? yield* lastWord(worktree, branch) : null;
+  if (word) yield* wordOf(worktree, branch).set({ ...word, away: [...new Set([...(word.away ?? []), ...cause.away])], ...(ignored.length && { ignored }) });
   return yield* Effect.fail(cause);
 }));
 // All of them on the work of `branch`, as `[worktree, word]`.

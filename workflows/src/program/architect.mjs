@@ -75,7 +75,7 @@ export const architect = (c) =>
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     turn.lead(hints.lead);
-    const goal = requested(input.project, run.id, { issue, people: input.fromIssue, text: input.goal });
+    const goal = requested(input.project, run.id, { issue, people: input.writers, text: input.goal });
     turn.lead(goal);
     turn.lead(wordsOf([...messages]));
     // Forgets the comments that no session of the architect got. Whoever is back on the list by then has them in a later read.

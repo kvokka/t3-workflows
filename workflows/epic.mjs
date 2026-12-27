@@ -90,9 +90,9 @@ export default workflow(
       const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue && read.value.text) ?? "";
-      const people = issue && input.task === undefined ? read.value.people : input.fromIssue;
+      const people = issue && input.task === undefined ? read.value.people : input.writers;
       if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput,
-        { ...input, task: request, fromIssue: people }, settings);
+        { ...input, task: request, writers: people }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",

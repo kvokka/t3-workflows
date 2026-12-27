@@ -13,10 +13,10 @@ const SAID = "PRIVATE wish of a friend";
 const asked = (t, id, options) => {
   const scene = stage(t, id, { ...options, input: { task: undefined, issue, push: false, ...options?.input } });
   const hub = fakeGitHub("https://github.com/o/platform");
-  hub.trusted = ["owner", "friend"];
+  hub.trusted = ["owner", "friend", "editor"];
   // Each repository has its issues in this one.
   commands.on = (file, args) => file === "git" && args.join(" ") === "remote get-url origin" ? `${hub.url}.git` : undefined;
-  hub.issue(issue, { title: "Stock", body: SAID, author: { login: "friend" } });
+  hub.issue(issue, { title: "Stock", body: SAID, author: { login: "friend" }, renames: ["editor"] });
   return Object.assign(scene, { hub });
 };
 
@@ -30,6 +30,15 @@ test("each session of an epic that gets the text of its issue looks at the list 
   for (const name of ["scout-prices", "plan-1", "plan-1-review-1", "seam-1-prices/serve", "seam-1-web/use", "seam-1-review", "seam-1-web/fix-consumer", "summary"]) assert.ok(looked.has(name), name);
 });
 
+test("an epic whose task a command gave asks for the writer of that alone, whoever wrote the issue", async (t) => {
+  const scene = asked(t, "given", { seams: [], jobs: ["prices"], input: { task: "Keep the export", writers: ["other"] } });
+  scene.hub.trusted = ["other"];
+  beforeStep("planning-hints", () => { scene.hub.trusted = ["owner", "friend", "editor"]; });
+  await assert.rejects(scene.run(), /and other, who wrote in it, has left/);
+  assert.deepEqual([...scene.sessions].map(([name, { brief }]) => [name, brief.includes("Keep the export")]).sort(), [["scout-platform", true], ["scout-prices", true]]);
+  assert.deepEqual(records.get(`inputs/epic/given/given ${issue}`).writers, ["other"]);
+});
+
 test("an epic whose issue has the text of somebody who left the list since waits for a person, and goes on once they are back", async (t) => {
   const scene = asked(t, "waits", { seams: [], jobs: ["prices"] });
   const history = replay();
@@ -37,11 +46,12 @@ test("an epic whose issue has the text of somebody who left the list since waits
   T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "failed", reason: "no result" }; });
   const { paths } = scene;
   const go = () => history.run(epic.body({ project: paths.platform, issue, worktrees: paths, planReviewers: [], push: false }, { id: "waits" }));
-  beforeStep("planning-hints", () => { scene.hub.trusted = ["owner"]; });
-  await assert.rejects(go(), (error) => error.message.startsWith(`The next session would get the text of ${issue}, and friend, who wrote in it, has left the list of trusted users since. Add them again, then run t3 workflow resume waits. `));
+  // Whoever changed the title alone counts as well.
+  beforeStep("planning-hints", () => { scene.hub.trusted = ["owner", "friend"]; });
+  await assert.rejects(go(), (error) => error.message.startsWith(`The next session would get the request of ${issue}, and editor, who wrote in it, has left the list of trusted users since. Add them again, then run t3 workflow resume waits. `));
   assert.deepEqual([...briefs.keys()].sort(), ["scout-platform", "scout-prices"]);
   // The list of another repository says nothing of the people here.
-  scene.hub.trusted = ["owner", "friend"];
+  scene.hub.trusted = ["friend", "editor"];
   T3.step = history.step;
   const { on } = commands;
   commands.on = (file, args) => file === "git" && args.join(" ") === "remote get-url origin" ? "https://github.com/fork/platform.git" : on(file, args);
@@ -50,10 +60,10 @@ test("an epic whose issue has the text of somebody who left the list since waits
   assert.ok(!briefs.has("plan-1"));
   // An edit of somebody else after the epic has read the text is none that a session gets.
   Object.assign(scene.hub.issues.get(issue), { body: "Another wish", lastEditedAt: "later" });
-  scene.hub.trusted = ["Friend"];
+  scene.hub.trusted = ["Friend", "EDITOR"];
   await assert.rejects(go(), /the owner ended the run/);
   assert.ok(briefs.get("plan-1").includes(SAID));
-  assert.deepEqual(records.get(`inputs/epic/waits/waits ${issue}`).fromIssue, ["friend"]);
+  assert.deepEqual(records.get(`inputs/epic/waits/waits ${issue}`).writers, ["friend", "editor"]);
   // A new process asks nobody about the sessions that had the text before.
   const names = [...briefs.keys()];
   endExecution("waits");

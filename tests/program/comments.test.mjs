@@ -190,12 +190,12 @@ test("a goal from an issue reaches a session only while all who wrote it are on 
   const step = checking(history.step);
   T3.step = step;
   T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: name.includes("review") ? { findings: [] } : build }; });
-  const c = context({ input: { project, goal: "PRIVATE wish", fromIssue: ["owner", "friend"] }, end: (reason) => Effect.fail(new Error(reason)) });
+  const c = context({ input: { project, goal: "PRIVATE wish", writers: ["owner", "friend"] }, end: (reason) => Effect.fail(new Error(reason)) });
   const go = () => { beginExecution("planning"); return history.run(architect({ ...c, setup: { ...c.setup, loop: true } })).finally(() => endExecution("planning")); };
   for (const [at, had] of [["planning-hints", []], ["plan-files-1", ["milestone-1"]]]) {
     const watch = (go) => (name, ...rest) => { if (name === at) hub.trusted = ["owner"]; return go(name, ...rest); };
     T3.step = Object.assign(watch(step), { try: watch(step.try) });
-    await assert.rejects(go(), (error) => error.message.startsWith(`The next session would get the text of ${issue}, and friend, who wrote in it, has left`));
+    await assert.rejects(go(), (error) => error.message.startsWith(`The next session would get the request of ${issue}, and friend, who wrote in it, has left`));
     assert.deepEqual([...briefs.keys()], had);
     hub.trusted = ["owner", "friend"];
   }
@@ -206,7 +206,7 @@ test("a goal from an issue reaches a session only while all who wrote it are on 
   const { step: ordinary } = T3;
   const left = (go) => (name, ...rest) => { if (name === "goal-ci-1") hub.trusted = []; return go(name, ...rest); };
   T3.step = Object.assign(left(ordinary), { try: left(ordinary.try) });
-  await assert.rejects(plan([done], { input: { project, goal: "PRIVATE wish", fromIssue: ["owner"] } }), /and owner, who wrote in it, has left the list/);
+  await assert.rejects(plan([done], { input: { project, goal: "PRIVATE wish", writers: ["owner"] } }), /and owner, who wrote in it, has left the list/);
   assert.deepEqual([...briefs.keys()], ["milestone-1"]);
 });
 

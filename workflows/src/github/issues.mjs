@@ -42,13 +42,13 @@ export const readRequest = (cwd, url) =>
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// A part of a brief (`attempt` in sessions/brief.mjs): the `text` that the run `id` got from `issue`. It can wait for days after that, and one of these
-// `people` can have left the list. Then no session gets the text any more.
+// A part of a brief (`attempt` in sessions/brief.mjs): the `text` that the run `id` got from `issue` or from a command there. It can wait for days after
+// that, and one of these `people`, who wrote it, can have left the list. Then no session gets the text any more.
 export const requested = (cwd, id, { issue, people, text }) => people?.length ? {
   what: "writers", text,
   stands: Effect.flatMap(Effect.andThen(ownUrl(cwd, issue), trustedIn(cwd)), (trusted) => {
     const gone = people.find((who) => !trusted(who));
-    return gone === undefined ? Effect.void : Effect.fail(forPerson(new Error(`The next session would get the text of ${issue}, and ${gone}, who wrote in it, has left the list of trusted users since. ` +
+    return gone === undefined ? Effect.void : Effect.fail(forPerson(new Error(`The next session would get the request of ${issue}, and ${gone}, who wrote in it, has left the list of trusted users since. ` +
       `Add them again, then run t3 workflow resume ${id}. Otherwise cancel this run with t3 workflow cancel ${id}, and start another one with a task of your own`)));
   }),
 } : undefined;

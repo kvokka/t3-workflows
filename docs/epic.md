@@ -193,4 +193,4 @@ Pass these fields as JSON to `t3 workflow start epic`. Give paths in absolute fo
 | `roles` | [The settings](settings.md) | Another client, model, or effort by role. The loops use them too |
 
 Plans, requests and `worktrees` use the short names of `engineering/platform.toml`. The platform repository has the
-name `platform`. The workflows set `parent` and `fromIssue` for each other. Leave them out.
+name `platform`. The workflows set `parent` and `writers` for each other. Leave them out.

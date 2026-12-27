@@ -18,6 +18,7 @@ import { trustedIn } from "./src/github/trust.mjs";
 import { reporters } from "./src/program/issue.mjs";
 import { MILESTONE_KEY, ProgramInput } from "./src/program/keys.mjs";
 import { afterResume, includeSuccessors, inTime, programRuns, setStop, stopNow } from "./src/program/stop.mjs";
+import { goalFile } from "./src/project/goal.mjs";
 import { membersAt } from "./src/project/platform.mjs";
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
@@ -132,13 +133,13 @@ export default workflow(
       yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
       // What speaks against an act at that moment, null for nothing: the command no longer stands (`ended`), or the issue no
-      // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, without a text for a run
-      // that goes on, and undefined where the writer of the command gives the task.
+      // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, or `{ writers }` for a run
+      // that goes on with a text on GitHub.
       // `target`: what the command acts on, as `Target`. Somebody can have detached the issue from it since.
       const against = (request, target) => Effect.gen(function* () {
         const ended = yield* refusalOf(project, repo, said);
         if (ended) return { ended };
-        const told = request ? yield* requestRefusal(project, said.issue, request.text) : target && (yield* detached(target));
+        const told = request ? yield* requestRefusal(project, said.issue, request) : target && (yield* detached(target));
         return told ? { told } : null;
       });
       // A run that the issue itself names as started there needs no issue above it.
@@ -258,19 +259,23 @@ export default workflow(
           return yield* answer(`Conflicting final records for epic \`${found.id}\`. Check \`t3 workflow show ${found.id}\` and the final comments on ${said.issue}. No replacement started.`);
         if (outcome === "passed") return yield* answer(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
         const read = yield* at.try("settings-saved", { returns: S.NullOr(S.Json) },
-          Effect.tap(restore(found, said.issue, saved, { schema: OWN[found.workflow], changes, check: invalidLimits }, settings),
+          Effect.tap(restore(found, said.issue, saved, { schema: OWN[found.workflow], changes, by: said.login, check: invalidLimits }, settings),
             // The new run would refuse such roles only after the command has reported its start.
             (own) => own === null ? Effect.void : tryPromise(() => chosenIn(settings, own, ROLES_OF[found.workflow]))));
         if (read.outcome === "failed") return yield* answer(`Cannot restore the settings of \`${found.id}\`. See \`t3 workflow show ${run.id}\`.`);
         if (read.value === null) return yield* answer(`This T3 has no settings of the ${found.workflow} \`${found.id}\`, and ${said.issue} holds no sealed copy it can open. Start it from T3 with its original input.`);
         input = read.value;
         if (tooLarge(OWN[found.workflow], input, settings)) return yield* answer(sizeAdvice(found.workflow));
-        if (input.fromIssue) wish = {};
+        // A file of the repository has a history of its own.
+        const names = changes?.goal !== undefined && (yield* at.try("goal-file", { returns: S.Boolean, retry: READ_RETRY }, tryPromise(async () => !!await goalFile(project, changes.goal, "HEAD"))));
+        if (names?.value) delete input.writers;
         advice = `To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`;
         // Before anything of the old run ends: the new one could not start.
-        const now = wish && (yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue)));
-        if (now?.text === null) return yield* answer(`${untrusted(now)}. Nothing started. ${advice}`);
-        if (now) input = { ...input, fromIssue: now.people };
+        const now = input.writers?.length === 0 && (yield* at("request-writers", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue)));
+        if (now) input = { ...input, writers: now.people ?? [now.by] };
+        wish = input.writers && { writers: input.writers };
+        const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue, wish)));
+        if (unfit) return yield* answer(`${unfit} Nothing started. ${advice}`);
         if (found.workflow === EPIC) {
           const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(tryPromise(() => membersAt(project, input.base ?? "HEAD", { required: true }))));
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
@@ -289,7 +294,7 @@ export default workflow(
         const read = yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
         if (read.text === null) return yield* answer(`${untrusted(read)}. Nothing started.`);
         wish = { text: read.text };
-        input = name === PROGRAM ? { goal: read.text, fromIssue: read.people } : {};
+        input = name === PROGRAM ? { goal: read.text, writers: read.people } : {};
         if (tooLarge(OWN[name], { task: read.text, ...input }, settings)) return yield* answer(sizeAdvice(name));
       }
       const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };

@@ -7,9 +7,10 @@ import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, resultIn, tryPromise, withAdvice } from "../engine/step.mjs";
-import { bytesOf, optional, textOf } from "../git/read.mjs";
+import { bytesOf, optional, STATUS, textOf } from "../git/read.mjs";
 import { commonAt } from "../git/registry.mjs";
 import { git, Tree, tree, uncommitted, vanished } from "../git/tree.mjs";
+import { partOf } from "../git/work.mjs";
 import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ownership.mjs";
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
 import { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
@@ -83,12 +84,13 @@ const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.g
 // later stash may take these files, so this fails for a person while Git shows one.
 export const ignoredBefore = (worktree, branch, current) => Effect.gen(function* () {
   const paths = uncommitted(current), { ignored = [] } = (yield* lastWord(worktree, branch)) ?? {};
-  const shown = ignored.filter((at) => paths.some((path) => isIn([at], path)));
+  const untracked = (current.work ?? []).map(partOf).filter(({ letters }) => letters === "??").map(({ path }) => textOf(path));
+  const shown = ignored.filter((at) => untracked.some((path) => isIn([at], path)));
   if (shown.length) return yield* Effect.fail(forPerson(withAdvice(forPeople(`Git ignored ${shown.join(", ")} in ${worktree}, and a stash has taken the rule for that`),
     `Move that away, or give each of these a line in ${join(commonAt(worktree) ?? ".git", "info/exclude")}`)));
   if (!paths.some((path) => /(?:^|\/)\.gitignore$/.test(path))) return ignored;
-  const found = yield* tryPromise(() => bytesOf(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]));
-  return [...new Set([...ignored, ...textOf(found).split("\0").filter(Boolean)])];
+  const found = yield* tryPromise(() => bytesOf(worktree, [...STATUS, "--ignored=matching", "--porcelain=v2", "-z"]));
+  return [...new Set([...ignored, ...textOf(found).split("\0").filter((row) => row.startsWith("! ")).map((row) => row.slice(2))])];
 });
 // The work of `branch` in `worktree` is in a stash now, so nobody misses it there.
 export const stashed = (id, place) => Effect.gen(function* () {

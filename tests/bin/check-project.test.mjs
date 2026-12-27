@@ -130,7 +130,7 @@ test("a review loop asks nothing of GitHub, and its check reads the checkout it 
 test("a review loop needs the committed CI command in its checkout, also behind a link and with the ends of lines that Git writes there", (t) => {
   const { api, check, commit, write } = ready(t);
   rmSync(join(api, "t3.json"));
-  symlinkSync("config.json", join(api, "t3.json"));
+  symlinkSync("./config.json", join(api, "t3.json"));
   commit(api, { "config.json": `${GATE}\n`, ".gitattributes": "config.json text eol=crlf\n" });
   rmSync(join(api, "config.json"));
   git(api, "restore", "config.json");

@@ -1,7 +1,7 @@
 // A loop on a real project: the gate it reads from the commit, the branch and the base it holds its coder to, and when
 // repeated work counts as no progress.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { GATE, sandbox } from "../support/repos.mjs";
@@ -284,6 +284,24 @@ test("a loop judges the coder's commit, also where its CI went to another one an
     assert.ok(!calls.includes("reviewer-1"));
     T3.step = step;
   }
+});
+
+test("a loop takes the CI command and the budgets from behind the links that a project commits, also with `./` in them", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { replay } = await import("../support/runtime.mjs");
+  mkdirSync(join(project, "config"));
+  renameSync(join(project, "t3.json"), join(project, "config/gate.json"));
+  write(project, "config/budgets.toml", "[env]\nCI_BUDGET_SECONDS = 123\n");
+  symlinkSync("./config/gate.json", join(project, "t3.json"));
+  symlinkSync("./config/budgets.toml", join(project, "mise.toml"));
+  commit(project);
+  const h = replay();
+  calls.length = 0;
+  code = () => ({});
+  assert.equal((await h.run(loop.body({ project, task: "Work" }, { id: "linked" }))).disposition, "passed");
+  assert.deepEqual(calls, ["coder-1", "reviewer-1", "summary"]);
+  assert.match(JSON.stringify(h.journal.get("budgets")), /ci: 123\b/);
 });
 
 test("a loop keeps nothing of an edit or a commit that somebody takes back while it reads the CI command and the budgets", async (t) => {

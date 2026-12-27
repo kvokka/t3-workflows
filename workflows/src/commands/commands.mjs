@@ -59,11 +59,14 @@ export const refusalOf = (cwd, repo, said) => Effect.gen(function* () {
     return `${said.url} was edited after it was read. An edited command does nothing: write a new comment`;
   return (yield* trustedIn(cwd))(said.login) ? null : `${said.login} is no longer on the list of trusted users, so ${said.url} does nothing`;
 });
-// The same for the request of its issue that gives a run its task. `text`: as it was read for this command. A run that goes
-// on keeps its task whatever became of the issue, and only who wrote there counts.
-export const requestRefusal = (cwd, issue, text) => Effect.map(readRequest(cwd, issue), (now) =>
-  now.text === null ? `${untrusted(now)}.`
-    : text !== undefined && now.text !== text ? "The issue was edited after the command was read, so write the command again." : null);
+// The same for the request on GitHub that gives a run its task. `text`: that of the issue, as it was read for this command. A run that goes on keeps its
+// task whatever became of the issue, and only the people count who wrote it, `writers`.
+export const requestRefusal = (cwd, issue, { text, writers }) => writers
+  ? Effect.map(trustedIn(cwd), (trusted) => {
+    const by = writers.find((who) => !trusted(who));
+    return by === undefined ? null : `${untrusted({ url: issue, by })}.`;
+  }) : Effect.map(readRequest(cwd, issue), (now) => now.text === null ? `${untrusted(now)}.`
+    : now.text !== text ? "The issue was edited after the command was read, so write the command again." : null);
 
 // What was started on an issue, by the markers the runs leave: the one a run made the issue under says it for good, else
 // the newest start or saved input. A late terminal marker belongs only to its own attempt.

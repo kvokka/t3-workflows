@@ -30,6 +30,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `51ae793` | A session got a comment whose writer had left the list of trusted users. The report of a milestone missed a replacement reviewer |
 | `d54a129` | The advice to restore a file led back to the same question. A hint stayed after a change of the presets of its platform |
 | `e512e0c` | A session got a comment of somebody who had left the list in the same run. A nested repository hid an edit by a setting of its own |
+| `99f4d56` | A session got the text of an issue whose writer had left the list. The advice to stage a folder dropped a text that the index alone had |
 
 ### Next
 

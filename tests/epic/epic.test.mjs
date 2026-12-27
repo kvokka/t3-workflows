@@ -73,11 +73,11 @@ test("the text of an issue that trusted people wrote is the task of the epic, ke
   assert.deepEqual([...sessions.keys()].sort(), ["plan-1", "scout-api", "scout-platform"]);
   for (const brief of sessions.values()) assert.match(brief, /<task>\nbuild\n\nin blue\n<\/task>/);
   const kept = (id) => records.get(`inputs/epic/${id}/${id} ${issue}`);
-  assert.deepEqual(kept("trusted"), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7, fromIssue: ["owner", "Owner"] });
+  assert.deepEqual(kept("trusted"), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7, writers: ["owner", "Owner"] });
   // Whose words they are follows from where the task came from, whatever the input says of it.
   sessions.clear();
-  await assert.rejects(run("denied", { fromIssue: [] }), /the owner ended the run/);
-  assert.deepEqual(kept("denied").fromIssue, ["owner", "Owner"]);
+  await assert.rejects(run("denied", { writers: [] }), /the owner ended the run/);
+  assert.deepEqual(kept("denied").writers, ["owner", "Owner"]);
 });
 
 test("an issue that someone else wrote, edited or renamed starts no session, and the reason names that person", async (t) => {

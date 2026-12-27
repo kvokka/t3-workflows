@@ -293,6 +293,7 @@ A stash can't bring back these:
 - A file with a conflict. The run also waits for the end of a merge, since Git goes to no other branch before that
 - A folder in the place of a file that the index still has, unless a person stages its files. Also a link in the place of a folder
 - A new file that the index has and the folder no longer
+- A file that Git ignores under the name of a tracked one, once the index has lost that. The run waits before Git reads it, since the stash would take it
 - A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
   An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
 
@@ -363,7 +364,7 @@ stay out of the brief. A later read finds them if the person comes back. A comme
 
 An issue can also give an epic its task or a program its goal. A session without that text has nothing to do. For this reason, `requested` in
 `github/issues.mjs` looks at the list right before such a session, as the step `<session>/writers`. The run waits if somebody who wrote the text has left.
-It keeps the text and its writers (`fromIssue`) from its start, and a later edit of the issue changes neither.
+It keeps the text and the names of these people (`writers` in the input) from its start, and a later edit of the issue changes neither. A task in the command `/t3 resume` belongs to the writer of that command.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.

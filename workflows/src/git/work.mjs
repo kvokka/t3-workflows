@@ -71,7 +71,8 @@ export const keptWork = async (cwd, parts, from, to, { nowAt, stashes = [] }) =>
     // Whoever resolves a conflict writes another text. Nothing shows the state of a submodule, and a deletion has no work. An earlier version of the
     // workflows kept a renamed file in another form.
     if (/U|AA|DD|[RC]/.test(letters) || committed.some(({ mode }) => mode === SUBMODULE) || (gone && !apart)) {
-      if (!untouched) found.set(one, { rest: false });
+      // The index only meant to have a file that no commit has and that had gone by then, so there was none.
+      if (!untouched || (letters === ".D" && before.mode === NONE)) found.set(one, { rest: false });
       continue;
     }
     if (untouched && !nowAt) continue;

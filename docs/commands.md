@@ -39,8 +39,8 @@ also one that a trusted user corrected later. Otherwise the reply says who wrote
 A command can wait between its steps, such as when GitHub fails to answer. Right before the workflow starts, stops, or
 resumes something, and before it reacts or answers on the issue, it reads the list and the comment again. If you took the
 writer off the list or detached the issue meanwhile, the command does nothing further. The report of what it had already done still
-appears. Before each step toward a new run it checks the writers of the issue again as well, unless
-your comment gives the task. The reply says whether the old
+appears. Before each step toward a new run it also checks the people again who wrote the task. `/t3 resume` keeps the text that the run before
+had, so their names count, and a later edit of the issue doesn't. The reply says whether the old
 epic has ended by then. Give the task yourself in that case: `/t3 resume {"task": "…"}` for an epic, or `"goal"` for a program.
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`

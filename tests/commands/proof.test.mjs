@@ -326,7 +326,7 @@ test("a command that no longer stands ends and leaves the issue to the next one"
 test("an epic whose task a stranger wrote by now ends nothing of the epic before it", async () => {
   const retired = run("epic", "e1", { key: "k", version: 1, retired: true });
   scene(at({ ...made("Sell things.", false), author: { login: "friend" } }), [retired]);
-  stage.issue.comments.nodes.push(await save("epic", "e1", { task: "A shop\n\nSell things.", fromIssue: true }), made(mark("epic", "e1", "started", "e1")));
+  stage.issue.comments.nodes.push(await save("epic", "e1", { task: "A shop\n\nSell things.", writers: ["friend"] }), made(mark("epic", "e1", "started", "e1")));
   await on("/t3 resume");
   assert.deepEqual(did(), ["seen", "reply"]);
   assert.match(replies()[0], /holds text of friend.*`\/t3 resume \{"task": "…"\}`/);
@@ -341,7 +341,7 @@ test("a new epic in place of an old one acts only while the project trusts who w
     scene(at({ ...made("Sell things.", false), author: { login: "friend" } }),
       [run("epic", "e1", { version: 1, retired: true }), run("review-loop", "l1", { key: "e1/build/platform", parent: "e1" })]);
     stage.trusted = ["owner", "friend"];
-    stage.issue.comments.nodes.push(await save("epic", "e1", { task: "A shop\n\nSell things.", fromIssue: true, ...more }), made(mark("epic", "e1", "started", "e1")));
+    stage.issue.comments.nodes.push(await save("epic", "e1", { task: "A shop\n\nSell things.", writers: ["friend"], ...more }), made(mark("epic", "e1", "started", "e1")));
     const { path } = await worktreeOf(root, "epic/e1", git(root, "rev-parse", "HEAD"), undefined, { id: "e1" }).run();
     writeFileSync(join(path, "open"), "not committed");
     return () => [git(path, "status", "--porcelain"), git(root, "stash", "list")];
@@ -390,7 +390,7 @@ test("a new epic in place of an old one acts only while the project trusts who w
   for (const paused of ["cancel", "ended", "begun", "start"]) {
     await retired();
     await on('/t3 resume {"task":"Sell tea."}', { step: pausedAt(paused, lose) });
-    assert.deepEqual([startedWith().task, startedWith().fromIssue], ["Sell tea.", undefined], paused);
+    assert.deepEqual([startedWith().task, startedWith().writers], ["Sell tea.", ["owner"]], paused);
     assert.match(git(root, "stash", "list"), /left on epic\/e1/);
   }
 });
@@ -413,23 +413,32 @@ test("a new run starts only while the project trusts everyone who wrote its requ
     }
 });
 
-test("a resume takes the task of a person the project trusts no more only from T3, and with a new one from its own writer", async () => {
+test("a resume takes the task of a person the project trusts no more only from T3, and with a new one from its own writer", async (t) => {
   const goal = "A shop\n\nSell things.";
   const ended = async (input) => {
     scene(at({ ...made("Sell things.", false), author: { login: "friend" } }));
     stage.issue.comments.nodes.push(await save("program", id, input, "aa"));
     stage.issue.comments.nodes.push(made(mark("program", id, "started", "aa")));
   };
-  await ended({ goal, fromIssue: true }); // as an earlier version kept it
-  await on("/t3 resume");
-  assert.deepEqual(did(), ["seen", "reply"]);
-  assert.match(replies()[0], /holds text of friend, who is not on the list.*Nothing started\. To go on with a task of your own, write `\/t3 resume \{"goal": "…"\}`/);
-  // The advice works at once, since the refused command holds nothing.
+  const kept = () => records.get(`inputs/program/${id}/aa ${URL}`);
+  for (const earlier of [true, false]) {
+    await ended({ goal, writers: ["friend"] });
+    // An earlier version kept no names. Those of the issue count in their place.
+    if (earlier) Object.assign(kept(), { writers: undefined, fromIssue: true });
+    await on("/t3 resume");
+    assert.deepEqual(did(), ["seen", "reply"]);
+    assert.match(replies()[0], /holds text of friend, who is not on the list.*Nothing started\. To go on with a task of your own, write `\/t3 resume \{"goal": "…"\}`/);
+  }
+  // The advice works at once, since the refused command holds nothing. A file has its history in the repository.
+  writeFileSync(join(root, "PRD.md"), "# Shop\n");
+  git(root, "add", "PRD.md");
+  git(root, "commit", "-qm", "docs: add the goal");
+  t.after(() => git(root, "reset", "-q", "--hard", "HEAD~"));
   await on('/t3 resume {"goal":"PRD.md"}', { after: "completed" });
   assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal: "PRD.md" });
   stage.trusted = ["owner", "friend"];
   await on("/t3 resume");
-  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal, fromIssue: ["friend"] });
+  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal, writers: ["friend"] });
   stage.trusted = ["owner"];
   await on('/t3 resume {"goal":"PRD.md"}');
   assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal: "PRD.md" });
@@ -437,7 +446,15 @@ test("a resume takes the task of a person the project trusts no more only from T
   await ended({ goal });
   await on("/t3 resume");
   assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal });
-  await assert.rejects(on('/t3 resume {"fromIssue":false}').then(() => { throw new Error(replies()[0]); }), /Cannot restore the settings/);
+  // A new text in the command is that of its writer, for this run and for those that go on with it. The issue may change.
+  stage.trusted = ["owner", "friend"];
+  await on('/t3 resume {"goal":"Sell tea."}', { truth: { author: { login: "friend" } } });
+  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal: "Sell tea.", writers: ["friend"] });
+  await ended({ goal, writers: ["owner"] });
+  stage.trusted = ["owner"];
+  await on("/t3 resume");
+  assert.deepEqual(startedWith(), { project: root, issue: URL, program: id, goal, writers: ["owner"] });
+  await assert.rejects(on('/t3 resume {"writers":[]}').then(() => { throw new Error(replies()[0]); }), /Cannot restore the settings/);
 });
 
 test("a key that cannot sign ends the command before it touches GitHub or takes the issue", async (t) => {

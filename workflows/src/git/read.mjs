@@ -83,36 +83,46 @@ const modesAt = async (cwd, commit, paths) => {
   const rows = await git(cwd, ["--literal-pathspecs", "ls-tree", "-tz", commit, "--", ...paths]);
   return new Map(rows.split("\0").filter(Boolean).map((row) => [row.slice(row.indexOf("\t") + 1), row.slice(0, 6)]));
 };
-const blob = (cwd, commit, file) => git(cwd, ["cat-file", "blob", `${commit}:${file}`]);
+const LINK = "120000", FOLDER = "040000"; // modes of Git
+const LINKS = 40; // how many Linux follows at most
+// The way of `file` at `commit` through the links there, also those of its folders. `links`: each with its `path`, its `target`, and whether it is the
+// `last` part of the name. `place`: where the way ends, with its `mode` if the commit has it, undefined where it breaks off or leaves the repository.
+const wayAt = async (cwd, commit, file) => {
+  const links = [];
+  for (let names = file.split("/"), from = ""; ;) {
+    const paths = names.map((_, i) => posix.join(from, ...names.slice(0, i + 1)));
+    const out = paths.findIndex((path) => path === ".." || path.startsWith("../"));
+    const inside = out < 0 ? paths : paths.slice(0, out), asked = inside.filter((path) => path !== ".");
+    const modes = asked.length ? await modesAt(cwd, commit, asked) : new Map();
+    const i = inside.findIndex((path) => modes.get(path) === LINK);
+    const isWay = inside.slice(0, i < 0 ? paths.length - 1 : i).every((path) => path === "." || modes.get(path) === FOLDER);
+    if (!isWay || (i < 0 && out >= 0)) return { links };
+    if (i < 0) return { links, place: paths.at(-1), mode: modes.get(paths.at(-1)) };
+    const path = inside[i], target = await bytesOf(cwd, ["cat-file", "blob", `${commit}:${path}`]);
+    links.push({ path, target, last: i === names.length - 1 });
+    if (target.startsWith("/") || links.length > LINKS) return { links };
+    names = [...textOf(target).split("/"), ...names.slice(i + 1)];
+    from = posix.dirname(path);
+  }
+};
 // The text of a file at a commit, undefined when it has none. A link counts as the file it leads to, inside the repository alone.
 export const textAt = async (cwd, commit, file) => {
-  const mode = (await modesAt(cwd, commit, [file])).get(file);
-  return !mode ? undefined : mode === "120000" ? linkedText(cwd, commit, file) : blob(cwd, commit, file);
-};
-const linkedText = async (cwd, commit, file) => {
-  const said = await bytesOf(cwd, ["cat-file", "--batch", "--follow-symlinks"], { input: `${commit}:${file}\n` });
-  const end = said.indexOf("\n") + 1;
-  const [, size] = /^\w+ blob (\d+)\n/.exec(said) ?? [];
-  if (!size) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository`);
-  return textOf(said.slice(end, end + Number(size)));
+  const { links, place, mode } = await wayAt(cwd, commit, file);
+  if (mode?.startsWith("100")) return git(cwd, ["cat-file", "blob", `${commit}:${place}`]);
+  if (links.length) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository`);
+  if (mode) throw new Error(`${file} at ${commit} in ${cwd} is no file`);
 };
 
 // Whether the working file is the one at a commit, as Git compares them: a checkout can write other ends of lines or the text of a filter. Each link on
-// the way to it, that of a folder as well, has to lead where the commit says. Where Git makes no links, it writes a file with the target.
+// the way to it has to lead where the commit says. Where Git makes no links, it writes a file with the target.
 export const isCommitted = async (cwd, commit, file) => {
-  const names = file.split("/");
-  let place = "", mode, there;
-  for (let links = 0; names.length;) {
-    const at = posix.join(place, names.shift());
-    mode = at === "." ? undefined : (await modesAt(cwd, commit, [at])).get(at);
-    there = await lstat(join(cwd, at)).catch(optional);
-    if (mode === "120000") {
-      const target = await bytesOf(cwd, ["cat-file", "blob", `${commit}:${at}`]);
-      if (!there?.isSymbolicLink()) return !names.length && !!there?.isFile() && target === await readFile(join(cwd, at), "latin1");
-      if (target !== await readlink(join(cwd, at), "latin1") || ++links > 40) return false;
-      names.unshift(...textOf(target).split("/").filter(Boolean));
-    } else place = at;
+  const { links, place, mode } = await wayAt(cwd, commit, file);
+  for (const { path, target, last } of links) {
+    const there = await lstat(join(cwd, path)).catch(optional);
+    if (!there?.isSymbolicLink()) return last && !!there?.isFile() && target === await readFile(join(cwd, path), "latin1");
+    if (target !== await readlink(join(cwd, path), "latin1")) return false;
   }
+  const there = place && await lstat(join(cwd, place)).catch(optional);
   if (!there || !mode) return !there && !mode;
   // Git knows each form that it gives a file in a checkout, unless somebody told it not to look.
   const hidden = /^[a-zS] /.test(await git(cwd, ["--literal-pathspecs", "ls-files", "-v", "--", place]));

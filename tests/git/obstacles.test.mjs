@@ -39,9 +39,8 @@ const KEPT = {
   "a file in the place of a folder": ({ at }) => { rmSync(at("folder"), { recursive: true }); put(at("folder")); },
   "a file in the place of a folder, staged": ({ at, run }) => { rmSync(at("folder"), { recursive: true }); put(at("folder")); run("add", "-A"); },
   "a link in the place of a file": ({ at }) => { rmSync(at("file")); symlinkSync("other", at("file")); },
-  "a file that the index has lost and Git ignores": ({ at, run, ignore }) => { run("rm", "-q", "--cached", "file"); put(at("file")); ignore("file"); },
+  "a file that the index has lost and Git ignores, with the text of the last commit": ({ at, run, ignore }) => { run("rm", "-q", "--cached", "file"); ignore("file"); put(at("other")); },
   "a file that the index has lost": ({ at, run }) => { run("rm", "-q", "--cached", "file"); put(at("file")); return { said: true }; },
-  "a file at the old name of a renamed one, which Git ignores": ({ at, run, ignore }) => { run("mv", "file", "renamed"); put(at("file")); ignore("file"); },
   "a file that Git ignores beside an edit": ({ at, ignore }) => { put(at("folder/one")); put(at("folder/local")); ignore("folder/local"); },
   "names that are no text or have a quote and a new line": ({ at }) => { put(latin(at, "folder/")); put(at('folder/a "b"\nc\\d')); },
   "a file that the index only means to have and that is gone": ({ at, run }) => { put(at("new")); run("add", "-N", "new"); rmSync(at("new")); put(at("file")); },
@@ -138,6 +137,32 @@ for (const [what, change] of Object.entries(KEPT)) test(`a stash may take ${what
   const { said } = change(s) ?? {};
   await beforeStash(s.path);
   assert.equal(await returns(s, said), true);
+});
+
+for (const [what, change] of Object.entries({
+  "that the index has lost": ({ run, ignore }) => { run("rm", "-q", "--cached", "file"); ignore("file"); },
+  "at the old name of a renamed one": ({ at, run }) => { run("mv", "file", "file.example"); put(at(".gitignore"), "/file\n"); },
+  "in a link at the name of a removed one": ({ at, run, ignore }) => { run("rm", "-q", "file"); symlinkSync("other", at("file")); ignore("file"); },
+})) test(`no stash takes a file ${what} while Git ignores it, and none of it comes into the repository`, async () => {
+  for (const [way, act] of [["away", move("file")], ["commit", ({ run }) => run("commit", "-qm", "chore: stop tracking the file")]]) {
+    const s = checkout();
+    change(s);
+    if (!lstatSync(s.at("file"), { throwIfNoEntry: false })?.isSymbolicLink()) put(s.at("file"), `local only ${made}`);
+    put(s.at("other"), "work");
+    assert.equal(s.run("check-ignore", "file"), "file");
+    const own = s.run("hash-object", "--no-filters", "file");
+    const shelved = async () => shelve(s.path, await tree(s.path).run(), "next").run();
+    const cause = await shelved().then(assert.fail, (cause) => cause);
+    assert.deepEqual([cause.message, cause.advice], [`Git ignores file in ${s.path}, and a stash would take it, since the last commit has a file of that name`, "Move it away, or commit that removal"]);
+    const inside = () => { try { s.run("cat-file", "-e", own); return s.run("cat-file", "blob", own); } catch { return null; } };
+    assert.notEqual(inside(), `local only ${made}`);
+    act(s);
+    await shelved();
+    assert.notEqual(inside(), `local only ${made}`);
+    assert.equal(s.run("show", "stash:other"), "work");
+    assert.equal(!!lstatSync(s.at("file"), { throwIfNoEntry: false }), true, "the last commit's, or the ignored one");
+    if (way === "commit") assert.throws(() => s.run("show", "stash^3:file"));
+  }
 });
 
 for (const [what, [where, change, mend]] of Object.entries(LOST)) test(`a stash waits for a person because of ${what}, and takes the rest once they followed the advice`, async () => {

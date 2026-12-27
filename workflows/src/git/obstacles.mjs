@@ -21,8 +21,8 @@ const isText = (path) => Buffer.from(textOf(path)).toString("latin1") === path;
 const nameOf = (path) => isText(path) ? textOf(path)
   : `$'${path.replace(/[\\']/g, "\\$&").replace(/[^ -~]/g, (byte) => `\\x${byte.charCodeAt(0).toString(16).padStart(2, "0")}`)}'`;
 const wordOf = (path) => isText(path) ? quoted(textOf(path)) : nameOf(path);
-// A name can have a credential in it. `away`: a path that a person takes out of the work by that advice.
-const refuse = (message, advice, away) => { throw forPerson(withAdvice(forPeople(message), forPeople(advice), away !== undefined && { away: textOf(away) })); };
+// A name can have a credential in it. `away`: the paths that a person takes out of the work by that advice.
+const refuse = (message, advice, ...away) => { throw forPerson(withAdvice(forPeople(message), forPeople(advice), { away: away.map(textOf) })); };
 const AWAY = "Move it away";
 const EMPTIED = "Move it away and leave an empty folder in its place";
 
@@ -69,7 +69,7 @@ const changedByGit = async (cwd, folder, env, paths) => {
   await taking(paths).catch(async (cause) => {
     let path;
     for (const one of paths) if (path === undefined) await taking([one]).catch(() => { path = one; });
-    refuse(`Git can't take an uncommitted file in ${cwd}: ${cause.message}`, "Change that file or move it away", path);
+    refuse(`Git can't take an uncommitted file in ${cwd}: ${cause.message}`, "Change that file or move it away", ...(path === undefined ? [] : [path]));
   });
   await bytesOf(cwd, ["checkout-index", "-z", "--stdin", `--prefix=${folder}/files/`], { input: listed(paths), env });
   const differs = async (path) => await contentOf(placeOf(cwd, path)) !== await contentOf(placeOf(`${folder}/files`, path));
@@ -83,6 +83,7 @@ const changedByGit = async (cwd, folder, env, paths) => {
 // Somebody can tell Git to show no change of a file, by one of these. `kinds`: those that a command doesn't keep to. `paths`: what it writes to,
 // left out for everything.
 const HIDING = { h: "assume-unchanged", S: "skip-worktree" };
+const hashOf = async (cwd, path) => (await bytesOf(cwd, ["hash-object", "--stdin-paths"], { input: `"${path.replace(/[\\"]/g, "\\$&").replaceAll("\n", "\\n")}"\n` })).trim();
 const nothingHidden = async (cwd, kinds, paths) => {
   for (const row of fields(await bytesOf(cwd, ["ls-files", "-v", "-z"]))) {
     const path = row.slice(2);
@@ -90,7 +91,7 @@ const nothingHidden = async (cwd, kinds, paths) => {
     const file = await statsOf(placeOf(cwd, path));
     if (!file) continue;
     const [, stored] = (await bytesOf(cwd, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", path])).split(" ");
-    if (!file.isFile() || (await bytesOf(cwd, ["hash-object", "--stdin-paths"], { input: `"${path.replace(/[\\"]/g, "\\$&").replaceAll("\n", "\\n")}"\n` })).trim() !== stored)
+    if (!file.isFile() || await hashOf(cwd, path) !== stored)
       refuse(`Git was told to show no change of ${nameOf(path)} in ${cwd}, and it has one`, `Run git -C ${quoted(cwd)} update-index --no-${HIDING[row[0]]} -- ${wordOf(path)} and look at that change`);
   }
 };
@@ -98,8 +99,8 @@ const nothingHidden = async (cwd, kinds, paths) => {
 // path has a row of its own.
 const rowsIn = async (cwd, env) => changedIn(await bytesOf(cwd, TREE_STATUS, { env })).map(({ row, path }) => {
   if (row[0] === "?") return { path, state: "?" };
-  const [, state, , inHead, inIndex, inFolder] = row.split(" ", 6);
-  return { path, state, inHead, inIndex, inFolder };
+  const [, state, , inHead, inIndex, inFolder, old] = row.split(" ", 7);
+  return { path, state, inHead, inIndex, inFolder, old };
 });
 // The files that the index only means to have, such as after `git add --intent-to-add` for a look at them in a diff. Git leaves them out of a tree,
 // and its status can show them like others.
@@ -114,9 +115,12 @@ const BEGUN = { MERGE_HEAD: ["merge", "commit --no-edit"], CHERRY_PICK_HEAD: ["c
 const nothingBegun = async (cwd) => {
   const conflicts = fields(await bytesOf(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]));
   const first = conflicts.length ? `Resolve the conflicts in ${conflicts.map(nameOf).join(", ")} and stage these files. Then run` : "Run";
-  for (const [file, [what, end]] of Object.entries(BEGUN))
-    if (await bytesOf(cwd, ["rev-parse", "--verify", "--quiet", file], { most: 1 }))
-      refuse(`Nobody has ended the ${what} in ${cwd}`, `${first} git -C ${quoted(cwd)} ${end} to end it, or git -C ${quoted(cwd)} ${what} --abort to take it back`);
+  for (const [file, [what, end]] of Object.entries(BEGUN)) {
+    if (!await bytesOf(cwd, ["rev-parse", "--verify", "--quiet", file], { most: 1 })) continue;
+    // It began with a clean index, and its end the other way takes all of this out.
+    const its = (await rowsIn(cwd)).filter(({ state }) => !/^[.?]/.test(state)).map(({ path }) => path);
+    refuse(`Nobody has ended the ${what} in ${cwd}`, `${first} git -C ${quoted(cwd)} ${end} to end it, or git -C ${quoted(cwd)} ${what} --abort to take it back`, ...its);
+  }
   if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
 };
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
@@ -148,10 +152,18 @@ export const beforeStash = async (cwd, { other, look } = {}) => {
 // `env`: with another index than that of the checkout. `folder`: for copies of files, null for a look without them.
 const stashable = async (cwd, folder, env) => {
   const rows = await rowsIn(cwd, env);
-  const fails = (path, why, advice) => refuse(`No stash can keep ${nameOf(path)} in ${cwd} and bring it back, since ${why}`, advice, /^Commit/.test(advice) ? undefined : path);
+  const fails = (path, why, advice) => refuse(`No stash can keep ${nameOf(path)} in ${cwd} and bring it back, since ${why}`, advice, ...(/^Commit/.test(advice) ? [] : [path]));
   const git = (path, ...args) => `git -C ${quoted(cwd)} --literal-pathspecs ${args.join(" ")} -- ${wordOf(path)}`;
   const index = new Set(await indexOf(cwd, env));
   const known = new Set([...index, ...rows.map(({ path }) => path)]);
+  // Git ignores a file whose name the last commit has and the index no longer. No other check may read that into the repository first.
+  const shown = new Set(rows.filter(({ state }) => state === "?").map(({ path }) => path));
+  for (const { path, state, old } of rows) {
+    if (state !== "D." || shown.has(path)) continue;
+    const file = await statsOf(placeOf(cwd, path));
+    if (file && !file.isDirectory() && (!file.isFile() || await hashOf(cwd, path) !== old))
+      refuse(`Git ignores ${nameOf(path)} in ${cwd}, and a stash would take it, since the last commit has a file of that name`, `${AWAY}, or commit that removal`, path);
+  }
   // What lies in the way comes first, since no other advice helps before that has gone.
   const folders = foldersOf(rows.map(({ path }) => path));
   // A stash leaves out the empty folders that one without a checkout needs.

@@ -251,6 +251,20 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   await assert.rejects(on("/t3 resume", { seed }), /No stash can keep t3\.json in \S+lent and bring it back/);
 });
 
+test("a resume of an ended epic asks once about a file that the index only meant to have and that had gone before", async () => {
+  await left();
+  const lent = join(home, "o", "intended");
+  git(root, "worktree", "add", "-q", lent, "epic/e0");
+  writeFileSync(join(lent, "draft"), "work");
+  git(lent, "add", "-N", "draft");
+  rmSync(join(lent, "draft"));
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", repo: realpathSync(join(root, ".git")), at: await tree(lent).run(), time: Date.now() } };
+  const said = await on("/t3 resume", { seed }).then(assert.fail, ({ message }) => message);
+  execFileSync("sh", ["-ec", /only means to have\. Run (git .*), then resume the run$/.exec(said)[1]], { stdio: "pipe" });
+  await on("/t3 resume", { seed });
+  assert.ok(startedWith());
+});
+
 test("a resume of an ended epic takes what a person changed in the checkout they had lent, by the commit or the stash of its error", async () => {
   await left();
   const lent = join(home, "o", "lent edits");
