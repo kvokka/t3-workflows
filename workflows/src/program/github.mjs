@@ -11,7 +11,7 @@ import { tipOf } from "../git/source.mjs";
 import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { isClosed, sign } from "../github/issues.mjs";
-import { delivery, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
+import { delivery, draftsAgain, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
 import { questions } from "../github/questions.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
@@ -36,6 +36,8 @@ export const reporting = (c) => {
     const tip = yield* tryPromise(() => tipOf(path, branch));
     return tip && (yield* ancestor(path, start, tip)) ? tip : start;
   });
+  // Before the program pushes more work. A person can have made a pull request ready since the last time.
+  const unready = () => draftsAgain(run.id, branch, [input.project, ...Object.values(c.setup.repos)], issue);
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
@@ -44,6 +46,7 @@ export const reporting = (c) => {
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
+          if (!goal && !published && name === PLATFORM) yield* unready();
           const changed = yield* (published ? hasCommits(path, head, base) : push(run.id, path, branch, base, head));
           return changed ? head : null;
         }));
@@ -62,7 +65,7 @@ export const reporting = (c) => {
   // reached; the list of them, for the issue, the owner notice.
   const deliver = (tag, { published, goal, shown, messages } = {}) =>
     Effect.gen(function* () {
-      if (c.setup === null || (!goal && (yield* isClosed(`open-${tag}`, input.project, issue)))) return { pulls: "" };
+      if (c.setup === null || (!goal && (yield* isClosed(`open-${tag}`, run.id)))) return { pulls: "" };
       const pulls = [];
       const ready = [];
       const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
@@ -161,9 +164,9 @@ export const reporting = (c) => {
     });
 
   // Ends the run once somebody has closed the issue. `name`: the step of this look. `rest`: what becomes of the work.
-  const endIfClosed = (name, rest = "") => Effect.flatMap(isClosed(name, input.project, issue), (closed) => closed
+  const endIfClosed = (name, rest = "") => Effect.flatMap(isClosed(name, run.id), (closed) => closed
     ? end(`Somebody closed ${issue}, which ends the program.${rest && ` ${rest}`} ${c.where}`, "", REOPEN) : Effect.void);
   const ask = questions(input.project, issue, run.id, input);
   const asking = (name, ...question) => Effect.andThen(endIfClosed(`open-${name}`), ask(name, ...question));
-  return { tell, status, publish, land, end, endIfClosed, asking };
+  return { tell, status, unready, publish, land, end, endIfClosed, asking };
 };

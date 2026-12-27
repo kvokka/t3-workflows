@@ -143,7 +143,7 @@ export default workflow(
       // Whoever closes the issue ends the epic. For the milestone of a program that is the issue of the program.
       const root = parent ? parent.issue : issue;
       if (root) watchIssue(run.id, input.project, root);
-      ctx.closed = (name) => root ? isClosed(name, input.project, root) : Effect.succeed(false);
+      ctx.closed = (name) => root ? isClosed(name, run.id) : Effect.succeed(false);
       const endIfClosed = ctx.endIfClosed = (name) => Effect.gen(function* () {
         ctx.withheld = yield* ctx.closed(name);
         if (ctx.withheld) return yield* end(closedOutcome(root));

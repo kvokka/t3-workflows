@@ -23,14 +23,14 @@ const blob = (path, spec) =>
 // instructions can also point to the goal by name. A rule about the PRD lifecycle can still mention the name.
 const pointers = (cwd, ref) =>
   Effect.gen(function* () {
-    const found = yield* exec("git", ["grep", "-IlzF", PRD, ref, "--", ...["md", "mdx", "markdown", "html"].map((end) => `:(icase)*.${end}`)], cwd);
+    const found = yield* exec("git", ["grep", "-IlzF", PRD, ref, "--", ...["md", "mdx", "markdown", "html", "htm"].map((end) => `:(icase)*.${end}`)], cwd);
     if (found.code === 1) return [];
     if (found.code !== 0) return yield* refuse(found.out.trim());
     const left = [];
     for (const spec of found.stdout.split("\0").filter(Boolean)) {
       const file = spec.slice(ref.length + 1);
       const text = yield* blob(cwd, spec);
-      const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:|\b(?:href|src)\s*=)\s*[<"']?([^\s<>()#?"']*PRD\.md)(?=[#?>)\s"']|$)/gm);
+      const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:|\b(?:[hH][rR][eE][fF]|[sS][rR][cC])\s*=)\s*[<"']?([^\s<>()#?"']*PRD\.md)(?=[#?>)\s"']|$)/gm);
       const linked = [...links].some(([, link]) => join(link.startsWith("/") ? "." : dirname(file), link) === PRD);
       const named = [ROADMAP, "AGENTS.md", "CLAUDE.md"].includes(file) && /(?:^|[\s`'"@])(?:\.\.?\/)*PRD\.md\b/m.test(text);
       if (linked || named) left.push(file);

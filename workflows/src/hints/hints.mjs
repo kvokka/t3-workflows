@@ -1,7 +1,7 @@
 // Short-lived leads for the next session. A matching file or quotation says nothing about the truth of the advice.
 import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { FAULT_LINE, RESULT_HEADING } from "../ci/ci.mjs";
 import { exec } from "../engine/exec.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
@@ -126,21 +126,22 @@ const POLICY = [
   "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
   ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
-// `paths` of the checkout, and `hooks`: a digest of the Git hooks that it takes from a folder outside, such as that of the main checkout.
+// `paths` of the checkout, and `hooks`: a digest of the Git hooks that it takes from its configuration or from a folder outside, such as that of the main checkout.
 const policyFiles = (cwd) => Effect.gen(function* () {
   // The project can keep its Git hooks in a folder of any name.
-  const { code, stdout } = yield* exec("git", ["config", "--type=path", "--get", "core.hooksPath"], cwd);
-  const folder = code === 0 && stdout.trim() && resolve(cwd, stdout.trim());
-  const within = folder ? relative(cwd, folder) : "", outside = within === ".." || within.startsWith("../");
+  const folder = (yield* git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "hooks")).trim();
+  const within = relative(cwd, folder), outside = /^\.(?:\.|git)(?:\/|$)/.test(within);
+  const { stdout: set } = yield* exec("git", ["config", "--get-regexp", "^hook\\."], cwd);
   const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY, ...(within && !outside ? [`:(top,literal)${within}`] : []));
-  const hooks = outside ? yield* tryPromise(async () => {
-    const found = [];
-    for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
+  const hooks = yield* tryPromise(async () => {
+    const found = set ? [set] : [];
+    if (outside) for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
+      if (name.endsWith(".sample")) continue; // of Git, which runs none of these
       const at = join(folder, name), info = await stat(at).catch(optional); // a link can lead nowhere
       if (info) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
     }
     return digest(JSON.stringify(found));
-  }) : null;
+  });
   return { paths: [...new Set(list.split("\0").filter(Boolean))].sort(), hooks };
 });
 

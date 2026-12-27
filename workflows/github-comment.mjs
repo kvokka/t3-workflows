@@ -142,7 +142,7 @@ export default workflow(
       const against = (request, target, starts) => Effect.gen(function* () {
         const ended = yield* refusalOf(project, repo, said);
         if (ended) return { ended };
-        if (starts && (yield* Effect.orElseSucceed(closedNow(project, said.issue), () => false))) return { told: SHUT };
+        if (starts && (yield* closedNow(project, said.issue))) return { told: SHUT };
         const told = request ? yield* requestRefusal(project, said.issue, request) : target && (yield* detached(target));
         return told ? { told } : null;
       });
@@ -184,7 +184,7 @@ export default workflow(
 
       const going = command === "resume";
       // The run would end at once, and a later command would take that one for the last start here.
-      const shut = () => Effect.map(at.try("open", { returns: S.Boolean, retry: READ_RETRY }, closedNow(project, said.issue)), ({ value }) => value === true);
+      const shut = () => at("open", { returns: S.NullOr(S.Boolean), retry: READ_RETRY }, closedNow(project, said.issue));
       const superseded = () => skip("superseded by another command on this issue or program");
       const apply = (name, action, target, starts) => act(name, S.NullOr(S.Boolean), current(said, action), { target, starts });
       const admission = yield* act("reserve", Admission, admit(said, run.id, `github/${said.node}`, command));

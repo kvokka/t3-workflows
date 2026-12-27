@@ -23,6 +23,7 @@ export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit
 // The lock of the registrations, before the folder that carries it: Git reads or changes them and then starts a hook.
 const locked = (options) => registering("", { ...options, hooks: true }).slice(0, -1).join(" ");
 
+const NEW = "t3-new"; // the file in the private Git folder of a worktree whose setup has not ended
 // Git leaves a locked registration even when post-checkout fails. Record success
 // under the same flock as the add, even if the worker waiting for its reply dies.
 const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(function* () {
@@ -32,6 +33,7 @@ const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(funct
     ${locked()} "$5" git worktree add --lock --reason "$1" "$2" "$3"
     dir=$(git -C "$2" rev-parse --absolute-git-dir)
     printf %s "$4" >"$dir/${MARK}"
+    : >"$dir/${NEW}"
   `, "setup", setupLock, path, branch, markOf(path, creator), common], repo, undefined, path);
   if (result.code) return yield* Effect.fail(new Error(`git worktree add ${path} exited ${result.code}: ${result.out.trim()}`));
 });
@@ -180,7 +182,7 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   }
   // Both callers check the tree again once the lock is gone, so none follows the last script here.
   if ((yield* worktrees(repo)).find((entry) => entry.path === path)?.lock === lockOf(creatorOf(branch, owner))) yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
-  yield* tryPromise(() => rm(file, { force: true }));
+  yield* tryPromise(async () => { for (const old of [file, join(own, NEW)]) await rm(old, { force: true }); });
 });
 
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
@@ -216,9 +218,9 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     const epic = branch.startsWith("epic/");
     const creator = creatorOf(branch, owner);
     const setupLock = lockOf(creator);
-    // A person can have taken the lock away. Only the end of a setup takes its file as well.
+    // A person can have taken the lock away. Only the end of a setup takes the file as well.
     const pending = !listed || listed.lock === setupLock ||
-      (!place && !!(yield* Effect.flatMap(privateDir(path), (dir) => tryPromise(() => stat(join(dir, "t3-setup")).catch(optional)))));
+      (!place && !!(yield* Effect.flatMap(privateDir(path), (dir) => tryPromise(() => stat(join(dir, NEW)).catch(optional)))));
     if (listed && !place && epic && listed.branch !== branch)
       return yield* Effect.fail(forPerson(new Error(`${path} is not on ${branch}. Switch it back, then run t3 workflow resume ${owner.id}`)));
     if (!place && listed && !(yield* madeFor(path, creator)))

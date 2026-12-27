@@ -120,7 +120,7 @@ export const stand = (t, { members = [] } = {}) => {
     return settle({
       ...c, ...end, changes: end.next.changes, fell, passed: stored.disposition === "passed" && !fell, round: 0, outcome: "its outcome",
       publish: () => Effect.succeed(""), endIfClosed: () => Effect.void, status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
-      asking: (name, spec, details) => Effect.sync(() => {
+      unready: () => Effect.succeed([]), asking: (name, spec, details) => Effect.sync(() => {
         const choice = answer(spec, name, details);
         return choice && { value: typeof choice === "string" ? { choice } : choice };
       }),

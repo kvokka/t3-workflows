@@ -18,9 +18,9 @@ export const beginExecution = (runId) => {
   return execution;
 };
 export const endExecution = (runId) => executions.delete(runId);
-// The issue whose closing ends the work of the run. `look`: an effect with whether somebody has closed it, undefined where nobody can tell. `refusal()`: what
-// `wanted` fails with then. Whatever costs much or lasts begins with that: a session, another run, a question, a publication. So it also counts for a step
-// that has waited for a person. Only an answer opens again what a run has seen closed, also after a restart (`closed/<run>`).
+// The issue whose closing ends the work of the run. `look`: an effect with whether somebody has closed it, null where it is gone. It fails where nobody can tell.
+// `refusal()`: what `wanted` fails with once it is closed. Whatever costs much or lasts begins with that: a session, another run, a question, a publication. So it
+// also counts for a step that has waited for a person. Only an answer opens again what a run has seen closed, also after a restart (`closed/<run>`).
 export const watch = (runId, issue, look, refusal) => { Object.assign(executions.get(runId) ?? {}, { issue, look, refusal }); };
 export const watched = (runId) => executionOf(runId).issue;
 const kept = (runId) => T3.store.entry(`closed/${runId}`, Schema.Boolean);
@@ -29,27 +29,30 @@ const recall = (runId) => Effect.gen(function* () {
   const execution = executionOf(runId);
   if (execution.closed === undefined) execution.closed = Option.getOrNull(yield* kept(runId).get) === true;
 });
-const looked = (runId) => Effect.map(executionOf(runId).look, (seen) => {
+const looked = (runId) => Effect.map(Effect.catch(executionOf(runId).look, (cause) => executionOf(runId).closed ? Effect.succeed(true) : Effect.fail(cause)), (seen) => {
   const execution = executionOf(runId);
-  if (seen !== undefined) execution.closed = seen;
-  return execution.closed;
+  return execution.closed = seen ?? execution.closed;
 });
-export const wanted = (runId) => Effect.gen(function* () {
-  if (!watched(runId)) return;
+export const hasClosed = (runId) => Effect.gen(function* () {
+  if (!watched(runId)) return false;
   yield* recall(runId);
   const before = executionOf(runId).closed, closed = yield* looked(runId);
   if (closed !== before) yield* kept(runId).set(closed);
-  if (closed) return yield* Effect.fail(executionOf(runId).refusal());
+  return closed;
 });
+export const wanted = (runId) => Effect.flatMap(hasClosed(runId), (closed) => closed ? Effect.fail(executionOf(runId).refusal()) : Effect.void);
 // The same for a script, which can wait an hour for its turn and looks after that. `still`: its other look at that moment. `run(check)`: the script.
 export const inTurn = (runId, still, run) => Effect.gen(function* () {
   if (!watched(runId)) return yield* run(still);
   yield* recall(runId);
-  const closed = Symbol("closed");
-  return yield* Effect.catch(run(async () => {
-    if (await Effect.runPromise(looked(runId))) throw Object.assign(executionOf(runId).refusal(), { [closed]: true });
+  const before = executionOf(runId).closed;
+  const keep = Effect.gen(function* () { if (executionOf(runId).closed !== before) yield* kept(runId).set(executionOf(runId).closed); });
+  const result = yield* Effect.catch(run(async () => {
+    if (await Effect.runPromise(looked(runId))) throw executionOf(runId).refusal();
     await still();
-  }), (cause) => Effect.andThen(cause[closed] ? kept(runId).set(true) : Effect.void, Effect.fail(cause)));
+  }), (cause) => Effect.andThen(keep, Effect.fail(cause)));
+  yield* keep;
+  return result;
 });
 
 // The sessions with a last look before their start (sessions/brief.mjs) that T3 has started in this run, by its own list.

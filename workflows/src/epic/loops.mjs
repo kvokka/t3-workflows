@@ -44,15 +44,12 @@ export const loopsOf = (ctx) => {
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, { more = false, gaps = {} } = {}) =>
       Effect.gen(function* () {
-        // The child verifies ownership and ancestry before a coder can touch unfinished work.
-        const recovery = more && Object.hasOwn(tasks, PLATFORM);
         const recorded = last[PLATFORM]?.left;
         const place = treeOf(ctx, PLATFORM);
-        // A coder can have left it on another branch, where no loop can go on.
-        const there = recorded ? Effect.flatMap(stillAsLeft(run.id, place, recorded), (now) => recovery ? Effect.succeed(now) : onBranch({ ...place, clean: true }, now.head))
-          : onBranch({ ...place, clean: true }, heads[PLATFORM] ?? planned);
+        // Its loop can have ended with unfinished work, which stays as it is. The next one checks whose that is before a coder can touch it.
+        const there = recorded ? stillAsLeft(run.id, place, recorded) : asLeft(run.id, onBranch({ ...place, clean: true }, heads[PLATFORM] ?? planned));
         const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY, asks: true },
-          Effect.flatMap(recorded?.dirty ? there : asLeft(run.id, there), ({ head }) =>
+          Effect.flatMap(there, ({ head }) =>
             tryPromise(() => lawsChanged(platform, planned, head))));
         if (changed.outcome === "failed") return yield* end(changed.reason);
         if (changed.value) return yield* end(CHANGED_LAWS);

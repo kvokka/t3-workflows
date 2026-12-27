@@ -177,7 +177,7 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
 // branch), the work is checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end, endIfClosed } = c;
+    const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, unready, asking, end, endIfClosed } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
@@ -327,6 +327,7 @@ export const settle = (c) =>
       const note = outcome + word + (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : "");
       const repos = stored.repos.map(({ repo, head, issue }) => ({ repo, head, issue: issue ?? null }));
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.gen(function* () {
+        yield* unready();
         yield* publishHeads(c.run.id, branch, stored.repos, setup.places);
         yield* closingOf(branch).set({ n, ticket, mark, note, repos });
       }));

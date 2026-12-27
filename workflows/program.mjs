@@ -17,7 +17,7 @@ import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
 import { abandon, endsWork, isClosed, sign, watchIssue } from "./src/github/issues.mjs";
-import { cancelledPulls, draftsAgain, forgetPulls, push } from "./src/github/pulls.mjs";
+import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { keepInput, recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
@@ -128,7 +128,7 @@ export default workflow(
       const issue = read.url;
       // Whoever closes the issue ends the program. The run looks before each part of the work.
       const closing = `Somebody closed ${issue}, which ends the program.`;
-      const closed = (name) => isClosed(name, input.project, issue);
+      const closed = (name) => isClosed(name, run.id);
       watchIssue(run.id, input.project, issue);
       if (yield* closed("open")) return yield* refuse(issue, closing, REOPEN);
       const going = input.program && !input.chain;
@@ -190,14 +190,14 @@ export default workflow(
         readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "stand", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
       );
       const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, goalFile: name?.file, setup: null };
-      const { tell, status, publish, land, end, endIfClosed, asking } = reporting(ctx);
+      const { tell, status, unready, publish, land, end, endIfClosed, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
       // An earlier run can have reached the goal, or ended while it delivered that. A merge from here on would take in the half of what this one plans and builds.
-      if (input.program) yield* step("gh-drafts", { returns: S.Array(S.String) }, draftsAgain(run.id, branch, [input.project, ...Object.values(setup.repos)], issue));
+      if (input.program) yield* step("gh-drafts", { returns: S.Array(S.String) }, unready());
       const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx));
       const refs = plans[PLATFORM] ?? null;
       // Every repository of the product, for the milestones that follow may give any of them a session.
@@ -288,7 +288,9 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        const pushed = yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
+        const pushed = yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean, asks: endsWork }, Effect.andThen(unready(),
+          Effect.flatMap(push(run.id, input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]), (sent) => !sent ? Effect.succeed(false)
+            : Effect.map(exec("git", ["cat-file", "-e", `${milestone.heads[PLATFORM]}:${ROADMAP}`], input.project), ({ code }) => !code))));
         yield* step.try(
           `gh-plan-${n}`,
           { returns: S.String, asks: endsWork },
@@ -308,7 +310,7 @@ export default workflow(
           `${plan}\n\nAn answer is a comment on ${issue}: the architect of the next milestone reads it there and marks it with 👀.`,
         );
       }
-      const qa = { ...ctx, endIfClosed, m, milestone, ticket, prompts, shows: [], heads: [] };
+      const qa = { ...ctx, unready, endIfClosed, m, milestone, ticket, prompts, shows: [], heads: [] };
       const build = buildOf(qa);
       const first = yield* build("");
       yield* step("build-base", { returns: S.Void }, Effect.andThen(verifyGoal(ctx, milestone), planningOf(branch).delete));

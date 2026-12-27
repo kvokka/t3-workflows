@@ -118,9 +118,11 @@ test("a webhook that GitHub took without an answer is connected, and one that it
   const lost = await connect();
   assert.equal(lost.code, 1);
   assert.match(lost.stderr, /^o\/shop: not connected: connection reset by peer/);
-  cut([[other, { id: 2, active: true, events: ["issue_comment"], config: { url } }]]);
+  cut([[other, { id: 2, active: true, events: ["issue_comment"], config: { url, content_type: "form" } }]]);
+  assert.equal((await connect()).code, 1); // that one sends no JSON
+  cut([[other, { id: 2, active: true, events: ["issue_comment"], config: { url, content_type: "json" } }]]);
   const { code, stdout } = await connect();
-  assert.deepEqual([code, stdout], [0, "o/shop: connected\n"]);
+  assert.deepEqual([code, stdout.startsWith("o/shop: connected")], [0, true]);
 });
 
 test("other webhooks of these workflows that still get each comment are named, and stay", async (t) => {

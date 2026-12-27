@@ -175,6 +175,7 @@ test("a program that goes on after it had reached its goal takes its pull reques
   assert.equal(p.pull.isDraft, false);
   T3.agent = p.history.agent(() => {
     commit(placeOf(p), "ROADMAP.md", "CSV");
+    p.pull.isDraft = false; // a person makes it ready again meanwhile
     return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
   });
   let there;
@@ -184,6 +185,26 @@ test("a program that goes on after it had reached its goal takes its pull reques
   });
   await assert.rejects(next(p), /cut/);
   assert.deepEqual(there, [true, "CSV"]);
+});
+
+test("a milestone that is merged after somebody made the pull request ready gets there once that is a draft again", async () => {
+  const p = product();
+  T3.agent = p.history.agent(() => (commit(placeOf(p), "ROADMAP.md"), { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "Export comes next." } }));
+  T3.ask = () => Effect.succeed({ value: { choice: "approve" } });
+  const { start } = T3;
+  T3.start = (...args) => {
+    [p.pull] = p.hub.pulls;
+    p.pull.isDraft = false;
+    return start(...args);
+  };
+  let there;
+  const { on } = p.hub;
+  p.hub.on = (args, go) => {
+    if (args[1] === "close") there = p.pull.isDraft;
+    return on(args, go);
+  };
+  await assert.rejects(p.play({ milestones: 1, approvePlan: true }), /limit of milestones/);
+  assert.equal(there, true);
 });
 
 test("a question about the plan of a program that goes on after its goal comes once its pull request is a draft, which closes the issue no more", async () => {
@@ -209,24 +230,40 @@ test("a question about the plan of a program that goes on after its goal comes o
   }
 });
 
-test("a plan whose push GitHub refuses is told without a link to a roadmap that nobody can see", async () => {
-  const p = product();
-  mkdirSync(join(`${p.project}.git`, "hooks"), { recursive: true });
-  writeFileSync(join(`${p.project}.git`, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  T3.agent = p.history.agent(() => {
-    commit(placeOf(p), "ROADMAP.md", "CSV");
-    return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
-  });
-  T3.start = fakeStart(() => { throw new Error("cut"); });
-  await assert.rejects(p.play({ milestones: 1 }), /cut/);
-  const plan = p.said().find((body) => body.includes("planned: CSV"));
-  assert.match(plan, /Roadmap unavailable/);
-  assert.doesNotMatch(plan, /blob\/program/);
+test("an architect without the file of the goal can ask for it, and stop the program", async () => {
+  for (const [value, says] of [[{ title: "", task: "", question: "Which goal?" }, /owner ended/], [{ title: "", task: "", stop: "The owner asked for a stop." }, /The owner asked for a stop/]]) {
+    const p = product();
+    p.input.goal = "PRD.md";
+    let turns = 0, asked = 0;
+    T3.agent = p.history.agent(() => (turns++ || commit(placeOf(p), "ROADMAP.md"), { outcome: "done", value: { done: false, note: "", ...value } }));
+    T3.ask = () => Effect.sync(() => (asked++, { value: { choice: "stop" } }));
+    await assert.rejects(p.play({ milestones: 1, program: run.id }), says);
+    assert.deepEqual([turns, asked, git(p.origin, "branch", "--list", branch)], [1, value.question ? 1 : 0, ""]); // and only a goal that is there goes to origin
+  }
+});
+
+test("a plan whose push GitHub refuses, or that has no roadmap, is told without a link to one that nobody can see", async () => {
+  for (const [file, refuses] of [["ROADMAP.md", true], ["GLOSSARY.md", false]]) {
+    const p = product();
+    mkdirSync(join(`${p.project}.git`, "hooks"), { recursive: true });
+    if (refuses) writeFileSync(join(`${p.project}.git`, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    T3.agent = p.history.agent(() => {
+      commit(placeOf(p), file, "CSV");
+      return { outcome: "done", value: { done: false, title: "CSV", task: "Export CSV", note: "CSV comes next." } };
+    });
+    T3.start = fakeStart(() => { throw new Error("cut"); });
+    await assert.rejects(p.play({ milestones: 1 }), /cut/);
+    const plan = p.said().find((body) => body.includes("planned: CSV"));
+    assert.equal(plan.includes("Roadmap unavailable"), refuses);
+    assert.doesNotMatch(plan, /blob\/program/);
+  }
 });
 
 test("a program without a word of a goal starts no session and writes nothing", async () => {
-  for (const [goal, says] of [["", /The program has no goal/], [" \n", /The program has no goal/], ["PRD.md", /PRD\.md, the goal of the program, has no text/]]) {
+  for (const [goal, says] of [["", /The program has no goal/], [" \n", /The program has no goal/], ["PRD.md", /PRD\.md, the goal of the program, has no text/],
+    ["./docs/goal.md", /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/], ["The goal", /The goal, the goal of the program, is no file at/]]) {
     const p = product();
+    writeFileSync(join(p.project, "The goal"), "Export");
     writeFileSync(join(p.project, "PRD.md"), " \n");
     git(p.project, "add", "PRD.md");
     git(p.project, "commit", "-qm", "docs: goal");

@@ -261,8 +261,8 @@ test("a run interrupted after the retirement commit goes on from Git, once every
   assert.ok(closed.note.includes(p.source));
   assert.ok(p.reviewed[0].includes(`${p.source}:PRD.md`));
   assert.ok((await p.plans("PRD.md", p.finish)).done);
-  commit(p.platform, { "AGENTS.md": "Read `PRD.md`.", "CLAUDE.md": "@./PRD.md", "engineering/overview.md": "[goal]: ../PRD.md", "docs/guide.md": "[Goal](/PRD.md)", "docs/notes.MD": "[Goal](../PRD.md)", "docs/site.html": '<a href = "../PRD.md">Goal</a>', "docs/start.mdx": "[Goal](../PRD.md)" });
-  await assert.rejects(p.plans("PRD.md", p.finish, p.finish, p.finish), /AGENTS.md, CLAUDE.md, docs\/guide.md, docs\/notes.MD, docs\/site.html, docs\/start.mdx, engineering\/overview.md/);
+  commit(p.platform, { "AGENTS.md": "Read `PRD.md`.", "CLAUDE.md": "@./PRD.md", "engineering/overview.md": "[goal]: ../PRD.md", "docs/guide.md": "[Goal](/PRD.md)", "docs/notes.MD": "[Goal](../PRD.md)", "docs/site.htm": '<a HREF = "../PRD.md">Goal</a>', "docs/start.mdx": "[Goal](../PRD.md)" });
+  await assert.rejects(p.plans("PRD.md", p.finish, p.finish, p.finish), /AGENTS.md, CLAUDE.md, docs\/guide.md, docs\/notes.MD, docs\/site.htm, docs\/start.mdx, engineering\/overview.md/);
   await assert.rejects(p.plans("PRD.md", done, done, done), /prdSource/);
   const wrong = { ...p.finish, prdSource: git(p.platform, "rev-parse", "HEAD") };
   await assert.rejects(p.plans("PRD.md", wrong, wrong, wrong), /prdSource/);

@@ -179,7 +179,7 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
     return settle({ input: { project }, settings, setup, id: "multi", n: 1, m: "m1", branch, run: { id: "owner" }, issue, ticket,
       milestone: { title: "Ship" }, stored: { branch: "epic/build", repos }, passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [],
       endIfClosed: () => Effect.void, publish: () => Effect.succeed(""), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
-      asking: (_, { choices }, details) => Effect.sync(() => { asked = [choices.map(({ value }) => value), details]; return { value: { choice: "merge" } }; }) }).run();
+      unready: () => Effect.succeed([]), asking: (_, { choices }, details) => Effect.sync(() => { asked = [choices.map(({ value }) => value), details]; return { value: { choice: "merge" } }; }) }).run();
   };
   const moved = (name) => mapOf("api").replace('"o/api"', `"o/${name}"`);
   for (const [text, refusal] of [["", /Restore api in engineering\/platform.toml/],

@@ -134,13 +134,15 @@ export const architect = (c) =>
             }));
         if (!draft) return draft; // the owner ended the run, whatever the last session left
         forgetWithheld();
-        files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
+        files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String, lost: S.Boolean }), retry: READ_RETRY },
           Effect.flatMap(programChanges({ ...setup, goalFile: goalPath(input.project, input.goal) }, branch, turn.left(), prd, draft.done, run.id), ({ heads, refused }) =>
             // If a retry uncovers unfinished work after retirement, the next planner still needs the goal. So does one after a planner that moved its file.
-            Effect.map(refused || draft.done ? Effect.succeed(refused) : openGoal(c, heads[PLATFORM]), (refused) => ({ heads, refused }))));
+            // A question or a stop needs none, and only a goal that is there goes to origin.
+            Effect.map(draft.done ? Effect.succeed("") : openGoal(c, heads[PLATFORM]), (lost) =>
+              ({ heads, refused: refused || (draft.question?.trim() || draft.stop?.trim() ? "" : lost), lost: !!lost }))));
         // Nothing else of the branch goes to origin, such as what this refuses or somebody commits meanwhile. A claim that the goal is reached
         // has checks of its own ahead, and `land` then publishes its commits.
-        if (!files.refused && !draft.done) accept?.(files.heads);
+        if (!files.refused && !files.lost && !draft.done) accept?.(files.heads);
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {

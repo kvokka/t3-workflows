@@ -31,6 +31,7 @@ test("a run passes with tests that ran whole, and fails for what says nothing of
     ['test.todo("later");', /TODO later/],
     ['test.todo("later", () => { throw new Error("broken"); });', /TODO later/],
     ["", /NO END of .*bad\.test\.mjs/],
+    ['test("live", () => {}); describe.skip("suite", () => { test("ignored", () => { throw new Error("broken"); }); });', /SKIPPED suite/],
     ['describe("nothing", () => {});', /NO TEST in .*bad\.test\.mjs/],
     ['test("cut", async () => { await null; process.exit(0); });', /NO END of .*bad\.test\.mjs/],
     ['test("slow", () => { execFileSync("sleep", ["1.2"]); });', /FAILED .*bad\.test\.mjs:\d+ slow\nIt took 1\.\d of its 1 seconds/, { budget: "1" }],

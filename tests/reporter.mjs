@@ -14,13 +14,14 @@ export default async function* report(source) {
     const file = data.file && resolve(data.file), what = data.details?.type;
     if (type === "test:stdout" || type === "test:stderr") output.set(file, (output.get(file) ?? "") + data.message);
     if (type === "test:summary" && file) whole.set(file, data.counts.tests);
-    // Node reports a file without a test as a test with the name of that file.
-    if ((type !== "test:pass" && type !== "test:fail") || (type === "test:pass" && (what === "suite" || resolve(data.name) === file))) continue;
+    if (type !== "test:pass" && type !== "test:fail") continue;
     const took = data.details.duration_ms / 1000;
     if (data.skip !== undefined || data.todo !== undefined) {
       skipped++;
       yield `${data.todo !== undefined ? "TODO" : "SKIPPED"} ${data.name}\n`;
-    } else if (type === "test:fail") {
+      // Node reports a file without a test as a test with the name of that file.
+    } else if (type === "test:pass" && (what === "suite" || resolve(data.name) === file)) continue;
+    else if (type === "test:fail") {
       const { error } = data.details;
       failed.push(`FAILED ${file}:${data.line} ${data.name}\n${inspect(error.cause ?? error)}\n${output.get(file) ?? ""}`);
     } else if (took > seconds) failed.push(`FAILED ${file}:${data.line} ${data.name}\nIt took ${took.toFixed(1)} of its ${seconds} seconds\n`);

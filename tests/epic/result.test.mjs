@@ -286,6 +286,17 @@ const asking = (id, file) => async ({ repo, wave, path }) => {
   if (wave === "build") commit(path, file);
   await declare(id, repo, [], rows.filter((q) => q.to === repo).map((q) => ({ from: q.from, id: q.id, status: "done", note: "ready" })), rows).run();
 };
+test("a loop of the platform that ended with unfinished work answers a request with that work still there, once the owner says to go on", async (t) => {
+  for (const ended of [{ disposition: "stopped", outcome: "limit" }, { status: "cancelled" }]) {
+    const id = ended.outcome ?? "cut", ask = asking(id, "feature"), { platform, run, result } = stage(t, id, { jobs: ["platform", "api"], ask: { choice: "go on" }, loop: async (at) => {
+      if (at.repo !== "platform") return ask(at);
+      if (at.wave === "build") return write(at.path, "draft", "half"), ended;
+      return git(at.path, "add", "draft"), git(at.path, "commit", "-qm", `test: ${at.wave}`), ask(at);
+    } });
+    await run();
+    assert.deepEqual([git(platform, "log", "-1", "--format=%s", "--", "draft"), result().disposition], ["test: build-requests-1", "passed"], id);
+  }
+});
 test("a change of the shared laws after the plan stops the next wave", async (t) => {
   for (const [id, file] of [["law", "engineering/laws/api.md"], ["presets", "engineering/platform-presets.toml"]]) {
     const { loops, run, result } = stage(t, id, { jobs: ["platform", "api"], loop: asking(id, file) });

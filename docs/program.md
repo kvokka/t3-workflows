@@ -36,6 +36,7 @@ milestones on the running system. Its scripts can come with the first milestone.
 
 1. Write the goal into a file, such as `PRD.md`, with criteria that somebody can check. Commit it.
    Any name works except `ROADMAP.md`, which holds the plan. A short goal can also stand in the input as text.
+   The program refuses to start with a file that the base branch lacks.
 2. Start the run in the main checkout. Create the [key](follow.md#start-a-run) first.
 
    ```sh
@@ -174,7 +175,8 @@ t3 workflow start program --key "$key" \
   nothing, say so in a comment.
 - **It refuses to start** while another run of the program works. The message says
   `the program <id> is still under way`. Resume a paused run instead. It cancels runs of an older workflow version itself.
-- **It takes ready pull requests back to draft** before it adds more work to them.
+- **It takes ready pull requests back to draft** before it adds more work to them. A program also does this when somebody
+  makes one ready while it works.
 - **It keeps the repositories.** You can add one to `engineering/platform.toml`. Removing or renaming one stops the
   program.
 - **It moves to another server** with its branches on GitHub. Clone and connect the repositories there, and give the new

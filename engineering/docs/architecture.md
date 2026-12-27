@@ -421,10 +421,11 @@ The run also keeps one that a person has merged at the accepted commit.
 A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
 can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
 each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push and each repeated request does the same. A script can wait an hour for its turn, and looks after that (`inTurn`). `wanted` pauses the step until somebody opens the issue again. `launch` hands the
-issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look. A run
-that has seen the issue closed waits for an answer that shows it open, also after a restart.
+issue to the runs that this one starts, as `parent.issue`. While GitHub can't answer, the step fails and
+T3 repeats it. A run that has seen the issue closed waits for an answer that shows it open, also after a restart. An issue that somebody deleted or moved doesn't
+stop the run.
 
-A program that goes on first takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`). A question about the next plan already
+Before each push of a plan or a milestone, a program takes its ready pull requests back to draft (`draftsAgain` in `github/pulls.mjs`). A question about the next plan already
 pushes that plan.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to

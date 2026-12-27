@@ -1,13 +1,18 @@
 // The input a run was started with, as `/t3 resume` finds it again: in T3's store, or sealed on the issue for a new T3.
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import {
   at, did, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, signedMade, stage, startedWith, URL,
 } from "../support/commands.mjs";
 import { plain } from "../support/records.mjs";
-import { commands, fakeStep, records } from "../support/runtime.mjs";
+import { commands, fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
+mkdirSync(join(root, "private"));
+writeFileSync(join(root, "private/PRD.md"), "Goal");
+for (const args of [["add", "private"], ["commit", "-qm", "docs: goal"], ["branch", "-f", "stable"]]) git(root, ...args);
 const { default: program } = await import("../../workflows/program.mjs");
 const id = "a1b2c3d4";
 const tags = [`program-${id}`];

@@ -1,7 +1,7 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { lookingAgain } from "../engine/network.mjs";
-import { wanted, watch } from "../engine/executions.mjs";
+import { hasClosed, wanted, watch } from "../engine/executions.mjs";
 import { forPerson, READ_RETRY, step } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
@@ -30,12 +30,15 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
   yield* ownUrl(cwd.cwd ?? cwd, issue.url, origin);
   return issue;
 });
-// Whether somebody has closed `issue`, which ends the work on it, as the step `name`. Where GitHub can't say, the run goes on to its next look.
+// Whether somebody has closed `issue`, which ends the work on it. Null for one that somebody deleted or moved to another repository.
 const STATE_OF = "query($url: URI!) { resource(url: $url) { ... on Issue { url state } } }";
-export const closedNow = (cwd, issue) => Effect.map(anywhere(cwd, STATE_OF, issue), ({ state }) => state === "CLOSED");
-export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY }, closedNow(cwd, issue)), ({ value }) => value === true);
-// The same for whatever the run `id` begins from here on, also in a step that had to wait for a person (`wanted`).
-export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.orElseSucceed(closedNow(cwd, issue), () => undefined), () => Object.assign(forPerson(new Error(
+export const closedNow = (cwd, issue) => Effect.map(json(cwd, "api", "graphql", "-f", `query=${STATE_OF}`, "-f", `url=${issue}`), ({ data }) =>
+  data.resource?.state ? data.resource.state === "CLOSED" : null);
+// The same for the issue that the run `id` watches, as the step `name`. While GitHub can't say, the run waits.
+export const isClosed = (name, id) => step(name, { returns: S.Boolean, retry: READ_RETRY }, hasClosed(id));
+// The run looks at `issue` from here on, before whatever it begins, also in a step that had to wait for a person (`wanted`).
+export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.mapError(closedNow(cwd, issue), (cause) => forPerson(new Error(
+  `GitHub does not say whether somebody closed ${issue}: ${cause.message}. Once it answers, run t3 workflow resume ${id}`, { cause }))), () => Object.assign(forPerson(new Error(
   `Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`)), { closed: true }));
 // For a `step.try` whose write waits for such a person, while the run goes on after any other failure (`asks`).
 export const endsWork = (cause) => !!cause?.closed;

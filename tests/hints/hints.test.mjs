@@ -194,17 +194,25 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
   assert.equal(await recall(session("scripts")), "(none)");
 });
 
-test("a hint ends with a change to the Git hooks that a checkout takes from a folder outside, such as that of the main one", async () => {
-  const folder = join(other, "tools"), hook = join(folder, "pre-commit");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });
-  git(project, "config", "core.hooksPath", folder);
-  await share("local");
-  assert.match(await recall(session("same")), /acceptance/);
-  symlinkSync("gone", join(folder, "pre-commit.old"));
-  assert.match(await recall(session("beside")), /acceptance/);
-  writeFileSync(hook, "#!/bin/sh\nexit 1\n");
-  assert.equal(await recall(session("changed")), "(none)");
+test("a hint ends with a change to the Git hooks that a checkout takes from its Git folder, a folder outside, or its configuration", async () => {
+  for (const folder of [join(project, ".git/hooks"), join(other, "tools")]) {
+    const hook = join(folder, "pre-commit");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });
+    if (folder.startsWith(other)) git(project, "config", "core.hooksPath", folder);
+    records.clear();
+    await share("local");
+    assert.match(await recall(session("same")), /acceptance/);
+    symlinkSync("gone", join(folder, "pre-commit.old"));
+    writeFileSync(join(folder, "pre-commit.sample"), "");
+    assert.match(await recall(session("beside")), /acceptance/);
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    assert.equal(await recall(session("changed")), "(none)", folder);
+    writeFileSync(hook, "#!/bin/sh\n");
+    git(project, "config", "hook.lint.command", "lint");
+    assert.equal(await recall(session("configured")), "(none)", folder);
+    git(project, "config", "--unset", "hook.lint.command");
+  }
 });
 
 test("an agent map that is a link in the checkout counts by its text, and one that leads out of it stops an offer", async () => {

@@ -199,12 +199,21 @@ test("an origin that fails for a moment is asked again, and one that refuses is 
 });
 
 test("a worktree that has no author for commits, though the main checkout has one, starts no run", async (t) => {
-  const { dir, project } = machine(t);
+  const { add, dir, project } = machine(t);
   const own = join(dir, "own");
   writeFileSync(own, "[user]\n\tname = t\n\temail = t@example.org\n");
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[user]\n\tuseConfigOnly = true\n[includeIf "gitdir:${project}/.git"]\n\tpath = ${own}\n`);
   await hostOf([project], {}).run();
-  await assert.rejects(worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run(), /Git has no author for commits in \S+epic-test/);
+  writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "setup", command: "exit 3", runOnWorktreeCreate: true }] }));
+  git(project, "add", "t3.json");
+  git(project, "commit", "-qm", "chore: set up");
+  add("mkdir", "rm");
+  const make = () => worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run();
+  await assert.rejects(make(), /Git has no author for commits in \S+epic-test/);
+  // Nor does it count as set up once a person has given one and taken the lock away.
+  git(project, "worktree", "unlock", git(project, "worktree", "list", "--porcelain").match(/^worktree (.*epic-test)$/m)[1]);
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n");
+  await assert.rejects(make(), /setup in \S+epic-test exited 3/);
 });
 
 test("a push may go to the repository of the pull request under another name of its host, and to no other host with a repository of that name", async (t) => {

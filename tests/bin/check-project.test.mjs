@@ -334,6 +334,10 @@ test("an author that a person gave to the main checkout alone is none for the wo
   assert.equal(status, 1);
   assert.match(fail["platform author"], /Git has no author for commits in \S+shop at \w+/);
   assert.equal(check([]).fail["platform author"], undefined); // a loop works in the checkout itself
+  for (const [branch, passes] of [["**", true], ["main", false]]) {
+    write(at(".gitconfig"), `[user]\n\tuseConfigOnly = true\n[includeIf "onbranch:${branch}"]\n\tpath = ${at("own")}\n`);
+    assert.equal(check(["--workflow", "program", "--goal", "PRD.md"]).fail["platform author"] === undefined, passes, branch);
+  }
 });
 
 test("a member without a local copy, a base a repository lacks and a tool that is not installed are named", (t) => {

@@ -80,6 +80,7 @@ test("a file that cannot be read or does not parse is named in the error and nev
   for (const [lines, place] of [
     [["[owner]", 'language = "Dutch'], "line 2, owner\\.language: "], [["[roles.coder]", 'effort = "high', 'model = "PRIVATE"'], "line 2, roles\\.coder\\.effort: "],
     [["[owner]", 'language = "PRIVATE"', 'language = "b"'], "line 3, owner\\.language: "], [["[owner]", "language = ", "", "[commands]"], "line 2, owner\\.language: "], [["[owner"], "line 1, owner: "],
+    [['owner.language: "PRIVATE"'], "line 1, owner\\.language: "], [["[roles.coder]", 'effort: "high"'], "line 2, roles\\.coder\\.effort: "], [["[owner]", "language = [", '  "PRIVATE"', '  "b"', "]"], "line 4, owner\\.language: "],
   ]) assert.throws(() => read(...lines), ({ message }) => new RegExp(`^${FILE} does not parse as TOML at ${place}`).test(message) && !message.includes("PRIVATE"), lines[1]);
   const blocked = join(home, "blocked");
   mkdirSync(join(blocked, "t3-workflows", "settings.toml"), { recursive: true });

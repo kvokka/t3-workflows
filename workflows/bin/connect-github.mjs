@@ -90,7 +90,7 @@ const connect = async (repo, path, url) => {
     // GitHub can have taken a request whose answer got lost.
     const lost = pauseAfter(1, causeOf(error)) !== undefined;
     const now = lost && await look().catch(() => { throw Object.assign(error, { what: `Nobody can tell whether GitHub has taken the webhook of ${repo}. Run this again` }); });
-    if (!now || !now.some((h) => h.config.url === url && h.active && heard(h))) throw error;
+    if (!now || !now.some((h) => h.config.url === url && h.config.content_type === "json" && h.active && heard(h))) throw error;
   }
   const others = ours.filter((h) => h !== old && h.active && heard(h));
   return (!old ? "connected" : old.config.url === url ? (old.active && heard(old) ? "connected already" : "connected again, since this webhook was off or got no comments") : "connected anew, in place of an older address") +

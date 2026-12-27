@@ -7,7 +7,7 @@ import {
   apiRepo, asked, at, cleanup, command, did, edit, link, made, on, removeFiles, replies, root, run, scene, stage, startedWith, URL,
 } from "../support/commands.mjs";
 import { keepSettings } from "../support/records.mjs";
-import { fakeStep, git, records } from "../support/runtime.mjs";
+import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(removeFiles);
 const { runTree } = await import("../../workflows/src/commands/resume.mjs");
@@ -327,6 +327,20 @@ test("a command that would start or go on with work on a closed issue starts not
     await on(body);
     assert.match(replies()[0], /This issue is closed\. Open it again, then write the command again\. Nothing started\./, body);
     assert.deepEqual(did(), ["seen", "reply"]);
+  }
+});
+
+test("a command starts nothing while GitHub can't say whether somebody closed the issue", async (t) => {
+  const { gh } = commands;
+  t.after(() => { commands.gh = gh; });
+  let looks, good;
+  commands.gh = (args, options) => args.join(" ").includes("{ url state }") && ++looks > good ? refused("HTTP 401") : gh(args, options);
+  for (const [body, seen, issue, ...runs] of [["/t3 program", 0, at(made("Goal.", false))], ["/t3 program", 1, at(made("Goal.", false))],
+    ["/t3 resume", 0, issueOf(), run("program", "r2", { tags, endedAt: "then" })]]) {
+    [looks, good] = [0, seen];
+    scene(issue, runs);
+    await assert.rejects(on(body), /HTTP 401/);
+    assert.deepEqual([did().filter((act) => act !== "seen"), stage.calls.filter(([act]) => act === "start")], [[], []], body);
   }
 });
 

@@ -135,6 +135,7 @@ export default workflow(
       const keep = (name) => step(`keep-${name}`, { returns: S.Number }, Effect.as(store(), reached));
       const logs = ciLogs(run.id);
       // The end of every run: a summary of the whole task, for `thread` and the run's result.
+      const shut = `not passed: somebody closed ${root}, which ends the work on it`;
       const end = ending({
         input,
         run,
@@ -143,7 +144,7 @@ export default workflow(
         workspaceOf,
         history,
         answers,
-        closed: (name) => root ? Effect.map(isClosed(name, input.project, root), (yes) => yes && `not passed: somebody closed ${root}, which ends the work on it`) : Effect.succeed(false),
+        closed: (name) => root ? Effect.map(isClosed(name, run.id), (yes) => yes && shut) : Effect.succeed(false),
         state: () => ({ at, task, program, headline, lastCi: ci.lastCi, feedback: ci.tested ? ci.feedback : ci.lastCi, score, summarized }),
       });
 
@@ -269,9 +270,9 @@ export default workflow(
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
       // `now`: the worktree, where a phase knows a newer state of it.
-      const endIfClosed = (name, now) => root ? Effect.flatMap(isClosed(name, input.project, root), (yes) => {
+      const endIfClosed = (name, now) => root ? Effect.flatMap(isClosed(name, run.id), (yes) => {
         if (yes) at = now ?? at;
-        return yes ? end("", setup) : Effect.void;
+        return yes ? end(shut, setup) : Effect.void;
       }) : Effect.void;
 
       let returned = inherited

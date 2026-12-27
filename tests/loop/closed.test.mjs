@@ -34,7 +34,7 @@ const stage = (when, { child, acts = {}, say = "again", ci, thread } = {}) => {
   commands.on = null;
   commands.runs = { closed: { steps: [] }, epic: { run: { endedAt: null, status: "waiting" }, steps: [] } };
   const history = replay();
-  const s = { project, did: [], close: () => { hub.issues.get(issue).state = "CLOSED"; }, open: () => hub.reopen(issue), history,
+  const s = { project, did: [], close: () => { hub.issues.get(issue).state = "CLOSED"; }, open: () => hub.reopen(issue), gone: () => hub.remove(issue), history,
     said: () => hub.issues.get(issue).comments.map(({ body }) => body).join("\n") };
   const at = (name) => { if (s.did.push(name) && name === when) s.close(); when = name === when ? "" : when; };
   T3.agent = history.agent((name) => {
@@ -166,7 +166,10 @@ test("a script that waits for its turn never begins once somebody has closed the
     await ended;
     assert.ok(!existsSync(join(process.env.HOME, "turns")));
     s.open();
+    let kept;
+    beforeStep("keep-ci-1", () => { kept = records.get("closed/closed"); });
     assert.match(await s.go(), /^passed/);
+    if (!checks) assert.equal(kept, false); // a restart right after the script finds the issue open
     assert.equal(readFileSync(join(process.env.HOME, "turns"), "utf8"), checks ? "checked\n" : "ci\n");
   }
 });
@@ -220,9 +223,34 @@ test("a loop that has seen its issue closed right before a question still waits 
   assert.deepEqual(s.did, ["coder-1"]);
 });
 
-test("a loop keeps an issue that GitHub can't show for open", async () => {
-  const s = stage("coder-1");
-  const { gh } = commands;
-  commands.gh = (args, options) => { return args.join(" ").includes("{ url state }") ? refused("offline") : gh(args, options); };
-  assert.match(await s.go(), /^passed/);
+test("a loop waits while GitHub can't say whether somebody closed its issue, and goes on with one that is gone", async () => {
+  for (const [at, did, ci] of [["reviewer-1/open", ["coder-1"], ["ci-1"]], ["ci-1", ["coder-1"], []]]) {
+    let down = false, met = false;
+    const s = stage(""), { gh } = commands;
+    beforeStep(at, () => { down = !met; met = true; });
+    commands.gh = (args, options) => down && args.join(" ").includes("{ url state }") ? refused("offline") : gh(args, options);
+    assert.match(await s.go(), /^GitHub does not say whether somebody closed \S+\/issues\/1: .*offline.*\. Once it answers, run t3 workflow resume closed$/, at);
+    assert.deepEqual([s.did, ran(s)], [did, ci], at);
+    down = false;
+    s.gone();
+    assert.match(await s.go(), /^passed/, at);
+  }
+});
+
+test("a loop that has ended with its issue writes no summary where GitHub is away by then, also after a restart", async () => {
+  for (const restart of [false, true]) {
+    const s = stage("coder-1");
+    const { gh } = commands;
+    let cut = restart;
+    beforeStep("open-end", () => {
+      commands.gh = () => refused("HTTP 401");
+      if (cut) throw new Error("cut");
+    });
+    if (restart) assert.match(await s.go(), /cut/);
+    if (restart) endExecution("closed");
+    cut = false;
+    assert.match(await s.go(), ENDS);
+    assert.deepEqual(s.did, ["coder-1"]);
+    commands.gh = gh;
+  }
 });

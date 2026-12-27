@@ -87,6 +87,12 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   for (const name of ["csv", "xml"]) writeFileSync(join(tmp, `${name}.test.mjs`), `import { existsSync } from "node:fs"; import { test } from "node:test";
     test("rejects invalid input", () => { if (existsSync(new URL("other", import.meta.url)) === ${name === "xml"}) throw new Error("accepted"); });`);
   await assert.rejects(run("same", { ci: `status=0; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${tmp}/csv.test.mjs' '${tmp}/xml.test.mjs' || status=1; touch '${tmp}/other'; exit $status`, ciCycles: 5 }), /no progress.*3\/5/);
+  await assert.rejects(run("place", { ci: 'echo "✖ tax (0.4ms)"; echo "test at ../../scratch/$(mktemp -u tmp.XXXXXXXXXX)/same.test.mjs:1:32"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
+  // The parameters of a test can have spaces, and tell one from another.
+  const pytest = (name, word = "FAILED") => `echo "${word} a folder/test_jobs.py::Jobs::test_job[${name}] - AssertionError: assert $(date +%N) == a[0] - 1"; exit 1`;
+  await assert.rejects(run("spaces", { ci: pytest("CSV file - new"), ciCycles: 5 }), /no progress.*2\/5/);
+  await assert.rejects(run("errors", { ci: pytest("CSV", "ERROR"), ciCycles: 5 }), /no progress.*2\/5/);
+  await assert.rejects(run("names", { ci: 'test -f "$HOME/first" && t=second || t=first; touch "$HOME/first"; ' + pytest("CSV - $t"), ciCycles: 5 }), /no progress.*3\/5/);
   const python = 'test -f "$HOME/rate" && t=shipping || t=rate; touch "$HOME/rate"; echo "ERROR: test_$t (test_price.Price.test_$t)"; echo "FAILED (errors=1)"; exit 1';
   await assert.rejects(run("python", { ci: python, ciCycles: 5 }), /no progress.*3\/5/);
   // Two suites side by side fail in another order the second time.
