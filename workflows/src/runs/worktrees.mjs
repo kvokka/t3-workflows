@@ -1,7 +1,7 @@
 // The worktrees a run makes for itself or borrows: created under a lock, marked with their creator, set up by the
 // project's scripts, and removed only when they are the run's own.
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { patiently } from "../engine/network.mjs";
@@ -37,23 +37,24 @@ const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(funct
 // there and has no other change, with its own submodules. Git can do that itself, but not in a linked worktree. The hooks of a submodule have to pass too, so
 // the private folder of the checkout has a list of those that are under way.
 const alongIn = (path) => Effect.map(git(path, "rev-parse", "--absolute-git-dir"), (dir) => join(dir, "t3-along"));
-// Whether an update of the submodules there has begun and not ended.
-export const goingAlong = (path) => Effect.flatMap(alongIn(path), (list) => tryPromise(async () => !!await stat(list).catch(optional)));
-// A submodule at a commit that no branch has, there or in this repository, has work of a person that would go without a word.
-const loose = (path, part, at) => Effect.gen(function* () {
+// Whether a switch there, or the update of the submodules after it, has begun and not ended.
+export const goingAlong = (path) => Effect.flatMap(alongIn(path), (list) => tryPromise(async () =>
+  !!await stat(list).catch(optional) || !!await stat(join(dirname(list), "t3-switch")).catch(optional)));
+// Git deletes a commit some day that no ref has, and it can have none in a submodule, where a commit goes to no branch by default. This keeps one that this
+// repository names. No other one goes without the word of a person.
+const keepCommit = (path, part, at) => Effect.gen(function* () {
   const head = yield* git(at, "rev-parse", "HEAD");
-  if (yield* git(at, "for-each-ref", "--count=1", "--contains", head)) return null;
-  return (yield* git(path, "log", "--all", "--format=", "--raw", "--no-abbrev", "--", `:(literal)${part}`)).includes(head) ? null : head;
+  if (yield* git(at, "for-each-ref", "--count=1", "--contains", head)) return;
+  if (!(yield* git(path, "log", "--all", "--format=", "--raw", "--no-abbrev", "--", `:(literal)${part}`)).includes(head))
+    return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} is at ${head}, which no branch has`, `Keep it with git -C ${quoted(at)} branch left-${head.slice(0, 8)} ${head}`));
+  yield* git(at, "update-ref", `refs/t3-workflows/${head}`, head);
 });
 const has = (at, commit) => Effect.map(exec("git", ["cat-file", "-e", `${commit}^{commit}`], at), ({ code }) => !code);
 export const takeAlong = (path) => Effect.gen(function* () {
   const list = yield* alongIn(path);
   const begun = JSON.parse((yield* tryPromise(() => readFile(list, "utf8").catch(optional))) || "[]");
   const moved = changedIn(yield* tryPromise(() => statusIn(path))).filter(({ row }) => /^1 \.M SC\.\. /.test(row)).map((one) => textOf(one.path));
-  for (const part of moved.filter((one) => !begun.includes(one))) {
-    const at = join(path, part), head = yield* loose(path, part, at);
-    if (head) return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} is at ${head}, which no branch has`, `Keep it with git -C ${quoted(at)} branch left-${head.slice(0, 8)} ${head}`));
-  }
+  for (const part of moved) yield* keepCommit(path, part, join(path, part));
   const parts = new Set([...begun, ...moved]);
   if (!parts.size) return;
   if (moved.length) yield* tryPromise(() => writeFile(list, JSON.stringify([...parts])));

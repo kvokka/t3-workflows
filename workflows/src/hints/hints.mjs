@@ -17,7 +17,7 @@ const hint = { id: S.String, when: S.String, symptom: S.String, action: S.String
 const Note = S.Struct({
   ...hint, ...origin, policy: S.String, stamp: S.String, run: S.String, proof: S.String,
   at: S.Number, transient: S.Boolean, expires: S.Number,
-  confirmations: S.Array(S.Struct({ ...origin, run: S.String, proof: S.String, at: S.Number, expires: S.Number })),
+  confirmations: S.Array(S.Struct({ ...origin, run: S.String, proof: S.String, at: S.Number })),
   withdrawn: S.Array(S.Struct(origin)),
 });
 const Book = S.Struct({ revision: S.String, notes: S.Array(Note) });
@@ -145,7 +145,7 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
   return live.filter(here).map((n) => {
     const confirmations = n.confirmations.filter(here);
     const withdrawn = n.withdrawn.some((w) => branch(w) && (!known.has(w.head) || here(w)));
-    const expires = Math.max(n.at + (n.transient ? 6 : 48) * HOUR, ...confirmations.map((c) => c.expires));
+    const expires = expiryOf(n, confirmations);
     return { n, confirmations, withdrawn, expires, recent: confirmations.at(-1)?.at ?? n.at };
   });
 });
@@ -262,7 +262,7 @@ const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(fun
   const errors = lines.filter((line) => FAULT_LINE.test(line));
   for (const line of [...(errors.length ? errors.slice(-6) : lines.slice(-4)), ...blocking.slice(0, 8)])
     for (const word of words(line.slice(0, 320))) query.add(word);
-  const committed = yield* git(worktree, "diff", "--name-only", "--no-renames", "-z", base, head, "--");
+  const committed = yield* git(worktree, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", base, head, "--");
   for (const path of [...committed.split("\0").filter(Boolean), ...uncommitted(at)]) {
     query.add(normalize(path));
     for (const w of words(path)) query.add(w);
@@ -302,6 +302,9 @@ const holding = (ctx, head, since, include) => Effect.gen(function* () {
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
 const STABLE = 2;
 const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
+// Until when a hint lasts with these confirmations. Two branches can each have one, and only their merge has both.
+const expiryOf = (n, confirmations) => Math.max(n.at + (n.transient ? 6 : 48) * HOUR, ...(n.transient ? [] : confirmations.map(({ at }) =>
+  at + (independent(n, confirmations.filter((c) => c.at <= at)) >= STABLE ? 30 : 7) * 24 * HOUR)));
 const lasting = (n) => !n.transient && independent(n, n.confirmations) >= STABLE;
 const realOf = (one) => Effect.map(tryPromise(() => realpath(one.project)), (project) => ({ ...one, project }));
 const contextOf = ({ branch, platform }, { project, worktree }) => ({ setup: { project, worktree, branch }, input: { project, parent: platform && { epic: { platform } } } });
@@ -391,10 +394,8 @@ const update = ({ run, setup }, name, notes, checked, reports, counts, began) =>
         // The next session of its run can corroborate a first report, once. The owner's decision: that earns the
         // same week as another run's word, so a hint a run found true is there for the runs after it.
         if (n.run === run.id && (confirmations.length || n.source.startsWith(`${run.id}/${name}/`))) continue;
-        const days = independent(n, confirmations) + 1 >= STABLE ? 30 : 7;
-        const expires = n.transient ? view.expires : at + days * 24 * HOUR;
-        const confirmation = { ...here, run: run.id, proof, at, expires };
-        changed.set(n.id, { ...n, expires: Math.max(n.expires, expires), confirmations: [...n.confirmations, confirmation] });
+        const all = [...n.confirmations, { ...here, run: run.id, proof, at }];
+        changed.set(n.id, { ...n, expires: expiryOf(n, all), confirmations: all });
         counts.confirmed++;
         if (n.run !== run.id) counts.reused++;
       }

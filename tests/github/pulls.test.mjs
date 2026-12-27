@@ -183,6 +183,20 @@ test("epic: one that could not tell its end tells nothing once a pull request ha
   }
 });
 
+test("epic: a branch that somebody moved on while the run waited gets no pull request until it is back", async (t) => {
+  const { branch, finish, heads, hub, origins } = await accepted(t, "epic");
+  hub.fail = "pr create";
+  await assert.rejects(finish(), /unavailable/);
+  hub.fail = null;
+  const later = git(origins.api, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit-tree", `${heads.api}^{tree}`, "-p", heads.api, "-m", "more");
+  git(origins.api, "update-ref", `refs/heads/${branch}`, later);
+  await assert.rejects(finish(), new RegExp(`epic/demo on GitHub is at ${later} and not at ${heads.api}`));
+  assert.equal(hub.pulls.api, undefined);
+  git(origins.api, "update-ref", `refs/heads/${branch}`, heads.api);
+  await finish();
+  assert.deepEqual([hub.pulls.api.headRefOid, hub.pulls.api.isDraft], [heads.api, false]);
+});
+
 for (const type of ["epic", "program"]) test(`${type}: a pull request that somebody merges while the next one can't become ready holds nothing back`, async (t) => {
   const { finish, hub, journal } = await accepted(t, type);
   hub.fail = "pr ready";
@@ -293,7 +307,7 @@ for (const borrowed of [false, true]) {
         Effect.sync(() => writeFileSync(join(places.unchanged.path, "new"), "owner edit"))) };
     });
     await run(finishOf({
-      input: { project, worktrees, thread: "owner" }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: places.platform.base,
+      closed: () => Effect.succeed(false), input: { project, worktrees, thread: "owner" }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: places.platform.base,
       task: "build", headline: "build", prompts: { summary: "" }, log: [], places, tickets: {}, last, plan,
       repos: Object.fromEntries(Object.entries(paths).map(([repo, path]) => [repo, { path }])),
     }, "passed", "reviewed"));
@@ -329,7 +343,7 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
   const heads = Object.fromEntries(Object.keys(places).map((repo) => [repo, git(at.paths[repo], "rev-parse", "HEAD")]));
   const last = Object.fromEntries(tasks.map((repo) => [repo, { outcome: "stopped", left: { branch, head: heads[repo], dirty: 0 } }]));
   const ctx = {
-    input: { project: at.paths.platform }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: heads.platform, task: "build", headline: "build",
+    closed: () => Effect.succeed(false), input: { project: at.paths.platform }, settings, refs: {}, id: "e1", run: { id: "e1" }, issue, branch, planned: heads.platform, task: "build", headline: "build",
     prompts: { summary: "" }, log: [], places, tickets: {}, repos: places, last, plan: { title: "build", seams: [], repos: tasks.map((repo) => ({ repo })) },
   };
   return { ...at, branch, heads, end: (disposition, more) => at.run(finishOf({ ...ctx, ...more }, disposition, "reviewed")) };

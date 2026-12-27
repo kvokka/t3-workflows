@@ -30,7 +30,7 @@ const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["ap
 const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
-const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url body viewerDidAuthor } } }";
+const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url state body viewerDidAuthor } } }";
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
   comments(first: 100, after: $endCursor) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } } } } }`;
 
@@ -111,6 +111,8 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   const store = await storeOf(project, `${branch}/`);
   const kept = (key) => store.get(`${branch}/${key}`);
   const url = await issueOf(project, id, env, issue, kept("issue"), verify);
+  if (url && (await read("gh", ["api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${url}`], { cwd: project, env })).data.resource?.state === "CLOSED")
+    throw new Error(`Somebody closed ${url}, which ends the program. Open it again`);
   // An issue that a run would open has no records yet.
   const { own, claimed } = url === null ? { own: [], claimed: [] } : await accountOf(url, await nodesOf(env, project, COMMENTS, ["-f", `url=${url}`], (data) => {
     if (!data.resource?.comments) throw new Error(`No issue at ${url}`);

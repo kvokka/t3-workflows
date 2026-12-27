@@ -70,7 +70,7 @@ const milestone = async (loop) => {
   planners();
   const head = git(project, "rev-parse", "HEAD");
   const result = await architect({
-    ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: `https://github.com/o/${basename(project)}/issues/1`,
+    ...planning, endIfClosed: () => Effect.void, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: `https://github.com/o/${basename(project)}/issues/1`,
     prompts: await readPrompts("program", ["milestone", "by-loop", "by-epic", "stand"], "English").run(),
     setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project, heads: { platform: head } },
   }).run();
@@ -82,7 +82,7 @@ const epic = async () => {
   const platform = { path: project, base: git(project, "rev-parse", "HEAD") };
   const log = [];
   const result = await planOf({
-    ...planning, input: { project, planReviewers: [] }, task: `${task} with fixtures`, names: ["platform"], repos: { platform }, places: { platform },
+    ...planning, endIfClosed: () => Effect.void, input: { project, planReviewers: [] }, task: `${task} with fixtures`, names: ["platform"], repos: { platform }, places: { platform },
     prompts: await readPrompts("epic", ["scout", "architect"], "English").run(),
     about: () => "", inRepo: () => ({}), worktrees: () => Effect.void, log,
   }).run();

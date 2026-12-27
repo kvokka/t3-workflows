@@ -146,8 +146,9 @@ node bin/usage.mjs <run>
 If the program opened its issue itself and has one pull request, merging that pull request closes the issue. Otherwise
 close the issue yourself after the last merge.
 
-If you close the issue earlier, you end the program. It looks at the issue before each plan, build, and merge. Its
-branches keep the work. To go on, open the issue again and comment `/t3 resume`.
+If you close the issue earlier, you end the program and the runs it started. They look at the issue before each session,
+script, question, and push. The branches keep the work. To go on, open the issue again and comment `/t3 resume`. A run
+can also pause with `Somebody closed <issue>` instead of an end. To give it up, [cancel it](follow.md).
 
 Don't edit or close the issues of milestones. The program reads its own position from them. If you close one as
 not planned, the program treats the milestone as dropped. If you close one as completed, reopen it before you go on.

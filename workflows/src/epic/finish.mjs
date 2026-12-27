@@ -1,6 +1,7 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub. Then the result
 // for the run that waits for it, the worktrees it no longer needs, and the final notice.
 import { recheck } from "../ci/final.mjs";
+import { wanted } from "../engine/executions.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { notify } from "../engine/notices.mjs";
 import { READ_RETRY, step, toText, tryPromise } from "../engine/step.mjs";
@@ -10,7 +11,7 @@ import { publishComparisons } from "../evidence/publish.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
+import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady, wantedReady } from "../github/pulls.mjs";
 import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { lastWord, takenOver } from "../runs/checkouts.mjs";
@@ -25,13 +26,26 @@ import { CHANGED_LAWS } from "./loops.mjs";
 import { EpicResult, Summary, treeOf } from "./schema.mjs";
 import { needs } from "./text.mjs";
 
+const { stop } = T3;
 const S = Schema;
+
+// How an epic ends once somebody has closed its issue: for the person in T3, and there.
+export const closedOutcome = (issue) => `somebody closed ${issue}, which ends the epic. Open it again, then use /t3 resume to go on`;
+const closedNotice = (issue, root) => `somebody closed ${root === issue ? "this issue" : root}. Open it again, then use \`/t3 resume\` to go on`;
 
 // `ctx` holds the run's values as they are when it ends: without the repositories or the plan when it ends before them.
 // What this machine lacks (`lacking`) can be what a comment takes, so such an end goes on without one.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
     const { input, run, settings, refs, id, branch, task, headline, issue, lacking, prompts, log, places, last, tickets, plan } = ctx;
+    const passes = disposition !== "stopped"; // its caller hasn't ended the run by itself
+    // Somebody can close the issue at any time, also during the question whose answer ends the run and during the summary.
+    const closing = (name) => Effect.gen(function* () {
+      if (ctx.withheld || !(ctx.withheld = yield* ctx.closed(name))) return;
+      if (passes) [disposition, outcome, notice] = ["stopped", closedOutcome(ctx.root), closedNotice(issue, ctx.root)];
+    });
+    let notice;
+    yield* closing("open-end");
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
     const known = {}; // how the run left the worktrees of what did not pass, by the look at the end
@@ -76,13 +90,13 @@ export const finishOf = (ctx, disposition, outcome) =>
         outcome = failure;
       }
     }
-    let notice = ctx.withheld ? "somebody closed this issue. Open it again, then use `/t3 resume` to go on"
+    notice = ctx.withheld ? closedNotice(issue, ctx.root)
       : disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
     // A summary needs a history to tell: seams or loops in the log after the plan. Without one the outcome says it all.
-    if (plan && log.length > 1) {
+    if (plan && log.length > 1 && !ctx.withheld) {
       const platform = repos.find((r) => r.repo === PLATFORM);
       const at = checked?.left ?? known[PLATFORM] ?? { branch, head: platform.head, dirty: 0 };
       const summed = yield* oneShot(run.id, "summary", {
@@ -117,6 +131,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     let publication = "";
     let ready = false;
     const batch = []; // the pull requests made ready
+    yield* closing("open-publish");
     if (issue && plan && input.push !== false && !ctx.withheld) {
       const required = disposition === "passed";
       yield* step("publish-trees", { returns: S.Void }, verify());
@@ -128,6 +143,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
+          yield* wanted(run.id);
           yield* checkout(name, repo.head);
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === PLATFORM && publish.some((r) => r.head !== places[r.repo].base)))
@@ -140,7 +156,7 @@ export const finishOf = (ctx, disposition, outcome) =>
             ? pushed
             : yield* delivery(
                 required, `gh-pull-${name}`, S.String,
-                pullRequest(repo.worktree, branch, repo.head, {
+                Effect.andThen(wanted(run.id), pullRequest(repo.worktree, branch, repo.head, {
                   title: plan.title,
                   draft: !required,
                   body: (url) =>
@@ -150,7 +166,7 @@ export const finishOf = (ctx, disposition, outcome) =>
                       ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
                       : `What the repositories share, as the epic changed it: ${plan.shared}`) +
                     `\n\nPart of ${issue}, built by the epic \`${id}\`: ${notice}.`,
-                }),
+                })),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
         else {
@@ -168,7 +184,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const pulls = mergeOrder(names.filter((name) => opened.has(name)), plan.seams).map((name) => opened.get(name));
       if (required && pulls.length) {
         batch.push(...pulls.map((r) => ({ path: r.worktree, head: r.head, url: r.pull })));
-        yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, batch));
+        yield* step("gh-ready", { returns: S.Void }, Effect.andThen(wantedReady(run.id, batch), setPulls(run.id, branch, batch)));
         ready = true;
       }
       publication = [
@@ -235,5 +251,6 @@ export const finishOf = (ctx, disposition, outcome) =>
         `\n\n${summary ?? ""}` +
         repos.filter((r) => !r.pull && r.comparison).map((r) => `\n\n${pairText(r.comparison)}`).join(""),
     );
+    if (ctx.withheld && passes) return yield* stop(outcome);
     return { outcome, disposition, summary, branch, repos: toText(repos) }; // T3 shows the first in the row of the run
   });

@@ -34,7 +34,13 @@ const numberIn = (issue) => Number(issue.slice(issue.lastIndexOf("/") + 1));
 // Where the store keeps the creation of an issue until that issue is known: `{ word, after }`, a random word and the number
 // of the newest issue there was before. A run records both before it sends the issue with that word in it, so an issue whose
 // creation lost its reply is found again. The marker can stand in any other text.
-const beginningKey = (site, mark) => `issue-beginnings/${encodeURIComponent(`${site} ${mark}`)}`;
+export const BEGINNINGS = "issue-beginnings/";
+const beginningKey = (site, mark) => BEGINNINGS + encodeURIComponent(`${site} ${mark}`);
+// The other way round: the repository as `gh` calls it, and the marker.
+export const beginningIn = (key) => {
+  const [, target, mark] = /^https:\/\/(?:github\.com\/)?(\S+)\/issues\/ (.*)$/s.exec(decodeURIComponent(key.slice(BEGINNINGS.length)));
+  return { target, mark };
+};
 export const beginningAt = (target, mark) => beginningKey(siteOf(target), mark);
 export const beginningOf = (issue, mark) => beginningKey(siteWith(issue), mark);
 export const beginningLine = (word) => `<!-- begun ${word} -->`;

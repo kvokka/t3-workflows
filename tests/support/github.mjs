@@ -179,12 +179,16 @@ export const fakeGitHub = (url) => {
     if (query.includes("nodes(ids:"))
       return { data: { nodes: args.filter((a) => a.startsWith("ids[]=")).map((a) => found(a.slice(6)) ?? null) } };
     if (query.includes("addSubIssue(")) {
-      at(variable(args, "child")).parent = variable(args, "parent");
+      Object.assign(at(variable(args, "child")), { parent: variable(args, "parent"), attached: true });
       return { data: { addSubIssue: { issue: { id: variable(args, "parent") } } } };
     }
     if (query.includes("setIssueStatus(")) {
       at(variable(args, "issue")).status = variable(args, "status");
       return { data: { setIssueStatus: { clientMutationId: null } } };
+    }
+    if (query.includes("PARENT_ISSUE_ADDED_EVENT")) {
+      const issue = at(variable(args, "url"));
+      return { data: { resource: { url: issue.url, parent: above(issue), timelineItems: { filteredCount: issue.attached || issue.parent ? 1 : 0 } } } };
     }
     if (query.includes("REOPENED_EVENT")) {
       const { state, events } = at(variable(args, "url"));

@@ -69,6 +69,10 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   const changing = 'test -f "$HOME/new" && echo "error: brush" || echo "error: ink"; touch "$HOME/new"; exit 8';
   await assert.rejects(run("different", { ci: changing, ciCycles: 5 }), /no progress.*3\/5/);
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "summary"]);
+  // The shell names the log of each cycle, and a suite that passed before the fault counts no faults.
+  await assert.rejects(run("missing", { ci: "shop-build --check", ciCycles: 5 }), /no progress.*2\/5/);
+  const suites = 'echo "test result: ok. 23 passed; 0 failed; 0 ignored"; test -f "$HOME/second" && echo "error: image download" || echo "error: database refused"; touch "$HOME/second"; exit 1';
+  await assert.rejects(run("suites", { ci: suites, ciCycles: 5 }), /no progress.*3\/5/);
 });
 
 test("an unchanged green checkpoint survives the loss of its temporary files, a new check still runs, and asking for CI again is no progress", async () => {

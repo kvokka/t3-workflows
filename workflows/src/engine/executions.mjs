@@ -18,10 +18,15 @@ export const beginExecution = (runId) => {
   return execution;
 };
 export const endExecution = (runId) => executions.delete(runId);
+// The issue whose closing ends the work of the run. `wanted` fails then. Whatever costs much or lasts begins with it: a session, another run, a
+// script of a stand, a question, a publication. So it also counts for a step that has waited for a person.
+export const watch = (runId, issue, wanted) => { Object.assign(executions.get(runId) ?? {}, { issue, wanted }); };
+export const watched = (runId) => executionOf(runId).issue;
+export const wanted = (runId) => executionOf(runId).wanted ?? Effect.void;
 
 // The sessions with a last look before their start (sessions/brief.mjs) that T3 has started in this run, by its own list.
 export const startedSessions = (runId) => Effect.flatMap(patiently(exec("t3", ["workflow", "show", runId, "--json"])), ({ code, stdout, out }) => {
   if (code !== 0) return Effect.fail(new Error(`t3 workflow show ${runId}: ${out.trim()}`));
   const names = new Set(parsed("t3 workflow show", stdout).steps.map(({ name }) => name));
-  return Effect.succeed([...names].filter((name) => ["checkout", "hints", "words", "writers"].some((what) => names.has(`${name}/${what}`))));
+  return Effect.succeed([...names].filter((name) => ["checkout", "hints", "words", "writers", "open"].some((what) => names.has(`${name}/${what}`))));
 });

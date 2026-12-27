@@ -10,7 +10,7 @@
 import { quoted } from "../engine/exec.mjs";
 import { runLink } from "../engine/links.mjs";
 import { discardCopy } from "../engine/scratch.mjs";
-import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { keepPair } from "../evidence/comparison.mjs";
 import { publish } from "../evidence/publish.mjs";
@@ -25,7 +25,7 @@ import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { child, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
 import { tagOf, testsToRun } from "./keys.mjs";
-import { refsOf } from "./places.mjs";
+import { refsOf, startable } from "./places.mjs";
 import { capture, checkLine } from "./qa.mjs";
 import { bare, prepareStand, prerequisite, printed, runE2E, standDown, standHeads, standThere, upOf } from "./stack.mjs";
 
@@ -126,7 +126,12 @@ const accepted = (c, r) =>
   Effect.gen(function* () {
     const { stored } = r;
     const now = yield* step(`heads-${r.tag}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-      standHeads(c.setup.places, stored, c.branch, `refs/heads/${c.branch}`));
+      Effect.gen(function* () {
+        const heads = yield* standHeads(c.setup.places, stored, c.branch, `refs/heads/${c.branch}`);
+        // Nothing holds the run to a repair that lacks something. The person can add that and go on.
+        return yield* Effect.as(Effect.mapError(startable(c, stored.repos.map((x) => ({ ...x, head: heads[x.repo] }))),
+          (cause) => cause.advice || cause.forPerson ? cause : withAdvice(`No stand can start from ${stored.branch}: ${cause.message}`, "Commit there what it lacks")), heads);
+      }));
     const moved = stored.repos.filter((x) => x.head !== now[x.repo]);
     return {
       ...r,
@@ -404,6 +409,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
     const write = milestone.e2e?.write.trim() ?? ""; // the end-to-end tests to write
     const run = milestone.e2e?.run ?? { mode: "none" };
     const looked = !!milestone.qa || run.mode !== "none";
+    const endIfClosed = ({ tag, stored }, part) => c.endIfClosed(`open-stand-${tag}-${part}`, `Milestone ${n}, "${milestone.title}", is not merged. Its work is on ${stored.branch}.`);
     let writer = from.writer; // the last run of the loop that writes the end-to-end tests (`loopOf`)
     let reworks = from.reworks; // the times the milestone was built again
     let changes = from.changes ?? [];
@@ -427,7 +433,14 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       };
       if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done();
       if (!from.pinned && k === from.k && k > 0) r = yield* accepted(c, r);
-      for (const phase of [ordered, written, started, tested, seen]) {
+      const fit = yield* step.try(`fit-${r.tag}`, { returns: S.Void, retry: READ_RETRY, asks: true }, startable(c, r.stored.repos));
+      if (fit.outcome === "failed") {
+        yield* told(c, r, "Stand", "⛔ it could not start", `No stand can start from these commits.\n\n${fit.reason}`);
+        r = over(r, NONE, "no stand can start from its commits");
+        return done();
+      }
+      for (const [i, phase] of [ordered, written, started, tested, seen].entries()) {
+        yield* endIfClosed(r, `${i + 1}`);
         r = yield* phase(c, r);
         if (r.over) return done();
       }
@@ -435,6 +448,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       if (!r.failed || reworks === REWORKS || r.stored.rest) return done();
       reworks++;
       ({ writer, changes } = r);
+      yield* endIfClosed(r, "rework");
       ({ built, stored } = yield* rebuilt(c, r, built, build));
     }
   });

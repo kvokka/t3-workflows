@@ -5,6 +5,7 @@
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { quoted, runScript } from "../engine/exec.mjs";
+import { wanted } from "../engine/executions.mjs";
 import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
@@ -89,6 +90,7 @@ export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, v
 // `verify`: the look at the worktrees (`standThere`).
 export const runE2E = (runId, stand, name, names, output, verify) =>
   live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
+    yield* wanted(runId);
     const trees = yield* verify;
     // At the commit that the platform has by now: the loop that writes the tests may write the script that runs them. Without one nothing
     // touches the stand, and a later attempt may look for one again.
@@ -158,6 +160,7 @@ export const prepareStand = (c, stored, tag, order = true) =>
     const { build: command, ...stand } = stack;
     if (!order || !command) return { stand };
     const build = yield* step(`stand-build-${tag}`, { returns: Ran }, Effect.gen(function* () {
+      yield* wanted(c.run.id);
       const trees = yield* verify;
       yield* prepareState(stand);
       return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command, undefined, { run: c.run.id, trees });
@@ -169,6 +172,7 @@ export const prepareStand = (c, stored, tag, order = true) =>
 export const upOf = (c, stand, tag, verify) =>
   live(`stand-up-${tag}`, { returns: Ran }, (prints) =>
     Effect.gen(function* () {
+      yield* wanted(c.run.id);
       const trees = yield* verify;
       yield* prepareState(stand);
       yield* Effect.promise(() => mkdir(stand.env.STAND_EVIDENCE, { recursive: true, mode: 0o700 }));

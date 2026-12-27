@@ -312,6 +312,16 @@ test("a stop from an issue the milestone's epic made cuts the program with the e
   assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"]]);
 });
 
+test("a command that would start or go on with work on a closed issue starts nothing and leaves the last start as it was", async () => {
+  for (const [body, issue, runs] of [["/t3 program", () => at(made("Goal.", false)), []], ["/t3 epic", () => at(made("Goal.", false)), []],
+    ["/t3 resume", () => at(made("Goal."), [made("<!-- t3 epic e1 started e1 -->")]), [run("epic", "e1", { endedAt: "then" })]]]) {
+    scene({ ...issue(), state: "CLOSED" }, runs);
+    await on(body);
+    assert.match(replies()[0], /This issue is closed\. Open it again, then write the command again\. Nothing started\./, body);
+    assert.deepEqual(did(), ["seen", "reply"]);
+  }
+});
+
 test("what is no command gets the list of them", async () => {
   scene(issueOf(), [run("program", "r2", { tags })]);
   for (const odd of ["/t3", "/t3 program now", "/t3 program!", "/t3 resume!", "/t3 start", "/t3 resume {goal}"]) {

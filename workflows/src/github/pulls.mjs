@@ -1,4 +1,5 @@
 // Branches and pull requests: pushed only at accepted commits, made as drafts, and checked around each change.
+import { wanted, watched } from "../engine/executions.mjs";
 import { lookingAgain } from "../engine/network.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
@@ -37,9 +38,10 @@ export const delivery = (required, name, returns, body, retry) =>
 
 const fields = "url state isDraft headRefName headRefOid headRepository { id } baseRefName body";
 const targetFields = "id url defaultBranchRef { name }";
-const LIST = `query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
+const LIST = `query($owner: String!, $name: String!, $branch: String!, $ref: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     ${targetFields}
+    pushed: ref(qualifiedName: $ref) { target { oid } }
     pullRequests(first: 100, after: $endCursor, headRefName: $branch) {
       nodes { ${fields} title } pageInfo { hasNextPage endCursor }
     }
@@ -68,7 +70,7 @@ const heldOpen = (issue) => `Part of ${issue}.<!-- closes -->`;
 // `closing`: the issue that `body` closes in this way, where it does.
 export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) =>
   lookingAgain(Effect.gen(function* () {
-    const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
+    const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "-f", `ref=refs/heads/${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
     const place = placeOf(target, branch);
@@ -81,9 +83,12 @@ export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) 
       if (merged) return merged.url;
       const own = list.filter((p) => p.headRepository?.id === target.id && p.headRefName === branch), numberOf = ({ url }) => Number(url.split("/").at(-1));
       // T3 can have lost the reply to its creation or the end of this step, and by now a person can have closed it or given it another target.
-      const before = yield* createdAt(place, words);
+      const before = yield* createdAt(place);
       const made = own.find((p) => (p.url === before.url || numberOf(p) > before.after) && !matches(p, target, branch, ["MERGED"]));
       if (made) return yield* mismatch(made.url, branch, head);
+      // A pull request shows the branch as origin has it. Somebody can have pushed there since the run did.
+      const tip = target.pushed?.target.oid;
+      if (tip && tip !== head) return yield* Effect.fail(new Error(`${branch} on GitHub is at ${tip} and not at ${head}, the commit that the run accepted. Move that branch back, then resume the run`));
       yield* sending(cwd, place, undefined, words, words.body, Math.max(0, ...own.map(numberOf)));
       const url = yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
       yield* noteText(place, url, words);
@@ -116,6 +121,12 @@ export const stillReady = (branch, pulls) => Effect.gen(function* () {
     if (now?.url !== url || now.headRefOid !== head || now.isDraft || !matches(now, target, branch, LANDED))
       return yield* mismatch(url, branch, head, "ready or merged");
   }
+});
+// `wanted` for the step of the run that makes `pulls` ready. The merge of one can close the issue, and the word of the end is due all the same.
+export const wantedReady = (run, pulls) => Effect.gen(function* () {
+  if (!watched(run)) return;
+  for (const { path, url } of pulls) if ((yield* queryPulls(path, VIEW, `url=${url}`)).data.resource?.state === "MERGED") return;
+  yield* wanted(run);
 });
 const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
 export const cancelledPulls = (project, run) => Effect.gen(function* () {

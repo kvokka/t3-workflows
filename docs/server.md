@@ -42,7 +42,7 @@ T3 can't continue it.
 1. List the unfinished runs. An empty output means that you can go to step 3.
 
    ```sh
-   for status in running waiting paused; do t3 workflow list --status "$status"; done
+   for state in running waiting paused; do t3 workflow list --status "$state"; done
    ```
 
 2. For each run in the output, wait for its end or [cancel it](follow.md). A new run can go on with its work after the update.

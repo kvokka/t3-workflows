@@ -13,7 +13,7 @@ import { configOf } from "./src/epic/config.mjs";
 import { Begun, EpicInput } from "./src/epic/schema.mjs";
 import { comment, isCommand, markRead } from "./src/github/comments.mjs";
 import { marker, originOf } from "./src/github/gh.mjs";
-import { closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
+import { closedNow, closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
 import { trustedIn } from "./src/github/trust.mjs";
 import { reporters } from "./src/program/issue.mjs";
@@ -30,6 +30,7 @@ import { chosenIn, forgetSettings, settingsOf } from "./src/settings/run.mjs";
 const { workflow, webhook, WebhookRequest, skip, stop, title, subject } = T3;
 const S = Schema;
 
+const SHUT = "This issue is closed. Open it again, then write the command again. Nothing started.";
 const USAGE =
   "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now), `/t3 resume` (what stopped or failed goes on).";
 
@@ -180,6 +181,8 @@ export default workflow(
       if (!command) return yield* answer(USAGE);
 
       const going = command === "resume";
+      // The run would end at once, and a later command would take that one for the last start here.
+      const shut = () => Effect.map(at.try("open", { returns: S.Boolean, retry: READ_RETRY }, closedNow(project, said.issue)), ({ value }) => value === true);
       const superseded = () => skip("superseded by another command on this issue or program");
       const apply = (name, action, target) => act(name, S.NullOr(S.Boolean), current(said, action), { target });
       const admission = yield* act("reserve", Admission, admit(said, run.id, `github/${said.node}`, command));
@@ -232,6 +235,7 @@ export default workflow(
       if (going) {
         if (!found) return yield* answer("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
         if (taken && !live.length) return yield* answer(`The program \`${found.id}\` of this T3 reports to an issue that is neither this one nor a parent of it. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
+        if (!found.part && (yield* shut())) return yield* answer(SHUT);
         const stuck = yield* at("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
@@ -295,6 +299,7 @@ export default workflow(
       if (live.length > 0 && !going) return yield* answer(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
       if (!going) {
+        if (yield* shut()) return yield* answer(SHUT);
         const read = yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
         if (read.text === null) return yield* answer(`${untrusted(read)}. Nothing started.`);
         wish = { text: read.text };

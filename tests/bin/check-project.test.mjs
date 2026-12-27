@@ -47,7 +47,7 @@ case "$*" in
   "api graphql --paginate --slurp "*"url=https://github.com/o/shop/issues/1") cat '${at("comments")}';;
   "api graphql --paginate --slurp "*"issues(first: 100, "*"-F owner={owner} -F name={repo}") cat '${at("issues")}';;
   "api graphql -f query="*"url=https://github.com/o/shop/issues/1" | "api graphql -f query="*"url=https://github.com/o/Shop/issues/1")
-    echo '{"data":{"resource":{"url":"https://github.com/o/shop/issues/1"}}}';;
+    echo '{"data":{"resource":{"url":"https://github.com/o/shop/issues/1","state":"'$(cat '${at("state")}')'"}}}';;
   "api -H "*" repos/{owner}/{repo}/contents/engineering/trusted-users.toml")
     test -e '${at("trusted")}' && exec cat '${at("trusted")}'
     echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1;;
@@ -70,6 +70,7 @@ print(*(pathlib.Path(sys.argv[6]).read_text().split("\\n")[1:-1] if len(sys.argv
 print('{"interfaceVersion": 1, "split": []}')\n`);
   // The origin has an address on GitHub for a program.
   write(at("bin/git"), `#!/bin/sh\ntest "$PWD $*" = "${shop} remote get-url origin" && echo https://github.com/o/shop.git && exit\nexec ${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()} "$@"\n`, 0o755);
+  write(at("state"), "OPEN");
   write(at("store"), "[]");
   write(at("records"), "[]");
   write(at("registered"), `${shop}\n${api}\n`);
@@ -312,6 +313,10 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.deepEqual(Object.keys(unknown.ok).filter((line) => /commit|CI|plan/.test(line)), []);
   write(at("store"), JSON.stringify([{ key: "program/p/issue", value: { url: issue } }]));
   assert.equal(check(args).ok["platform commit"], ok["platform commit"]);
+  write(at("state"), "CLOSED");
+  const closed = check(args);
+  assert.deepEqual([closed.status, closed.fail.program], [1, `Somebody closed ${issue}, which ends the program. Open it again`]);
+  write(at("state"), "OPEN");
   // Without a branch and an issue of its own a run would begin the program there and open one.
   write(at("issues"), JSON.stringify([{ data: { repository: { issues: { nodes: [] } } } }]));
   const fresh = check(["--workflow", "program", "--program", "q"]);

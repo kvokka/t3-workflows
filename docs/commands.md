@@ -24,6 +24,7 @@ The workflow marks a command it accepts with 👀 and replies on the issue. It a
 
 - GitHub can deliver a comment more than once. The workflow carries out each comment once.
 - The workflow ignores an older command that arrives after a newer one.
+- A closed issue takes no start and no `/t3 resume`. Open it again first.
 - An issue takes one start at a time. While its run works, the reply to another start gives the ID of that run.
 - Agents never see a `/t3` comment.
 

@@ -17,7 +17,7 @@ import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/com
 import { Tree } from "./src/git/tree.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { isClosed } from "./src/github/issues.mjs";
+import { isClosed, watchIssue } from "./src/github/issues.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
@@ -79,6 +79,9 @@ export default workflow(
       if (parent) yield* awaitHandoff(parent, LOOP, run.id);
       const settings = yield* settingsOf(input, run, ROLES_OF[LOOP]);
       const epic = parent?.epic;
+      // Whoever closes this issue ends the loop. For a loop of another run that is the issue of the first one.
+      const root = parent ? parent.issue : input.issue;
+      if (root) watchIssue(run.id, input.project, root);
       const host = parent ? null : yield* step.try("host", { returns: S.String },
         hostOf([input.project], { github: !!input.issue, identity: settings.commands.identity }));
       if (input.issue && host?.outcome === "done") yield* step("gh-start", { returns: S.String },
@@ -140,6 +143,7 @@ export default workflow(
         workspaceOf,
         history,
         answers,
+        closed: (name) => root ? Effect.map(isClosed(name, input.project, root), (yes) => yes && `not passed: somebody closed ${root}, which ends the work on it`) : Effect.succeed(false),
         state: () => ({ at, task, program, headline, lastCi: ci.lastCi, feedback: ci.tested ? ci.feedback : ci.lastCi, score, summarized }),
       });
 
@@ -263,6 +267,7 @@ export default workflow(
         },
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
+      const endIfClosed = (name) => root ? Effect.flatMap(isClosed(name, input.project, root), (yes) => yes ? end("", setup) : Effect.void) : Effect.void;
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
@@ -282,7 +287,7 @@ export default workflow(
       const told = (round, rows, reviewEvidence) => ({
         rows,
         task,
-        recovery: [privateHandoff(begun), recoverWork && !reviewEvidence && round === 1 && takeOver].filter(Boolean).join("\n\n"),
+        recovery: [privateHandoff(begun), recoverWork && !reviewEvidence && !history.length && takeOver].filter(Boolean).join("\n\n"),
         program,
         ci: ci.command,
         ciResult: reviewEvidence ?? ci.lastCi,
@@ -301,6 +306,7 @@ export default workflow(
       // Only an explicit stop ends the run at a question.
       const answered = (name, round, who, asked) =>
         Effect.gen(function* () {
+          yield* endIfClosed(`open-${name}`);
           const answer = yield* asking(name, {
             title: `Question of ${who} · ${headline}`,
             kind: "question",
@@ -329,8 +335,7 @@ export default workflow(
 
       for (let round = first; ; round++) {
         yield* retitle();
-        if (input.issue && (yield* isClosed(`open-${round}`, input.project, input.issue)))
-          return yield* end(`not passed: somebody closed ${input.issue}, which ends the work on it`, setup);
+        yield* endIfClosed(`open-${round}`);
         reached = round;
         const board = epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(epic.id, epic.repo))).rows : [];
 
@@ -367,6 +372,7 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
+        yield* endIfClosed(`open-ci-${round}`);
         const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle });
         if (cycle.returned) returned = cycle.returned;
         ({ at } = cycle);
@@ -395,6 +401,7 @@ export default workflow(
           returned = `Replace the unusable comparison before review. ${comparison.reason}`;
           continue;
         }
+        yield* endIfClosed(`open-review-${round}`);
         reviewed++;
         yield* retitle();
         const earlier = evidence.slice(0, -1).join("\n\n");

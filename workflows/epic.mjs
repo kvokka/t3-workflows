@@ -6,6 +6,7 @@
 //   t3 workflow start epic --key <unique> --input '{"project":"/abs/platform","thread":"<id>","task":"..."}'
 //
 // How it works and its input: docs/epic.md.
+import { wanted } from "./src/engine/executions.mjs";
 import { cancellation, forgetAddress } from "./src/engine/links.mjs";
 import { pendingNotice } from "./src/engine/notices.mjs";
 import { FAN_OUT } from "./src/engine/slots.mjs";
@@ -13,7 +14,7 @@ import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { bullets, fill } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { configOf } from "./src/epic/config.mjs";
-import { finishOf } from "./src/epic/finish.mjs";
+import { closedOutcome, finishOf } from "./src/epic/finish.mjs";
 import { loopsOf, verdictOf } from "./src/epic/loops.mjs";
 import { planOf } from "./src/epic/plan.mjs";
 import { Config, EpicInput, Payload, Place, treeOf } from "./src/epic/schema.mjs";
@@ -21,7 +22,7 @@ import { seamsOf } from "./src/epic/seams.mjs";
 import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, blockedBy, isClosed, readRequest, Request, requested, sign, subIssue, untrusted } from "./src/github/issues.mjs";
+import { abandon, blockedBy, isClosed, readRequest, Request, requested, sign, subIssue, untrusted, watchIssue } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
@@ -126,20 +127,26 @@ export default workflow(
         return yield* stop(reason);
       });
       const asking = questions(input.project, issue, run.id, input);
-      const owner = (question, details) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` }, details);
+      const owner = (question, details) => Effect.gen(function* () {
+        const name = `owner-${++asked}`;
+        yield* ctx.endIfClosed(`open-${name}`);
+        return yield* asking(name, { ...question, title: `${question.title} · ${headline}` }, details);
+      });
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // What the phases share, each taking what it needs. The repositories join it once their map is read, the plan
       // once it is approved. `wish`: the task in a brief, where it is the text of the issue.
       const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo,
         wish: requested(input.project, run.id, { issue, people, text: request }) };
 
-      // Whoever closes the issue ends the epic. The program of a milestone looks at its own.
-      const endIfClosed = (name) => Effect.gen(function* () {
-        ctx.withheld = !!issue && !parent && (yield* isClosed(name, input.project, issue));
-        if (ctx.withheld) return yield* end(`somebody closed ${issue}, which ends the epic. Open it again, then use /t3 resume to go on`);
+      // Whoever closes the issue ends the epic. For the milestone of a program that is the issue of the program.
+      const root = parent ? parent.issue : issue;
+      if (root) watchIssue(run.id, input.project, root);
+      ctx.closed = (name) => root ? isClosed(name, input.project, root) : Effect.succeed(false);
+      const endIfClosed = ctx.endIfClosed = (name) => Effect.gen(function* () {
+        ctx.withheld = yield* ctx.closed(name);
+        if (ctx.withheld) return yield* end(closedOutcome(root));
       });
-
-      ctx.endIfClosed = endIfClosed;
+      ctx.root = root;
       if (lacking) return yield* end(lacking);
       yield* endIfClosed("open");
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY, asks: true }, configOf(input.project, input.base, parent?.heads, run.id));
@@ -203,13 +210,13 @@ export default workflow(
         yield* step(
           "gh-plan",
           { returns: S.String },
-          comment(run.id, input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
+          Effect.andThen(wanted(run.id), comment(run.id, input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`)),
         );
         for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
             `gh-issue-${r.repo}`,
             { returns: S.String },
-            subIssue(
+            Effect.andThen(wanted(run.id), subIssue(
               run.id,
               repos[r.repo].path,
               issue,
@@ -218,7 +225,7 @@ export default workflow(
               `${r.task}\n\n**Done when:** ${r.done}\n\n**Seams:**\n` +
                 `${seamLines(plan.seams.filter((s) => s.provider === r.repo || s.consumers.includes(r.repo)))}\n\n` +
                 `The part of \`${r.repo}\` in ${issue}, built by the epic \`${id}\` on the branch \`${branch}\`.`,
-            ),
+            )),
           );
           yield* step.try(`gh-sign-${r.repo}`, { returns: S.String }, sign(repos[r.repo].path, tickets[r.repo], { type: "Task", status: "In progress" }));
         }
@@ -263,7 +270,6 @@ export default workflow(
       if (idle.length > 0)
         log.push(`# Answers not acted on\n\n${bullets(idle.map((q) => `\`${q.from}\` asked \`${q.to}\`: ${q.need}. Its answer, ${q.answer.status}: ${q.answer.note}`))}`);
 
-      yield* endIfClosed("open-end");
       const open = working.filter((repo) => !loopPassed(last[repo].result));
       return yield* finishOf(ctx, ...verdictOf(open, rows));
     }),

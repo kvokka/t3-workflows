@@ -21,7 +21,7 @@ import { oneShot } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { checkGoal, finalGate, Goal, prdGoal, verifyGoal } from "./completion.mjs";
-import { completionReview, milestonePlan, milestoneResult } from "./keys.mjs";
+import { answersOf, completionReview, keepAnswer, milestonePlan, milestoneResult } from "./keys.mjs";
 import { milestonesOf } from "./told.mjs";
 
 const S = Schema;
@@ -37,7 +37,7 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
-    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept, closed, closing } = c;
+    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept, endIfClosed } = c;
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Map();
@@ -69,14 +69,13 @@ export const architect = (c) =>
       asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     // What the owner answered in T3 on this milestone, for the reviewers and for the run that plans it again.
-    const held = T3.store.entry(`${branch}/answers/m${n}`, S.String);
-    const before = yield* step("answers", { returns: S.NullOr(S.String), retry: READ_RETRY }, Effect.map(held.get, Option.getOrNull));
+    const before = yield* step("answers", { returns: S.NullOr(S.String), retry: READ_RETRY }, Effect.map(answersOf(branch, n).get, Option.getOrNull));
     const answers = before ? [before] : [];
     const keep = (name, answer) => {
       answers.push(answer);
-      return step(`${name}/kept`, { returns: S.Void }, held.set(answers.join("\n")));
+      return step(`${name}/kept`, { returns: S.Void }, keepAnswer(branch, n, answer));
     };
-    const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where,
+    const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where, endIfClosed,
       heard: (name, word) => keep(name, `- the owner, after a session gave no result: ${word}`) };
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));
     const turn = architectOf(tell, "the architect of the milestone",
@@ -165,6 +164,7 @@ export const architect = (c) =>
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
           Effect.flatMap(milestonesOf(input.project, issue, id, settings.commands.identity), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
+        yield* endIfClosed(`open-completion-${k}`);
         const review = yield* oneShot(run.id, `completion-${k}`, {
           ...session,
           ...sessionOf(settings, "architect"),
@@ -195,7 +195,7 @@ export const architect = (c) =>
             publicStep(run.id, `completion-${k}`, "Goal review found gaps"));
         heard = reconsider(yield* read(`heard-review-${k}`));
         if (heard) return heard;
-        if (yield* closed(`open-done-${k}`)) return { stop: closing[0], notice: closing[1] };
+        yield* endIfClosed(`open-done-${k}`);
         const note = [draft.note.trim(), reached.coverage, ...found.missing].join("\n\n");
         const delivery = yield* land(reached, note, k, shown, messages);
         return reconsider(delivery.pending) ?? { plan: { ...draft, pulls: delivery.pulls, note } };
@@ -250,10 +250,11 @@ export const architect = (c) =>
           },
         }, open ? where : `${execution(draft)}\n\n${where}`);
         const choice = Option.getOrNull(answer)?.choice;
+        const said = Option.getOrNull(answer)?.reason?.trim();
+        if ((choice === "stop" && said) || choice === "answer") yield* keep(`owner-${what}-${k}`, (open
+          ? `- the owner, asked by the architect "${open}"`
+          : `- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution(draft)}\n</plan>\n `) + `${choice === "stop" ? " ended the program" : open ? "" : " answered"}: ${said}`);
         if (choice === "stop") return { stop: open ? "the owner ended the program." : `the owner ended the program at the plan of milestone ${n}.` };
-        if (choice === "answer") yield* keep(`owner-${what}-${k}`, open
-          ? `- the owner, asked by the architect "${open}": ${answer.value.reason}`
-          : `- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution(draft)}\n</plan>\n  answered: ${answer.value.reason}`);
         // A question withdrawn unanswered: the architect decides its own, and a plan stands approved, as an epic's does.
         return open || choice === "answer" ? { answer } : {};
       }),

@@ -70,6 +70,7 @@ export const coderResult = (epic, shown) =>
   })
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
+      if (value.status === "blocked" && value.checks?.length) return "blocked waits for the owner and runs no checks. Ask for them after the answer, or finish without the question";
       if (value.comparison && (value.status !== "done" || !validPair(value.comparison)))
         return `Only done can include a comparison. Give distinct full commit SHAs and a description of ${DESCRIPTION}.`;
       return epic ? validDeclaration(epic, shown, value) : true;

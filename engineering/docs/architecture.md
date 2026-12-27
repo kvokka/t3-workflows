@@ -308,7 +308,7 @@ A stash can't bring back these:
 
 A switch and a merge leave the folder of a submodule at its old commit, and Git shows that as a change. `takeAlong` in `runs/worktrees.mjs` then updates each
 one that somebody has fetched there and that has no other change. If a submodule lacks its new commit, `takeAlong` fetches that commit. If no branch has
-the old one, the run waits for a person to keep it. A list in the private Git directory names the submodules until all have moved, so a merge or a drop goes on
+the old one, `takeAlong` keeps it under `refs/t3-workflows/` when a commit of the repository names it. Otherwise the run waits for a person to keep it. A list in the private Git directory names the submodules until all have moved, so a merge or a drop goes on
 after a stop. The option `--recurse-submodules` breaks a linked worktree. Git leaves the folder of a new submodule there on another branch too,
 and a person moves it away.
 
@@ -412,8 +412,10 @@ up to two more times. The function of a write looks whether that has arrived, an
 GitHub can lose the answer to the creation of a pull request. If the branch then has a newer one than before, that counts as the one of the run, also once somebody has closed it.
 The run also keeps one that a person has merged at the accepted commit.
 
-A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each expensive or lasting part of the work. If GitHub can't
-answer, the run goes on to its next look.
+A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
+can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
+each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). It pauses the step until somebody opens the issue again. `launch` hands the
+issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line

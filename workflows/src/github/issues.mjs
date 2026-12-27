@@ -1,12 +1,13 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { lookingAgain } from "../engine/network.mjs";
+import { watch } from "../engine/executions.mjs";
 import { forPerson, READ_RETRY, step } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
-import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, looseIssues, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
+import { begunAmong, begunIssue, beginIssue, begunIssues, endBeginning, issueSignature, looseIssues, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
 import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
 import { COMMENT } from "./said.mjs";
 import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
@@ -18,18 +19,24 @@ const S = Schema;
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean, mark: S.String });
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
 const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url title body ${HISTORY} ${RENAMES} } } }`;
+// `query` about the issue at `url`, of any repository.
+const anywhere = (cwd, query, url) => Effect.flatMap(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`), ({ data }) =>
+  data.resource?.url ? Effect.succeed(data.resource) : Effect.fail(new Error(`No issue at ${url}`)));
+// The same for one of the repository of `cwd` alone.
 const resource = (cwd, query, url) => Effect.gen(function* () {
-  const origin = yield* ownUrl(cwd, url);
-  const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
-  if (!data.resource?.url) return yield* Effect.fail(new Error(`No issue at ${url}`));
+  const origin = yield* ownUrl(cwd.cwd ?? cwd, url, cwd.origin);
+  const issue = yield* anywhere(cwd, query, url);
   // By the address of an issue, GitHub also gives a pull request.
-  yield* ownUrl(cwd, data.resource.url, origin);
-  return data.resource;
+  yield* ownUrl(cwd.cwd ?? cwd, issue.url, origin);
+  return issue;
 });
 // Whether somebody has closed `issue`, which ends the work on it, as the step `name`. Where GitHub can't say, the run goes on to its next look.
 const STATE_OF = "query($url: URI!) { resource(url: $url) { ... on Issue { url state } } }";
-export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY },
-  Effect.map(resource(cwd, STATE_OF, issue), ({ state }) => state === "CLOSED")), ({ value }) => value === true);
+export const closedNow = (cwd, issue) => Effect.map(anywhere(cwd, STATE_OF, issue), ({ state }) => state === "CLOSED");
+export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY }, closedNow(cwd, issue)), ({ value }) => value === true);
+// The same for whatever the run `id` begins from here on, also in a step that had to wait for a person (`wanted`).
+export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.flatMap(Effect.orElseSucceed(closedNow(cwd, issue), () => false), (closed) => closed
+  ? Effect.fail(forPerson(new Error(`Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`))) : Effect.void));
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
@@ -65,9 +72,10 @@ export const requested = (cwd, id, { issue, people, text }) => people?.length ? 
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
+// `cwd` can also be `{ cwd, origin }`, for the repository of another checkout.
 export const lookForIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
-    const { target } = yield* originOf(cwd);
+    const { target } = cwd.origin ?? (yield* originOf(cwd));
     for (const known of yield* madeUnder(target, mark)) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
       // GitHub has nothing at the address of an issue that somebody deleted or moved to another repository.
@@ -273,8 +281,20 @@ export const closeTasks = (run, cwd, issue, mark, epic, text) =>
       if (part.state !== "OPEN" || !epic || epicIssue(yield* madeAs(part.url, part, identity))?.id !== epic) continue;
       if ((yield* closeOnce(run, cwd, part.url, mark, text, "not planned")).due) closed.push(part.url);
     }
-    // One of these that GitHub refused to attach is no part of the issue. A person who detaches one keeps it.
-    for (const url of epic ? yield* looseIssues((made) => epicIssue(made)?.id === epic) : [])
-      if (!closed.includes(url) && (yield* closeOnce(run, cwd, url, mark, text, "not planned")).due) closed.push(url);
+    if (!epic) return closed;
+    // The rest of them is no part of the issue. GitHub refused to attach it, or lost its answer to the creation. A person who detaches one, or gives it
+    // another parent, keeps it.
+    const ofEpic = (made) => epicIssue(made)?.id === epic;
+    const loose = yield* looseIssues(ofEpic);
+    for (const { target, mark: made } of yield* begunIssues(ofEpic)) {
+      const { issue: begun } = yield* lookForIssue({ cwd, origin: { target, name: target.split("/").slice(-2).join("/") } }, made, identity);
+      if (begun) loose.push(begun.url);
+    }
+    for (const url of new Set(loose)) {
+      const { timelineItems } = yield* anywhere(cwd, ATTACHED, url);
+      if (!closed.includes(url) && !timelineItems.filteredCount && (yield* closeOnce(run, cwd, url, mark, text, "not planned")).due) closed.push(url);
+    }
     return closed;
   });
+// How often an issue got a parent.
+const ATTACHED = "query($url: URI!) { resource(url: $url) { ... on Issue { url timelineItems(itemTypes: PARENT_ISSUE_ADDED_EVENT, first: 1) { filteredCount } } } }";

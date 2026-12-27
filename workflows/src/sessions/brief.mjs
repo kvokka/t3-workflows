@@ -1,6 +1,6 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
 import { createHash } from "node:crypto";
-import { executionOf, startedSessions } from "../engine/executions.mjs";
+import { executionOf, startedSessions, wanted, watched } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
@@ -162,6 +162,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     earlier = yield* leftBy(runId, before, { ...checkout, at: from, since: undefined }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
+  if (watched(runId)) yield* lastLook(runId, name, "open", Effect.asVoid(wanted(runId)));
   if (writes) yield* standsIn(runId, name, checkout, true);
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + (yield* message) });
   executionOf(runId).begun.add(name);

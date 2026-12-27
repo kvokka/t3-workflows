@@ -38,6 +38,7 @@ export const planOf = (ctx) =>
       cwd: input.project,
       issue,
       thread: input.thread,
+      endIfClosed: ctx.endIfClosed,
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
       heard: (name, word) => {
         answers.push(`- the owner, after a session gave no result: ${word}`);
@@ -144,13 +145,14 @@ export const planOf = (ctx) =>
         const details = open ? `${open}\n\n## The plan so far\n\n${shown}` : input.parent?.plan;
         const answer = yield* owner(question, details);
         const choice = Option.getOrNull(answer)?.choice;
-        if (choice === "stop") return { stop: "the owner ended the run at the plan" };
-        if (choice === "answer") {
+        const said = Option.getOrNull(answer)?.reason?.trim();
+        if (choice === "answer" || (choice === "stop" && said)) {
           const asked = open || [question.decide, ...question.facts, details, ...Object.values(question.folded ?? {})].filter(Boolean).join("\n\n");
-          answers.push(`- Asked about ${asked}\n  The owner answered: ${answer.value.reason}`);
+          answers.push(`- Asked about ${asked}\n  The owner ${choice === "stop" ? "ended the epic" : "answered"}: ${said}`);
           // Save just this run's exchanges before another turn can stop planning.
           yield* step(`keep-answer-${n}`, { returns: Schema.Void }, planAnswersOf(run.id).set(answers.join("\n")));
         }
+        if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
         return open || choice === "answer" ? { answer } : {};
       }),

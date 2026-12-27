@@ -114,6 +114,18 @@ test("what the owner says to go on after a failed session of the architect reach
   assert.match((await begunBy(platform, [id], "resume").run()).planAnswers, /after a session gave no result: Use b for the guide\./);
 });
 
+test("the reason of a stop at the architect's question reaches the next epic, with a new task as well", async () => {
+  const { platform } = product("b");
+  const id = "deadbeef0003";
+  const { agent, run } = replay();
+  T3.agent = agent((name) => name.startsWith("scout-") ? answer(digest(name)) : answer({ ...plan, repos: [], question: "Which format?" }));
+  T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "Keep CSV and remove JSON." } });
+  T3.runs = () => Effect.succeed([]);
+  await assert.rejects(run(epic.body({ project: platform, task: "build" }, { id })), /owner ended the run at the plan/);
+  await epic.onEnd({}, { id, outcome: "stopped" }).run();
+  assert.match((await begunBy(platform, [id], "resume").run()).planAnswers, /Asked about Which format\?[^]*The owner ended the epic: Keep CSV and remove JSON\./);
+});
+
 // One epic over seven repositories, begun from earlier work, that the scenarios below look at. It keeps each call of a
 // session or of the owner in order (`calls`, by name in `seen`), the input of its loop, and the commit `b` started
 // from. The main checkouts of `b` and of the platform move while it plans.

@@ -1,6 +1,6 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { exec } from "../engine/exec.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { tryPromise, withAdvice } from "../engine/step.mjs";
 import { git as look } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { tipOf } from "../git/source.mjs";
@@ -63,8 +63,12 @@ const advance = (path, branch, self, tip, local) =>
   Effect.gen(function* () {
     const ref = `refs/heads/${branch}`;
     const checkout = (yield* worktrees(path)).find((entry) => entry.branch === branch);
-    if (!checkout) yield* git(path, "update-ref", ref, tip, local);
-    else {
+    if (!checkout) {
+      // Git keeps the name of a branch for a rebase or a bisection, which has it checked out nowhere. It refuses to move that also to where it is.
+      const free = yield* exec("git", ["branch", "--force", "--no-track", branch, local], path);
+      if (free.code) return yield* Effect.fail(withAdvice(`${branch} in ${path} can't go ahead to the commit of origin: ${free.out.trim()}`, "Finish there what Git has begun, or take it back, such as with git rebase --abort"));
+      yield* git(path, "update-ref", ref, tip, local);
+    } else {
       const cwd = yield* worktreePath(path, branch);
       yield* verifyTree(path, checkout.path);
       if (checkout.path !== cwd)

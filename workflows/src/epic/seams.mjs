@@ -12,7 +12,7 @@ import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
-import { hasOpenGaps, planAnswersOf, seamReview, sideResult, treeOf } from "./schema.mjs";
+import { hasOpenGaps, keepPlanAnswer, seamReview, sideResult, treeOf } from "./schema.mjs";
 import { sideText, taskFor, withProviders } from "./text.mjs";
 
 const { title } = T3;
@@ -103,8 +103,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
         issue,
         thread: input.thread,
         where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
-        heard: (at, word) => step(`${at}/kept`, { returns: Schema.Void }, Effect.asVoid(planAnswersOf(run.id).update((prior) =>
-          [...new Set([Option.getOrNull(prior), `- the owner, after a session of \`${repo}\` on ${label} gave no result: ${word}`])].filter(Boolean).join("\n")))),
+        heard: (at, word) => step(`${at}/kept`, { returns: Schema.Void }, keepPlanAnswer(run.id, `- the owner, after a session of \`${repo}\` on ${label} gave no result: ${word}`)),
       }, first);
       return { name, first: start(name, ""), recover };
     };
@@ -118,6 +117,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
         }
       }
       const jobs = [...groups];
+      if (jobs.length) yield* ctx.endIfClosed(`open-seam-${batch[0].number}-${phase}`);
       // An owner question on a failed turn must not occupy a slot needed by a fresh writer.
       const turns = jobs.map(([repo, group]) => side(phase, repo, group));
       const results = yield* Effect.all(turns.map((turn) => turn.first), { concurrency: FAN_OUT });
@@ -185,6 +185,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
       if (input.seamReview !== false) {
+        yield* ctx.endIfClosed(`open-seam-${batch[0].number}-review`);
         const reviews = yield* Effect.all(batch.map(review), { concurrency: REVIEW_CONCURRENCY });
         for (const [i, s] of batch.entries()) {
           const result = reviews[i];

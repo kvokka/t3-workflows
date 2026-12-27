@@ -6,7 +6,7 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn, withPlace } from "./markers.mjs";
 import {
-  beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, othersBefore, pendingIssue, proofLine,
+  beginningAt, beginningIn, beginningOf, BEGINNINGS, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, othersBefore, pendingIssue, proofLine,
   RECORDS, recordsKey, signatureOf,
 } from "./proven.mjs";
 import { accountWith, earliest, lookAt, placeFor, withRequest } from "./said.mjs";
@@ -57,6 +57,8 @@ export const answered = (issue, body, url) => {
 // title and the text of the request.
 const Beginning = S.Struct({ word: S.String, after: S.Number, words: S.String });
 export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning).get, Option.getOrNull);
+// Those under way whose marker `counts(mark)`, each with its repository.
+export const begunIssues = (counts) => Effect.map(T3.store.entries(BEGINNINGS, Beginning), (all) => all.map(({ key }) => beginningIn(key)).filter(({ mark }) => counts(mark)));
 export const beginIssue = (target, mark, after, words) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning)
   .update((begun) => ({ ...(Option.getOrNull(begun) ?? { word: randomUUID(), after }), words })), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.

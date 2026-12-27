@@ -188,8 +188,10 @@ test("a pull request that a person closed or gave another target after the reply
     assert.equal(hub.pulls.length, 1);
     Object.assign(made(), { state: "OPEN", baseRefName: "main" });
     assert.equal(await put(), made().url);
-    // What a person makes of one that the run knows is their word, and later work gets a new one.
+    // Later work of the same branch belongs into it as well. It gets a new one only after a merge.
     Object.assign(made(), change);
+    await assert.rejects(put({ body: "Build another one" }), /must be open from this repository's epic\/abc at/);
+    Object.assign(made(), { state: "MERGED", baseRefName: "main", headRefOid: "earlier" });
     assert.notEqual(await put({ body: "Build another one" }), hub.pulls[0].url);
     assert.equal(hub.pulls.length, 2);
   }

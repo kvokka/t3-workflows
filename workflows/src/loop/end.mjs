@@ -43,9 +43,12 @@ const directReport = ({ parent, continue: continued }, id, history, { coded, rev
   return text.length <= 3000 ? text : null;
 };
 
-export const ending = ({ input, run, settings, prompts, workspaceOf, history, answers, state }) =>
+export const ending = ({ input, run, settings, prompts, workspaceOf, history, answers, closed, state }) =>
   (reason, setup, approved, counts) =>
     Effect.gen(function* () {
+      // How a loop ends whose issue somebody has closed, whatever it came to: without a summary, which would take another session.
+      const ended = setup && (yield* closed("open-end"));
+      if (ended) [reason, approved] = [ended, undefined];
       const { at: known, task, program, headline, lastCi, feedback, score, summarized } = state();
       // A session can have ended without a result while nobody could tell what it left. By now it has stopped.
       const behind = () => Effect.flatMap(lastWord(setup.worktree, setup.branch), (word) => takenOver(run.id, setup, word, { anyBranch: true }));
@@ -56,7 +59,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
       let recorded = left; // the checkout as the run last saw it, undefined where the summary could not say how it left that
       let checkpoint;
       if (setup && !direct && history.length === (summarized?.through ?? 0)) summary = summarized?.text ?? null;
-      else if (setup && !direct) {
+      else if (setup && !direct && !ended) {
         const head = reviewedHead ?? left.head;
         const render = (ci) => fill(prompts.summary, {
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,

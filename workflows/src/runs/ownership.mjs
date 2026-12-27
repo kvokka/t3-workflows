@@ -3,7 +3,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
+import { afterOthers, exec, quoted, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
@@ -71,6 +71,12 @@ const rebasing = (worktree, branch) => Effect.gen(function* () {
   }
   return false;
 });
+// How a person gets the checkout there back to `branch`, the first of `branches`, where one of them can be in a rebase.
+export const wayBack = (worktree, branches) => Effect.gen(function* () {
+  for (const branch of branches) if (yield* rebasing(worktree, branch))
+    return `Finish the rebase of ${branch} there, or take it back with git -C ${quoted(worktree)} rebase --abort`;
+  return branches.length > 1 ? "Switch back" : `Switch back to ${branches[0]}`;
+});
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
 // worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. With
@@ -91,7 +97,8 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const changed = left && !same;
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
-      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, elsewhere ? `Move your work away and switch back to ${branch}` : "Move your work away", {
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, !elsewhere ? "Move your work away"
+        : current.branch === DETACHED && (yield* rebasing(worktree, branch)) ? yield* wayBack(worktree, [branch]) : `Move your work away and switch back to ${branch}`, {
       ...(elsewhere && { on: current.branch }),
       ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, branch, left, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))

@@ -314,6 +314,33 @@ test("an acknowledgement lost after publication changes nothing on the retry, an
   assert.equal(book().notes[0].withdrawn.length, 1);
 });
 
+test("two runs that confirm a hint on branches of their own give it a month once both are merged", async () => {
+  write("notes", "work");
+  commit("chore: work");
+  const id = await share("first");
+  for (const [n, [branch, text]] of [["one", more], ["two", last]].entries()) {
+    hour = n + 1;
+    git(project, "switch", "-qc", branch, "main");
+    write(branch, "work");
+    commit("feat: work");
+    const run = session(branch, { branch });
+    await recall(run);
+    assert.equal((await learn(run, [confirm(id, text)], "reviewer-1")).confirmed, 1);
+  }
+  git(project, "switch", "-q", "main");
+  git(project, "merge", "-q", "--ff-only", "one");
+  hour = 24 * 7;
+  assert.match(await recall(session("alone")), /acceptance/);
+  hour = 24 * 7 + 1;
+  assert.equal(await recall(session("alone-later")), "(none)");
+  git(project, "merge", "-q", "--no-edit", "two");
+  assert.match(await recall(session("merged")), /acceptance/);
+  hour = 24 * 30 + 1;
+  assert.match(await recall(session("last-hour")), /acceptance/);
+  hour++;
+  assert.equal(await recall(session("over")), "(none)");
+});
+
 test("a hint and its withdrawal reach the main branch only with the merge of their milestone branch", async () => {
   const base = git(project, "rev-parse", "HEAD");
   const topic = "milestone/p-m1";

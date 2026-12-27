@@ -1,6 +1,7 @@
 // What a run of a program tells. That is the owner notice, the status of an issue, the program's branches with a pull
 // request from each, the comment that ends the program, and a question to the owner. `reporting` makes them for one run
 // from its context `c`; `c.setup`, the program's places, is null until they are made.
+import { wanted } from "../engine/executions.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { notify } from "../engine/notices.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
@@ -9,8 +10,8 @@ import { pairText, Published } from "../evidence/comparison.mjs";
 import { tipOf } from "../git/source.mjs";
 import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
-import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
+import { isClosed, sign } from "../github/issues.mjs";
+import { delivery, hasCommits, pullRequest, push, setPulls, stillReady, wantedReady } from "../github/pulls.mjs";
 import { questions } from "../github/questions.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
@@ -19,6 +20,7 @@ import { milestoneLinks } from "./told.mjs";
 
 const { stop } = T3;
 const S = Schema;
+export const REOPEN = "Somebody closed this issue. Open it again, then use `/t3 resume` to go on.";
 
 export const reporting = (c) => {
   const { input, run, id, branch, headline, n, issue, own, named, settings: { commands: { identity } } } = c;
@@ -39,6 +41,7 @@ export const reporting = (c) => {
       const pushed = [];
       for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
+          yield* wanted(run.id);
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
@@ -60,7 +63,7 @@ export const reporting = (c) => {
   // reached; the list of them, for the issue, the owner notice.
   const deliver = (tag, { published, goal, shown, messages } = {}) =>
     Effect.gen(function* () {
-      if (c.setup === null) return { pulls: "" };
+      if (c.setup === null || (!goal && (yield* isClosed(`open-${tag}`, input.project, issue)))) return { pulls: "" };
       const pulls = [];
       const ready = [];
       const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
@@ -84,7 +87,7 @@ export const reporting = (c) => {
             ? { outcome }
             : yield* delivery(
                 goal, `gh-pull-${tag}-${name}`, S.String,
-                pullRequest(path, branch, head, {
+                Effect.andThen(wanted(run.id), pullRequest(path, branch, head, {
                   title: named,
                   draft: !goal,
                   ...(closes && { closing: issue }),
@@ -96,7 +99,7 @@ export const reporting = (c) => {
                       mine.map((url) => `Closes ${url}\n`).join("") +
                       `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`;
                   },
-                }),
+                })),
               );
         if (goal) ready.push({ path, head, url: opened.value });
         const failedStep = outcome === "failed" ? `gh-branch-${tag}-${name}` : `gh-pull-${tag}-${name}`;
@@ -108,6 +111,7 @@ export const reporting = (c) => {
         // A failed delivery can resume long after review. A read saved before the
         // pause says nothing about instructions that arrived during it.
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
+          yield* wantedReady(run.id, ready);
           const latest = yield* unread(input.project, issue, run.id, shown);
           if (latest.comments.length) return latest;
           yield* unchanged(goal, listed.value.proof);
@@ -157,6 +161,10 @@ export const reporting = (c) => {
       return yield* stop(reason);
     });
 
-  const asking = questions(input.project, issue, run.id, input);
-  return { tell, status, publish, land, end, asking };
+  // Ends the run once somebody has closed the issue. `name`: the step of this look. `rest`: what becomes of the work.
+  const endIfClosed = (name, rest = "") => Effect.flatMap(isClosed(name, input.project, issue), (closed) => closed
+    ? end(`Somebody closed ${issue}, which ends the program.${rest && ` ${rest}`} ${c.where}`, "", REOPEN) : Effect.void);
+  const ask = questions(input.project, issue, run.id, input);
+  const asking = (name, ...question) => Effect.andThen(endIfClosed(`open-${name}`), ask(name, ...question));
+  return { tell, status, publish, land, end, endIfClosed, asking };
 };

@@ -196,7 +196,7 @@ test("an epic passes only on a clean branch at the commits it accepted, and othe
   const base = git(platform, "rev-parse", "HEAD");
   commit(platform, "engineering/docs/late.md", "Written after the plan");
   await assert.rejects(finishOf({
-    input: { project: platform, thread }, id: "moved", issue, run: { id: "moved" }, branch: "epic/moved", plan, planned: base,
+    closed: () => Effect.succeed(false), input: { project: platform, thread }, id: "moved", issue, run: { id: "moved" }, branch: "epic/moved", plan, planned: base,
     log: [], repos: { platform: { path: platform } }, places: { platform: { path: platform, base } }, last: {}, tickets: {},
   }, "passed", "passed").run(), /Expected a clean/);
   assert.ok(!records.has("run-results/moved"));
@@ -207,7 +207,7 @@ test("a history past the plan gets a summary, whose failure is told without the 
   const { platform, sessions, told, notice } = stage(t);
   git(platform, "switch", "-qc", "epic/trial");
   const base = git(platform, "rev-parse", "HEAD");
-  const ended = { input: { project: platform, thread, push: false }, id: "trial", issue, branch: "epic/trial", plan, planned: base,
+  const ended = { closed: () => Effect.succeed(false), input: { project: platform, thread, push: false }, id: "trial", issue, branch: "epic/trial", plan, planned: base,
     settings: await loadSettings(), refs: {}, prompts: { summary: "" },
     repos: { platform: { path: platform } }, places: { platform: { path: platform, base } }, last: {}, tickets: {} };
   await finishOf({ ...ended, run: { id: "built" }, log: ["# The plan", "# The loops of build"] }, "failed", "the loops of api did not pass").run();

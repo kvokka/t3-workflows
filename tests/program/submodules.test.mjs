@@ -8,6 +8,7 @@ import { git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
 
 const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { beforeTaking } = await import("../../workflows/src/program/left.mjs");
 const { home } = await import("../../workflows/src/program/places.mjs");
 const { forward, switchTo } = await import("../../workflows/src/runs/worktrees.mjs");
 const commit = (path, text) => {
@@ -185,4 +186,68 @@ for (const choice of ["merge", "drop"]) test(`a ${choice} goes on where the hook
   rmSync(hook);
   assert.equal(await go(), choice);
   for (const path of [own, join(own, "../other")]) assert.equal(readFileSync(join(path, "work"), "utf8"), choice === "merge" ? "two" : "one");
+});
+
+test("a commit that a person makes in a submodule after its hook had cut a merge or a drop short waits for them", async (t) => {
+  for (const choice of ["merge", "drop"]) {
+    const { s, own, at } = parted(t, () => {});
+    if (choice === "merge") at.stored.disposition = "passed";
+    const end = await s.check(at);
+    if (choice === "merge") for (const args of [["switch", "-q", PROGRAM], ["submodule", "update", "-q"]]) s.git(...args);
+    const go = async () => (s.restart(), (await s.settle(at, end, () => "drop")).choice);
+    const hook = join(git(own, "rev-parse", "--absolute-git-dir"), "hooks/post-checkout");
+    mkdirSync(join(hook, ".."), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+    await assert.rejects(go(), /git checkout of the submodule/);
+    rmSync(hook);
+    git(own, "switch", "-q", "--detach");
+    commit(own, "private");
+    const head = git(own, "rev-parse", "HEAD");
+    const { message } = await go().then(assert.fail, (cause) => cause);
+    const [, command] = /which no branch has\. Keep it with (git -C '.*' branch \S+ \w+)/.exec(message) ?? assert.fail(message);
+    execFileSync("sh", ["-ec", command]);
+    assert.equal(await go(), choice);
+    assert.match(git(own, "branch", "--contains", head), /left-/);
+  }
+});
+
+test("the work of a person in a submodule that they commit there and here by the advice of the error outlasts the clean-up of Git", async (t) => {
+  const { s, own, at } = parted(t, () => {});
+  git(own, "switch", "-q", "--detach");
+  writeFileSync(join(own, "work"), "mine");
+  const back = async () => home(s.root, PROGRAM, [at.stored.branch], "next", (build, current) => beforeTaking("next", s.root, build, current)).run();
+  await assert.rejects(back(), { advice: "Commit the work in it, then commit it here" });
+  git(own, "commit", "-qam", "feat: mine");
+  s.git("commit", "-qam", "feat: take mine");
+  await back();
+  git(own, "reflog", "expire", "--expire-unreachable=now", "--all");
+  git(own, "gc", "-q", "--prune=now");
+  s.git("switch", "-q", at.stored.branch);
+  s.git("submodule", "update", "-q");
+  assert.equal(readFileSync(join(own, "work"), "utf8"), "mine");
+});
+
+test("a drop goes on where the hook of the checkout itself had cut its switch short", async (t) => {
+  const { s, own, at } = parted(t, () => {});
+  const hook = join(s.root, ".git/hooks/post-checkout");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  const end = await s.check(at);
+  writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  s.restart();
+  await assert.rejects(s.settle(at, end, () => "drop"), /git switch program\/p in \S+ exited 1/);
+  rmSync(hook);
+  s.restart();
+  assert.equal((await s.settle(at, end, () => "drop")).choice, "drop");
+  assert.deepEqual([readFileSync(join(own, "work"), "utf8"), s.git("status", "--porcelain")], ["one", ""]);
+});
+
+test("a milestone that changes a submodule alone can go into a merge, whatever Git is told to leave out of a diff", async (t) => {
+  const { s, at } = parted(t, () => {});
+  at.stored.disposition = "passed";
+  s.git("branch", "-f", PROGRAM, `${at.stored.branch}~1`); // it has the scripts of the milestone already
+  s.git("config", "submodule.part.ignore", "all");
+  at.c.input.autoMerge = false;
+  s.restart();
+  const { choice } = await s.settle(at, await s.check(at), (spec) => (assert.deepEqual(spec.choices.map(({ value }) => value), ["merge", "drop", "stop"]), "merge"));
+  assert.deepEqual([choice, s.merged()], ["merge", at.stored.repos[0].head]);
 });

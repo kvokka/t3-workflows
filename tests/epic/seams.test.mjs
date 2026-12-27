@@ -5,6 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertReviewBrief, beforeStep, commands, git, records, refused, validate } from "../support/runtime.mjs";
+import { keepSettings } from "../support/records.mjs";
+import { provenTo } from "../support/repos.mjs";
 import { build, closed, connect, head, link, names, review, row, single, stage, twin } from "../support/seams.mjs";
 
 const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
@@ -318,6 +320,27 @@ test("what the owner says to go on after a failed session of a seam reaches the 
   assert.ok(sessions.has("seam-1-web/use-again"));
   for (const path of Object.values(paths)) git(path, "clone", "-q", "--bare", ".", `${path}.git`); // the resume reads origin
   assert.match((await begunBy(paths.platform, ["words"], "resume").run()).planAnswers, /after a session of `web` on seam 1 gave no result: Count in boxes\./);
+});
+
+test("no other phase of a seam begins once somebody has closed the issue of the program that waits for the epic", async (t) => {
+  const issue = "https://github.com/o/shop/issues/1";
+  for (const [when, seen] of [["seam-1-stock/serve", 1], ["seam-1-web/use", 2]]) {
+    let state = "OPEN";
+    const heads = {};
+    const s = stage(t, "closing", { seams: single, during: (name) => { if (name === when) state = "CLOSED"; }, input: {
+      parent: { run: "whole", key: "closing", tag: "m1", issue, lender: "program/p", plan: "", heads } } });
+    Object.assign(heads, s.bases);
+    keepSettings("whole");
+    records.set("children/epic/closing", { parent: "whole", id: "closing", workflow: "epic", key: "closing" });
+    commands.runs.whole = { run: { endedAt: null, status: "waiting" }, steps: [] };
+    for (const path of Object.values(s.paths)) {
+      provenTo(path, "program/p");
+      records.set(`worktrees${path}`, ["whole"]);
+    }
+    commands.gh = (args) => args.join(" ").includes("{ url state }") ? { data: { resource: { url: issue, state } } } : refused("offline");
+    await assert.rejects(s.run(), /somebody closed \S+issues\/1, which ends the epic/);
+    assert.equal(s.seams().length, seen, when);
+  }
 });
 
 test("an epic that stops after one side failed keeps what the other sides did, and pushes no commit of the failed one", async (t) => {

@@ -3,6 +3,7 @@
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, runScript, traceOf } from "../engine/exec.mjs";
+import { wanted } from "../engine/executions.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
@@ -68,13 +69,15 @@ export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Bool
 
 // A line of a log that names a fault.
 export const FAULT_LINE = /error|fail|panic|exception|fatal|assert/i;
-// Compare the diagnostic, never the timing, log path or coder's description.
+// The count in the summary of a suite that passed, such as "23 passed; 0 failed".
+const NO_FAULTS = /\b(?:0|no) (?:fail(?:ed|ing|ures?)?|errors?)\b|\b(?:fail(?:ed|ures?)?|errors?)[:=]? ?0\b/gi;
+// Compare the diagnostic, never the timing, log path or coder's description. The shell names the log in its own errors.
 // Different faults can share an exit code. A timeout can cut off different tests.
 export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
-  const lines = excerpt.replace(RESULT_HEADING, "").trim().split("\n");
+  const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
   const diagnostic = timedOut || unreadable ? "" :
-    (lines.find((line) => FAULT_LINE.test(line)) ?? lines.at(-1))
+    (lines.find((line) => FAULT_LINE.test(line.replace(NO_FAULTS, ""))) ?? lines.at(-1))
       .replace(/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b/g, "");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };
@@ -136,6 +139,7 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
 // loop. `head`: the commit that the last CI of a run is for. `name`: that of its script in the store. The result has the worktree that CI left (`left`).
 export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, name = `ci-${round}`, budgets, prints }) =>
   Effect.gen(function* () {
+    yield* wanted(id);
     if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);

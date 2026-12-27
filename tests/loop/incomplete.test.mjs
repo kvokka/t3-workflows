@@ -45,8 +45,9 @@ const scene = () => {
     });
     records.set(`worktrees${project}`, ["epic"]);
     records.set(`children/review-loop/${id}`, { parent: "epic", id, workflow: "review-loop", key: id });
-    const input = { project, parent: { run: "epic", key: id, tag: "m1", branch: "main", epic: { id: "e", repo: "platform", working: ["platform"], platform: project, gaps: [] } },
-      ...(!more.continue && { task: "Work" }), ...more };
+    const { begun, ...given } = more;
+    const input = { project, parent: { run: "epic", key: id, tag: "m1", branch: "main", ...(begun && { begun }), epic: { id: "e", repo: "platform", working: ["platform"], platform: project, gaps: [] } },
+      ...(!more.continue && { task: "Work" }), ...given };
     const said = await history.run(loop.body(input, { id })).then(({ disposition }) => disposition, ({ message }) => message);
     s.journal = history.journal;
     if (/then run t3 workflow resume \w+/.test(said)) {
@@ -182,4 +183,15 @@ test("what the owner says to go on after a failed session reaches each later att
   assert.equal(await s.play("second", { "coder-2": failed }, { continue: "first", task: "More" }), "cancelled");
   assert.equal(await s.play("third", {}, { continue: "second" }), "passed");
   assert.match(s.briefs["coder-3"], /Use the local fixture[^]*Use the other one/);
+});
+
+test("the instructions to recover earlier work reach the first coder that starts, also in the loop after one whose coder never did", async () => {
+  const s = scene();
+  const { play } = s;
+  s.play = (id, acts, more = {}) => play(id, acts, { ...more, begun: "The stash 0123456 has the draft." });
+  T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "Later." } });
+  assert.match(await s.play("first", { "coder-1": () => ({ outcome: "failed", reason: "the agent could not be started: no seat" }) }), /owner ended the run/);
+  assert.equal(await s.play("second", {}, { continue: "first" }), "passed");
+  const [first] = Object.keys(s.briefs);
+  assert.match(s.briefs[first], /The stash 0123456 has the draft[^]*git stash apply --index <stash>/);
 });

@@ -14,7 +14,7 @@ import { asLeft, onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
-import { RECONCILES, treeOf } from "./schema.mjs";
+import { keepPlanAnswer, RECONCILES, treeOf } from "./schema.mjs";
 import { withProviders } from "./text.mjs";
 
 const { title } = T3;
@@ -56,7 +56,7 @@ export const loopsOf = (ctx) => {
             tryPromise(() => lawsChanged(platform, planned, head))));
         if (changed.outcome === "failed") return yield* end(changed.reason);
         if (changed.value) return yield* end(CHANGED_LAWS);
-        if (tag !== "build") yield* endIfClosed(`open-${tag}`);
+        yield* endIfClosed(`open-${tag}`);
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         const parent = { run: run.id, tag: input.parent?.tag ?? branch };
         const prefix = `${run.id}/${tag}/`;
@@ -137,9 +137,12 @@ export const loopsOf = (ctx) => {
             ],
           });
           const choice = Option.isSome(answer) ? answer.value.choice : "go on";
+          const reason = Option.getOrNull(answer)?.reason?.trim();
+          // An epic that goes on after this one needs what the owner said at its end.
+          if (reason && choice !== "more") yield* step(`${tag}-word-${n}`, { returns: S.Void }, keepPlanAnswer(run.id,
+            `- the owner, asked about the loops of ${open.join(", ")} that did not pass, chose "${choice}": ${reason}`));
           if (choice === "stop") return false;
           if (choice === "go on") return true;
-          const reason = answer.value.reason?.trim();
           open = yield* wave(
             `${tag}-more-${n}`,
             Object.fromEntries(open.map((repo) => [repo, reason || undefined])),

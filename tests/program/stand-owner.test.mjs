@@ -173,6 +173,35 @@ for (const script of ["stack-build", "stack-up"]) {
   });
 }
 
+test("a repair after the word of the owner that lacks something waits for the rest of it, and a stand starts only from commits that can start a milestone", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(2, all);
+  s.loops = { "e2e-write-2": () => (s.commit("tests.js", "one"), true) };
+  const end = await s.check(at);
+  assert.match(end.blocked, /no script `stack-up`/);
+  s.restart();
+  const scripts = { ci: "true", "stack-up": "true", "stack-e2e": "true" };
+  s.scripts(scripts);
+  const again = () => (s.restart(), s.check({ c: at.c, stored: end.stored }, undefined, end.next));
+  await assert.rejects(again(), /No stand can start from milestone\/p-m2: .*stack-up and stack-down must be defined together\. Commit there what it lacks/);
+  s.scripts({ ...scripts, "stack-down": "true" });
+  const { failed, blocked, stored } = await again();
+  assert.deepEqual([failed, blocked, stored.repos[0].head], [false, null, s.git("rev-parse", "HEAD")]);
+});
+
+test("a prerequisite that commits without a CI command lack too is no question with a retry", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, all, { ...UP, "stack-up": "exit 75" });
+  s.loops = { "e2e-write-1": () => (s.scripts({ ...UP, "stack-up": "exit 75" }), true) };
+  const end = await s.check(at);
+  const settled = await s.settle(at, end, (spec) => {
+    assert.deepEqual(choices(spec), ["drop", "stop"]);
+    assert.doesNotMatch(spec.why, /milestone 0/);
+    return "drop";
+  });
+  assert.equal(settled.choice, "drop");
+});
+
 test("a commit made while the owner supplies a prerequisite stops the retry before the stand starts", async (t) => {
   const { s, at, ask, retry } = lacking(t, "stack-up");
   const first = await s.check(at);

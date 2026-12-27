@@ -105,7 +105,7 @@ export const stand = (t, { members = [] } = {}) => {
     s.scripts({ ci: `echo milestone ${n}`, ...scripts });
     const ticket = s.hub.issue(`${URL}/issues/${n + 1}`, { parent: ISSUE, viewerDidAuthor: true, body: `<!-- t3 program p m${n} -->` }).url;
     return {
-      c: { input: { project: root }, run: { id: `run${n}` }, settings, id: "p", branch: PROGRAM, n, m: `m${n}`, headline: "Shop", issue: ISSUE, ticket,
+      c: { endIfClosed: () => Effect.void, input: { project: root }, run: { id: `run${n}` }, settings, id: "p", branch: PROGRAM, n, m: `m${n}`, headline: "Shop", issue: ISSUE, ticket,
         setup: { places, repos, bases, heads: bases, loop: !members.length, left: null }, milestone: { title: "Export", task: "Export the orders", ...plan },
         prompts, shows: [], heads: [], where: "" },
       stored: { disposition: "passed", outcome: "built", branch, summary: "Orders are exported",
@@ -119,7 +119,7 @@ export const stand = (t, { members = [] } = {}) => {
     const fell = stored.disposition === "passed" && (failed || blocked !== null);
     return settle({
       ...c, ...end, changes: end.next.changes, fell, passed: stored.disposition === "passed" && !fell, round: 0, outcome: "its outcome",
-      publish: () => Effect.succeed(""), closed: () => Effect.succeed(false), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
+      publish: () => Effect.succeed(""), endIfClosed: () => Effect.void, status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
       asking: (name, spec, details) => Effect.sync(() => {
         const choice = answer(spec, name, details);
         return choice && { value: typeof choice === "string" ? { choice } : choice };

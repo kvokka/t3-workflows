@@ -223,6 +223,8 @@ test("a submission that does not fit is corrected in its turn, and a coder block
   assert.match(corrections[1], /findings must have text/);
   await run({ "coder-1": [{ ...blocked, question: " " }, done], "reviewer-1": pass }, {}, one);
   assert.match(corrections[0], /blocked requires a meaningful question/);
+  await run({ "coder-1": [{ ...blocked, checks: [{ command: "true", why: "It decides" }] }, done], "reviewer-1": pass }, {}, one);
+  assert.match(corrections[0], /blocked waits for the owner and runs no checks/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
   owner.answers = [{ value: { choice: "again" } }];
   await run({ "coder-1": { ...blocked, question: " " }, "coder-1-again": done, "reviewer-1": pass }, {}, one);

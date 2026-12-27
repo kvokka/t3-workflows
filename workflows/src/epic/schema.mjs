@@ -22,6 +22,11 @@ export const buildOptions = {
 };
 
 export const planAnswersOf = (run) => T3.store.entry(`epic/${run}/answers`, S.String);
+// Adds one to these, once however often its step runs.
+export const keepPlanAnswer = (run, answer) => Effect.asVoid(planAnswersOf(run).update((held) => {
+  const known = Option.getOrNull(held);
+  return known?.includes(answer) ? known : [known, answer].filter(Boolean).join("\n");
+}));
 export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String), planAnswers: S.optional(S.String) });
 export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of the platform repository, a T3 project with engineering/platform.toml

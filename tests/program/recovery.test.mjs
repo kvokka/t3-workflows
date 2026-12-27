@@ -1,6 +1,7 @@
 // What a program goes on from after a run that ended midway. That is the commits of its repositories by the records on
 // its issue, the map they are read from, and the checkouts and branches the run before left.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -14,7 +15,7 @@ const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
 const { basePair, basesFrom, selectProjects } = await import("../../workflows/src/program/bases.mjs");
 const { buildOf } = await import("../../workflows/src/program/build.mjs");
 const { settle } = await import("../../workflows/src/program/merge.mjs");
-const { setupOf } = await import("../../workflows/src/program/places.mjs");
+const { home, setupOf } = await import("../../workflows/src/program/places.mjs");
 const { syncProgram } = await import("../../workflows/src/program/publish.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
@@ -174,7 +175,7 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
     const repos = [{ repo: "api", path: api, head: git(places.api, "rev-parse", "HEAD") }, { repo: "platform", path: project, head: map(text) }];
     return settle({ input: { project }, settings, setup, id: "multi", n: 1, m: "m1", branch, run: { id: "owner" }, issue, ticket,
       milestone: { title: "Ship" }, stored: { branch: "epic/build", repos }, passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [],
-      closed: () => Effect.succeed(false), publish: () => Effect.succeed(""), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
+      endIfClosed: () => Effect.void, publish: () => Effect.succeed(""), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
       asking: (_, { choices }, details) => Effect.sync(() => { asked = [choices.map(({ value }) => value), details]; return { value: { choice: "merge" } }; }) }).run();
   };
   const moved = (name) => mapOf("api").replace('"o/api"', `"o/${name}"`);
@@ -185,7 +186,15 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
     assert.match(asked[1], refusal);
     for (const path of Object.values(places)) assert.equal(git(path, "branch", "--show-current"), "epic/build");
   }
-  assert.equal((await build(mapOf("api", "web"))).choice, "merge");
+  // The next milestone begins with the gate of each repository.
+  const ready = git(web, "rev-parse", "HEAD");
+  git(web, "rm", "-q", "t3.json");
+  git(web, "commit", "-qm", "no gate");
+  assert.equal((await build(mapOf("api", "web"))).choice, "stop");
+  assert.deepEqual(asked[0], ["drop", "stop"]);
+  assert.match(asked[1], /web at \w+: .*t3\.json/);
+  git(web, "reset", "-q", "--hard", ready);
+  assert.equal((await build(`${mapOf("api", "web")}\n`)).choice, "merge");
   // Shared commits are no proof that another checkout is the same member.
   const other = join(dir, "o", "other");
   git(dir, "clone", "-q", "-b", "main", api, other);
@@ -252,6 +261,37 @@ test("a newer commit of the program's branch on origin is where it goes on, unle
   git(author, "push", "-q", "origin", branch);
   assert.equal((await select(["platform", "worker"])).platform, next);
   assert.equal((await select(["platform", "worker"], undefined, { localOnly: true })).platform, starts.platform.head);
+});
+
+test("a program leaves a branch that somebody rebases, in its own worktree or in theirs, and goes on once they have ended that", async () => {
+  for (const own of [true, false]) {
+    const s = store();
+    const branch = "program/p";
+    const setup = await setupOf(s.project, branch, "main", "next", undefined, issue).run();
+    git(setup.worktree, "push", "-q", "origin", branch);
+    const author = join(s.dir, "o", "author");
+    git(s.dir, "clone", "-qb", branch, `${s.project}.git`, author);
+    const next = commit(author, "ROADMAP.md", "# Plan");
+    git(author, "push", "-q", "origin", branch);
+    const theirs = join(s.dir, "o", "theirs");
+    if (!own) {
+      git(setup.worktree, "switch", "-q", "--detach");
+      git(s.project, "worktree", "add", "-q", theirs, branch);
+    }
+    const at = own ? setup.worktree : theirs, before = git(at, "rev-parse", "HEAD");
+    assert.throws(() => execFileSync("git", ["rebase", "-q", "--exec", "false", "--root"], { cwd: at, stdio: "pipe", env: { ...process.env, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" } }));
+    const resume = () => resumeOf("p", branch, s.project, "main", issue, [], "next").run();
+    await assert.rejects(resume(), ({ message, advice }) => /program\/p in \S+ can't go ahead to the commit of origin: .*used by worktree at/.test(message) && /git rebase --abort/.test(advice));
+    assert.equal(git(s.project, "rev-parse", branch), before);
+    if (own) await assert.rejects(home(at, branch, [], "next").run(), /Finish the rebase of program\/p there, or take it back with git -C '\S+' rebase --abort, then run t3 workflow resume next/);
+    git(at, "rebase", "--abort");
+    if (!own) {
+      git(s.project, "worktree", "remove", theirs);
+      git(setup.worktree, "switch", "-q", branch);
+    }
+    await resume();
+    assert.equal(git(s.project, "rev-parse", branch), next);
+  }
 });
 
 test("starting records that are damaged, name another place or are missing for an existing branch stop the recovery", async () => {

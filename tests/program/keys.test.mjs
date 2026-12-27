@@ -41,7 +41,7 @@ test("a blank question or stop beside a plan reaches neither GitHub nor the owne
   const read = { heard: { comments: [], remaining: 0 }, stands: true, "milestone-1/laws": { outcome: "done", value: null }, "milestone-1/laws-after": { outcome: "done", value: null }, "milestone-1/checkout": { id: "" }, "milestone-1/left": { head: "h", branch: "program/p", dirty: 0 } };
   T3.step = fakeStep((name, _, body) => name in read ? Effect.succeed(read[name]) : body);
   const result = await architect({
-    run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
+    endIfClosed: () => Effect.void, run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
     settings: settingsFrom("", "settings.toml"),
     setup: { loop: true, worktree: "/o/shop", heads: { platform: "h" }, places: {}, repos: {} }, prompts: { milestone: "" },
     publish: () => assert.fail("a blank question must not publish"),

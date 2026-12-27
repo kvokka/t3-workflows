@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec, traceOf } from "../engine/exec.mjs";
+import { wanted, watched } from "../engine/executions.mjs";
 import { patiently } from "../engine/network.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
@@ -46,7 +47,8 @@ export const showRun = (runId) =>
 export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
 // A waited run keeps its own searchable row and id, including when it stops. The caller uses the id
 // to read its result and wait for cancellation cleanup. The child's tag can differ from its parent's.
-export const Parent = S.Struct({ run: S.String, tag: S.String, key: S.String });
+// `issue`: the one whose closing ends the work of them all.
+export const Parent = S.Struct({ run: S.String, tag: S.String, key: S.String, issue: S.optional(S.String) });
 // T3 deduplicates by workflow and key. Reserve that pair before dispatch so even
 // a restart between dispatch and the reply leaves an exact lookup for onEnd.
 const Child = S.Struct({ parent: S.String, workflow: S.String, key: S.String, id: S.NullOr(S.String) });
@@ -75,7 +77,7 @@ const reserve = (self, workflow, key) => Effect.gen(function* () {
 });
 // Starts a run that goes on after this one has ended.
 export const startNext = (self, workflow, key, input) =>
-  Effect.flatMap(T3.store.transaction(reserve(self, workflow, key)), (full) => startRun(workflow, full, input));
+  Effect.flatMap(Effect.andThen(wanted(self), T3.store.transaction(reserve(self, workflow, key))), (full) => startRun(workflow, full, input));
 const startChild = (parent, workflow, plain, inputOf) => Effect.gen(function* () {
   const saved = yield* T3.store.transaction(Effect.gen(function* () {
     const key = yield* reserve(parent, workflow, plain);
@@ -85,6 +87,7 @@ const startChild = (parent, workflow, plain, inputOf) => Effect.gen(function* ()
     return link;
   }));
   if (saved.id) return saved.id;
+  yield* wanted(parent);
   const id = yield* startRun(workflow, saved.key, inputOf(saved.key));
   yield* binding(saved).set({ ...saved, id });
   return id;
@@ -124,7 +127,8 @@ export const wavePoll = ({ run, tag }, keyPrefix) => Effect.gen(function* () {
 // Bound dispatch separately. A child waiting for the owner must leave other starts free.
 export const launch = ({ run, tag, parentTag = tag }, name, workflow, key, input) =>
   Effect.gen(function* () {
-    const handed = (unique) => ({ ...input, parent: { ...input.parent, run, tag, key: unique } });
+    const issue = watched(run);
+    const handed = (unique) => ({ ...input, parent: { ...input.parent, run, tag, key: unique, ...(issue && { issue }) } });
     const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(run, workflow, key, handed));
     return (poll) => Effect.gen(function* () {
       const { outcome } = yield* live(name, { returns: Ended }, (_, report) =>

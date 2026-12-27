@@ -5,10 +5,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { commands, git, records, validate } from "../support/runtime.mjs";
+import { beforeStep, commands, git, records, validate } from "../support/runtime.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
+const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
 const { verdictOf } = await import("../../workflows/src/program/stand.mjs");
 const { addresses, bare, stopStands } = await import("../../workflows/src/program/stack.mjs");
@@ -36,8 +37,39 @@ test("a run of the tests names its tests in the mode `named` and in no other", (
 test("a stand needs both stack-up and stack-down, and starts neither without the other", async (t) => {
   const s = stand(t);
   for (const [n, name] of [[1, "stack-up"], [2, "stack-down"]]) {
-    await assert.rejects(s.check(s.milestone(n, { qa: scenarios }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
+    const { blocked } = await s.check(s.milestone(n, { qa: scenarios }, { [name]: "touch unexpected" }));
+    assert.equal(blocked, "no stand can start from its commits");
+    assert.match(s.hub.written.at(-1).body, /it could not start/);
     assert.ok(!existsSync(join(s.root, "unexpected")));
+  }
+});
+
+test("a check of the stand begins no other part of it once somebody has closed the program's issue", async (t) => {
+  for (const [when, scripts, plan] of [["written", { "stack-up": "touch unexpected", "stack-down": "true" }, { e2e: { write: "Check the CSV", run: { mode: "all" } } }],
+    ["seen", { "stack-up": "true", "stack-down": "true" }, { qa: scenarios }]]) {
+    const s = stand(t);
+    let closed = false;
+    const at = s.milestone(1, plan, scripts);
+    at.c.endIfClosed = () => Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("the program ended")); });
+    s.loops = { "e2e-write-1": () => { closed = true; s.commit("tests.js", "one"); return true; } };
+    s.qa = () => { closed = true; return states("fail"); };
+    await assert.rejects(s.check(at, () => assert.fail("built again")), /the program ended/, when);
+    assert.ok(!existsSync(join(s.root, "unexpected")));
+  }
+});
+
+test("a stand that waited for a person starts nothing once somebody has closed the program's issue", async (t) => {
+  for (const name of ["stand-build-1-1", "stand-up-1-1", "e2e-1-1"]) {
+    const s = stand(t);
+    const at = s.milestone(1, { e2e: { write: "", run: { mode: "all" } } }, { ...UP, ...Object.fromEntries(["stack-build", "stack-up", "stack-e2e"].map((script) => [script, `echo ${script} >>'${join(s.dir, "ran")}'`])) });
+    let closed = false;
+    beginExecution("run1");
+    t.after(() => endExecution("run1"));
+    watch("run1", "issue", Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+    beforeStep(name, () => { closed = true; });
+    await assert.rejects(s.check(at), /closed/, name);
+    const ran = existsSync(join(s.dir, "ran")) ? readFileSync(join(s.dir, "ran"), "utf8").trim().split("\n") : [];
+    assert.deepEqual(ran, { "stand-build-1-1": [], "stand-up-1-1": ["stack-build"], "e2e-1-1": ["stack-build", "stack-up"] }[name]);
   }
 });
 

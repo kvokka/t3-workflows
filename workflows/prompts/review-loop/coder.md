@@ -86,7 +86,7 @@ Take each answer of the owner (below) this way:
 - `checks`: zero to three runs for the workflow to make after your session, each with `command` and `why`. The workflow
   runs `command`, one line for `sh -c`, in the worktree on what you committed. It must not change a tracked file. In
   `why`, give what it shows that full CI doesn't. Ask for a run if it needs longer than your limit and decides something
-  about this task. Most sessions return an empty list.
+  about this task. Most sessions return an empty list. A `blocked` result takes no checks.
 - `process`: zero to three lines on what the workflow failed to give you. Add to each what would have given it. It goes
   to whoever plans the next work. Most sessions return an empty list.
 

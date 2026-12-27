@@ -6,7 +6,8 @@ import { beforeEach, test } from "node:test";
 import { childOf } from "../support/records.mjs";
 import { commands, fakeStart, records } from "../support/runtime.mjs";
 
-const { child, finishWork, launch, pace, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
+const { child, finishWork, launch, pace, startNext, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
+const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { forgetAddress, openAt } = await import("../../workflows/src/engine/links.mjs");
 const { childResult } = await import("../../workflows/src/runs/results.mjs");
 const { LoopResult } = await import("../../workflows/src/loop/schemas.mjs");
@@ -56,6 +57,23 @@ const wait = async (looks, { look = 20, cancelledAt, reason = "the owner stopped
     { project: "/o/app", task: "t", parent: { branch: "epic/feature" } }).run();
   return { ended, cancels, reads };
 };
+
+test("no run starts another one once somebody has closed its issue, and one that has started stays known", async (t) => {
+  beginExecution("w1");
+  t.after(() => endExecution("w1"));
+  let closed = false;
+  watch("w1", "https://github.com/o/shop/issues/1", Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+  const inputs = [];
+  T3.start = fakeStart((_, input) => (inputs.push(input), { runId: `c${inputs.length}` }));
+  const start = (name) => launch(waiting, name, LOOP, `w1/${name}`, { project: "/o/app", task: "t", parent: { branch: "main" } }).run();
+  await start("a");
+  assert.equal(inputs[0].parent.issue, "https://github.com/o/shop/issues/1");
+  closed = true;
+  await start("a");
+  await assert.rejects(start("b"), /closed/);
+  await assert.rejects(startNext("w1", LOOP, "w1/next", {}).run(), /closed/);
+  assert.equal(inputs.length, 1);
+});
 
 test("a child is reserved before its start, so after a lost request or a lost reply the same key finds one child", async () => {
   for (const lost of ["request", "reply"]) {

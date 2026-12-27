@@ -82,7 +82,7 @@ const epic = async (results, input = {}, choices = []) => {
     return respond(question, choices, details);
   };
   const ctx = {
-    input: { project: platform, ...input }, run: { id: "r" }, settings, refs: {}, branch: "main", headline: "h", prompts: epicPrompts,
+    endIfClosed: () => Effect.void, input: { project: platform, ...input }, run: { id: "r" }, settings, refs: {}, branch: "main", headline: "h", prompts: epicPrompts,
     places: { platform: { path: platform, base: heads.platform }, web: { path: web, base: heads.web } },
     repos: { platform: { path: platform, base: heads.platform }, web: { path: web, base: heads.web, repository: "o/web" } },
     names: ["web"], about: () => "", inRepo: () => ({}), worktrees: () => Effect.void, owner, log: [],
@@ -97,7 +97,7 @@ const milestone = (results, input = {}, choices = []) => {
   calls = {};
   const asking = (name, question, details) => respond(question, choices, details);
   return architect({
-    input: { project: platform, goal: "g", autoMerge: false, ...input }, run: { id: "findings-test" }, settings, n: 1, headline: "h",
+    endIfClosed: () => Effect.void, input: { project: platform, goal: "g", autoMerge: false, ...input }, run: { id: "findings-test" }, settings, n: 1, headline: "h",
     branch: "main", issue: "https://github.com/o/platform/issues/1", prompts: programPrompts,
     setup: { loop: true, repos: {}, places: { platform }, planning: { platform: heads.platform }, heads: { platform: heads.platform }, bases: heads, worktree: platform },
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),

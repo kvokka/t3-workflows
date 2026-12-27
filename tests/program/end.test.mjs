@@ -301,7 +301,7 @@ test("a setup that rewrites the list of scripts can be accepted, and the program
 
 for (const [what, change, undo, asks] of [
   ["commits", (place) => git(place, "commit", "--allow-empty", "-qm", "personal"), (place) => git(place, "reset", "-q", "--hard", "HEAD~"), /moved from \w+ to \w+ while the run prepared its checkouts\. Move it back/],
-  ["switches the branch", (place) => git(place, "switch", "-qc", "personal"), (place) => git(place, "switch", "-q", branch), /^Unexpected branch personal in .*\. Switch back,/],
+  ["switches the branch", (place) => git(place, "switch", "-qc", "personal"), (place) => git(place, "switch", "-q", branch), /^Unexpected branch personal in .*\. Switch back to program\/abcd1234,/],
   ["puts another worktree there", (place, { project }) => (git(project, "worktree", "remove", place), git(project, "worktree", "add", "-q", place, branch)),
     (place, { project }) => git(project, "worktree", "remove", place), /was not created by program\/abcd1234\. Put that worktree back/],
   ["moves the worktree away", (place) => renameSync(place, `${place}.away`), (place) => renameSync(`${place}.away`, place), /^Missing worktree \S+\. Put it back there\./],

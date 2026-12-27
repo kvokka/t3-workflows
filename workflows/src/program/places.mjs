@@ -1,7 +1,8 @@
 // The program's branches and the worktrees its milestones are built in.
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { beforeStash } from "../git/obstacles.mjs";
-import { gitAfter, tree } from "../git/tree.mjs";
+import { selectSource } from "../git/source.mjs";
+import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
@@ -11,7 +12,7 @@ import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { askingAway, forgetWord, ignoredBefore, noted, stashed, stashName } from "../runs/checkouts.mjs";
-import { asLeft, onBranch, verifyMade, whileThere } from "../runs/ownership.mjs";
+import { asLeft, onBranch, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo, takeAlong } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
@@ -46,7 +47,7 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
     for (const build of builds) yield* check(build, current);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
-        return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
+        return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. ${yield* wayBack(path, [branch, ...builds])}, then run t3 workflow resume ${id}`)));
       yield* shelve(path, current, id);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
@@ -57,11 +58,21 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
     return at;
   });
 
-export const checkMap = ({ project }, head, setup) => tryPromise(async () => {
+// The map at the commit `head` keeps every repository of the program in its place. A new one needs what the next setup takes from it. `branch`: the program's.
+export const checkMap = ({ project, base }, head, setup, branch) => tryPromise(async () => {
   const { members } = await membersAt(project, head);
   requireMembers(setup.places, members);
   for (const [name, path] of Object.entries(setup.repos))
     if (path !== members[name].path) throw new Error(`Restore the place of ${name} in ${MAP}. Expected ${path}.`);
+  const added = Object.entries(members).filter(([name]) => !Object.hasOwn(setup.repos, name));
+  await checkGates(Object.fromEntries(await Promise.all(added.map(async ([name, { path }]) => [name, { path, base: (await selectSource(path, branch, undefined, base)).head }]))));
+});
+
+// A milestone starts only from commits with a usable map of the repositories, and a usable t3.json and mise.toml in each.
+export const startable = (c, repos) => Effect.gen(function* () {
+  const { places } = c.setup, { head } = repos.find((r) => r.repo === PLATFORM);
+  if (yield* git(places[PLATFORM], "diff", "--name-only", `refs/heads/${c.branch}`, head, "--", MAP)) yield* checkMap(c.input, head, c.setup, c.branch);
+  yield* tryPromise(() => checkGates(Object.fromEntries(repos.map((r) => [r.repo, { path: places[r.repo], base: r.head }]))));
 });
 
 export const sourcesOf = (project, branch, issue, base, { identity, ...options }) => Effect.gen(function* () {

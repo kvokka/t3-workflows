@@ -7,6 +7,7 @@
 //
 // How it works and its input: docs/program.md.
 import { exec } from "./src/engine/exec.mjs";
+import { wanted } from "./src/engine/executions.mjs";
 import { cancellation, forgetAddress, publicStep } from "./src/engine/links.mjs";
 import { notify, pendingNotice } from "./src/engine/notices.mjs";
 import { forPeople } from "./src/engine/secrets.mjs";
@@ -15,7 +16,7 @@ import { bullets } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { abandon, isClosed, sign } from "./src/github/issues.mjs";
+import { abandon, isClosed, sign, watchIssue } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { recordRestart, remember } from "./src/github/saved-input.mjs";
@@ -23,7 +24,7 @@ import { planningOf } from "./src/planning/changes.mjs";
 import { architect } from "./src/program/architect.mjs";
 import { buildOf } from "./src/program/build.mjs";
 import { verifyGoal } from "./src/program/completion.mjs";
-import { reporting } from "./src/program/github.mjs";
+import { REOPEN, reporting } from "./src/program/github.mjs";
 import { ownMark } from "./src/program/home.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./src/program/issue.mjs";
 import { Payload, ProgramInput, Setup } from "./src/program/keys.mjs";
@@ -123,9 +124,9 @@ export default workflow(
       const issue = read.url;
       // Whoever closes the issue ends the program. The run looks before each part of the work.
       const closing = `Somebody closed ${issue}, which ends the program.`;
-      const reopen = "Somebody closed this issue. Open it again, then use `/t3 resume` to go on.";
       const closed = (name) => isClosed(name, input.project, issue);
-      if (yield* closed("open")) return yield* refuse(issue, closing, reopen);
+      watchIssue(run.id, input.project, issue);
+      if (yield* closed("open")) return yield* refuse(issue, closing, REOPEN);
       const going = input.program && !input.chain;
       // Recovery can stop before the owner's new settings reach the issue.
       if (going) yield* recordRestart(run.id, input.project, issue, id, run.id);
@@ -185,7 +186,7 @@ export default workflow(
         readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "stand", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
       );
       const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, setup: null };
-      const { tell, status, publish, land, end, asking } = reporting(ctx);
+      const { tell, status, publish, land, end, endIfClosed, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
@@ -233,22 +234,22 @@ export default workflow(
       const previous = !resumed?.value.builds ? report : report + (setup.left
         ? `\n\n${privateHandoff(begunFor(setup.left))}`
         : "\nNo work was found outside the program branches.");
-      const where =
+      const where = ctx.where =
         `The program's work is on the branch ${branch} of every repository; the roadmap is ` +
         `${ROADMAP} in ${setup.worktree}. The program on GitHub: ${issue}`;
 
-      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, closed, closing: [closing, reopen], accept: (heads) => { ctx.accepted = heads; } });
+      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, endIfClosed, accept: (heads) => { ctx.accepted = heads; } });
       if (milestone.done) {
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
       }
 
-      if (yield* closed("open-plan")) return yield* end(`${closing} Milestone ${n}, "${milestone.title}", is planned and not built. ${where}`, "", reopen);
+      yield* endIfClosed("open-plan", `Milestone ${n}, "${milestone.title}", is planned and not built.`);
       yield* title(`${m} ${milestone.title}`);
       const ticket = yield* step(
         `gh-milestone-${n}`,
         { returns: S.NullOr(S.String) },
-        milestoneIssue(
+        Effect.andThen(wanted(run.id), milestoneIssue(
           run.id,
           input.project,
           issue,
@@ -256,7 +257,7 @@ export default workflow(
           `Milestone ${n}: ${milestone.title}`,
           `${milestone.task}\n\nMilestone ${n} of the program \`${id}\`, ${issue}.` +
             (before ? `\n\nThe milestone before it, ${before.issue}, was built in part and left out: ${before.rest}` : ""),
-        ),
+        )),
       );
       if (ticket === null)
         return yield* end(
@@ -300,7 +301,7 @@ export default workflow(
           `${plan}\n\nAn answer is a comment on ${issue}: the architect of the next milestone reads it there and marks it with 👀.`,
         );
       }
-      const qa = { ...ctx, m, milestone, ticket, prompts, shows: [], heads: [] };
+      const qa = { ...ctx, endIfClosed, m, milestone, ticket, prompts, shows: [], heads: [] };
       const build = buildOf(qa);
       const first = yield* build("");
       yield* step("build-base", { returns: S.Void }, Effect.andThen(verifyGoal(ctx, milestone), planningOf(branch).delete));
@@ -345,8 +346,6 @@ export default workflow(
           status,
           asking,
           end,
-          closed: () => closed(`open-${n}-${round + 1}`),
-          closing: [closing, reopen],
         });
         if (settled.choice !== "again") break;
         checked.next.pinned = settled.pinned;

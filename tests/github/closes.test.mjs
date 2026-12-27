@@ -191,3 +191,35 @@ test("abandoning an epic closes also an issue that GitHub refused to attach, and
   assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), [loose.url]);
   assert.deepEqual([loose.state, hub.issues.get(other).state], ["CLOSED", "OPEN"]);
 });
+
+for (const [what, cut] of [["whose creation lost its reply", "issue create"], ["that the run could not look at after its creation", "parent,id"]])
+  test(`abandoning an epic closes also an issue ${what}`, async () => {
+    const hub = shop();
+    hub.on = (args, go) => {
+      const answer = args.join(" ").includes(cut) ? go() : null;
+      return answer ? refused("offline") : go();
+    };
+    await assert.rejects(subIssue("run", cwd, url, task, "Title", "Task").run(), /offline/);
+    hub.on = null;
+    const [, made] = [...hub.issues.values()];
+    assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), [made.url]);
+    assert.equal(made.state, "CLOSED");
+  });
+
+test("abandoning an epic leaves an issue that a person detached or moved after the reply to its attachment got lost", async () => {
+  for (const parent of [null, "https://github.com/o/shop/issues/50"]) {
+    records.clear();
+    const hub = shop();
+    hub.issue("https://github.com/o/shop/issues/50");
+    hub.on = (args, go) => {
+      const answer = go();
+      return args.join(" ").includes("addSubIssue(") ? refused("reply lost") : answer;
+    };
+    await assert.rejects(subIssue("run", cwd, url, task, "Title", "Task").run(), /reply lost/);
+    hub.on = null;
+    const made = [...hub.issues.values()].at(-1);
+    made.parent = parent;
+    assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), []);
+    assert.equal(made.state, "OPEN");
+  }
+});

@@ -198,3 +198,29 @@ test("what the owner said to the architect of a milestone reaches the architect 
   await assert.rejects(next(p), /owner/);
   assert.match(briefs[length], /after a session gave no result: Use CSV\./);
 });
+
+test("the reason of a stop at a question of the architect reaches the architect of the run that plans the milestone again", async () => {
+  const p = product();
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    return { outcome: "done", value: { done: false, title: "", task: "", note: "", question: "Which columns?" } };
+  });
+  T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "Use CSV only when we go on." } });
+  await assert.rejects(p.play({ milestones: 1 }), /owner/);
+  await assert.rejects(next(p), /owner/);
+  assert.match(briefs[1], /asked by the architect "Which columns\?" ended the program: Use CSV only when we go on\./);
+});
+
+test("the reason of a stop at the work of a milestone reaches the architect of the run that plans it again", async () => {
+  const p = product();
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push(brief);
+    return { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "" } };
+  });
+  T3.ask = () => Effect.succeed({ value: { choice: "stop", reason: "The header is missing." } });
+  await assert.rejects(p.play({ milestones: 1, autoMerge: false }), /Not merged/);
+  await next(p).catch(() => {});
+  assert.match(briefs[1], /asked about the work of "Export" on milestone\/abcd1234-m1, ended the program: The header is missing\./);
+});

@@ -183,5 +183,5 @@ test("a loop whose issue somebody closes hands no other round to a coder", async
     return { value: state === "OPEN" ? { choice: "answer", reason: "Hot pink" } : { choice: "stop" } };
   });
   await assert.rejects(run("closed", { task: "Paint", issue: closing }), /not passed: somebody closed \S+\/issues\/2, which ends the work on it\. The work is in /);
-  assert.deepEqual(Object.keys(briefs), ["coder-1", "summary"]);
+  assert.deepEqual(Object.keys(briefs), ["coder-1"]);
 });

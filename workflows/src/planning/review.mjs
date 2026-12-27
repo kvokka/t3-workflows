@@ -177,6 +177,7 @@ export const planning = ({ turns, reviewers, tell, draft: session, check, review
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     for (let n = 1; n <= limit; n++) {
+      yield* tell.endIfClosed(`open-plan-${n}`);
       const draft = yield* session(n, found, said);
       if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
       found = answered(found, draft);
@@ -191,6 +192,7 @@ export const planning = ({ turns, reviewers, tell, draft: session, check, review
       // A plan with an open question waits for the owner's answer before it is reviewed.
       if (!open && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
+        yield* tell.endIfClosed(`open-plan-${n}-review`);
         if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
         const round = yield* reviewOf({ tell, reviewers, reviewed, found, ...review({ n, draft, reviewed, earlier }) });
         if (round.stop) return round;

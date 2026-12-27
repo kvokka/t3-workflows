@@ -49,6 +49,12 @@ export const Closing = S.Struct({
   repos: S.Array(S.Struct({ repo: S.String, head: S.String, issue: S.NullOr(S.String) })),
 });
 export const closingOf = (branch) => T3.store.entry(`${branch}/closing`, Closing);
+// What the owner answered in T3 on milestone `n`, for the run that plans it again. `keepAnswer` adds one, once however often its step runs.
+export const answersOf = (branch, n) => T3.store.entry(`${branch}/answers/m${n}`, S.String);
+export const keepAnswer = (branch, n, answer) => Effect.asVoid(answersOf(branch, n).update((held) => {
+  const known = Option.getOrNull(held);
+  return known?.includes(answer) ? known : [known, answer].filter(Boolean).join("\n");
+}));
 
 export const LoopIntent = S.Struct({ parent: S.String, project: S.String });
 // The branch a milestone is built on, from the run that builds it. An epic names its own after its id. A review loop

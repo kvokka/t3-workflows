@@ -11,6 +11,7 @@ import { beforeStep, commands, fakeStart, git, records, replay } from "../suppor
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
+const { keepPlanAnswer } = await import("../../workflows/src/epic/schema.mjs");
 const { fromText } = await import("../../workflows/src/engine/step.mjs");
 const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
@@ -217,7 +218,7 @@ test("without more rounds for a loop that did not pass, the epic goes on to fail
     ["go on", "failed", "the loops of api did not pass"], ["stop", "stopped", "the owner ended the run after the loops"],
   ]) {
     const { api, loops, run, result } = stage(t, choice.replace(" ", "-"), {
-      jobs: ["api", "web"], ask: { choice },
+      jobs: ["api", "web"], ask: { choice, reason: "Its header is wrong." },
       loop: ({ repo, path }) => {
         commit(path, "feature");
         if (repo === "api") return { status: "stopped", disposition: "stopped", outcome: "no progress" };
@@ -227,8 +228,13 @@ test("without more rounds for a loop that did not pass, the epic goes on to fail
     else await run();
     assert.equal(loops.length, 2);
     assert.deepEqual([result().disposition, result().outcome], [disposition, outcome]);
-    // Its branch keeps the work.
+    // Its branch keeps the work, and the store what the owner said, for an epic that goes on. It has that once, however often the step runs.
     assert.equal(headsOf(result()).api, head(api));
+    const said = `- the owner, asked about the loops of api that did not pass, chose "${choice}": Its header is wrong.`;
+    const kept = () => records.get(`epic/${choice.replace(" ", "-")}/answers`);
+    assert.equal(kept(), said);
+    await keepPlanAnswer(choice.replace(" ", "-"), said).run();
+    assert.equal(kept(), said);
   }
 });
 

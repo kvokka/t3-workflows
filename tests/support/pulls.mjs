@@ -56,8 +56,8 @@ const gitHub = (branch, origins) => {
     if (line.includes("repository(owner:")) {
       assert.ok(args.includes("owner={owner}") && args.includes("name={repo}"));
       if (line.includes("pullRequests(")) {
-        assert.ok(args.includes("branch=" + branch) && args.includes("--paginate") && args.includes("--slurp"));
-        const page = (nodes) => ({ data: { repository: { ...target, pullRequests: { nodes } } } });
+        assert.ok(args.includes("branch=" + branch) && args.includes(`ref=refs/heads/${branch}`) && args.includes("--paginate") && args.includes("--slurp"));
+        const page = (nodes) => ({ data: { repository: { ...target, pushed: { target: { oid: git(origins[repo], "rev-parse", branch) } }, pullRequests: { nodes } } } });
         // One from a fork and one into another branch come before the run's own.
         return current ? [page([
           { ...current, url: `${target.url}/pull/1`, headRepository: { id: "fork" } },
@@ -179,7 +179,7 @@ export const accepted = async (t, type) => {
   }
   const last = Object.fromEntries(Object.keys(paths).map((repo) =>
     [repo, { left: { branch, head: heads[repo], dirty: 0 }, result: { disposition: "passed", head: heads[repo], ...(repo === "api" && { comparison }) } }]));
-  const epic = { ...ctx, planned: bases.platform, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
+  const epic = { ...ctx, closed: () => Effect.succeed(false), planned: bases.platform, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
     repos: places, plan: { title: "build", seams: [], repos: Object.keys(paths).map((repo) => ({ repo, task: "build", done: "built" })) } };
   hub.pulls.shop = hub.request("shop", heads.platform);
   const land = (round, shown = [], read = []) => run(reporting(program).land(goal, "Built", round, new Map(shown.map((c) => [message(c).id, message(c).digest])), read.map(message)));

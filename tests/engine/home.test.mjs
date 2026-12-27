@@ -1,7 +1,7 @@
-// The home that every test file gets (tests/support/runtime.mjs), which keeps the data of whoever runs the tests out.
+// The home that every test file gets (tests/support/runtime.mjs), which keeps the data and the Git settings of whoever runs the tests out.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,5 +25,26 @@ test("a test reads neither the T3 folder of its person nor one from their enviro
     assert.ok(!existsSync(seen.home));
   } finally {
     rmSync(person, { recursive: true });
+  }
+});
+
+test("a test that a hook of Git starts leaves the index and the author of the caller alone", () => {
+  const caller = mkdtempSync(join(tmpdir(), "caller-"));
+  try {
+    const git = (...args) => execFileSync("git", ["-c", "user.name=o", "-c", "user.email=o@example.org", ...args], { cwd: caller, encoding: "utf8" }).trim();
+    git("init", "-q");
+    writeFileSync(join(caller, "notes"), "mine");
+    git("add", "notes");
+    const said = execFileSync(process.execPath, ["--input-type=module", "-e", `
+      import ${at("../support/runtime.mjs")};
+      const { sandbox } = await import(${at("../support/repos.mjs")});
+      const { git } = await import(${at("../support/runtime.mjs")});
+      const { repo, cleanup } = sandbox("caller");
+      console.log(git(repo("shop"), "log", "--format=%cn"));
+      cleanup();
+    `], { encoding: "utf8", env: { ...process.env, GIT_INDEX_FILE: join(caller, ".git/index"), GIT_COMMITTER_NAME: "Octocat" } });
+    assert.deepEqual([git("diff", "--cached", "--name-only"), said.split("\n")[0]], ["notes", "t"]);
+  } finally {
+    rmSync(caller, { recursive: true });
   }
 });
