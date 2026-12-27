@@ -37,7 +37,8 @@ stored results. The code between the steps runs once more after each pause and r
 - Read what later steps use, such as a command or a limit, at the commit that the run knows. A look after the read doesn't show what the step had read.
 - Take what another run needs from the store. `t3 workflow show` cuts a result after 8,000 characters.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
-  again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
+  again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another. `lastLook` there makes such a look right before a
+  session or a question.
 - The T3 server starts a process for each command, and the larger the server, the longer that takes. Ask Git once for what
   a step needs and pass the answer on.
 - Run a script that takes minutes through `live`. It adds what the script prints to the run's page once a minute.

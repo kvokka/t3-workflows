@@ -132,7 +132,8 @@ files. After a failed attempt, `persist` accepts more:
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
 can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
-With another name and a session that T3 hasn't started yet, `attempt` looks again.
+With another name and a session that T3 hasn't started yet, `lastLook` in the same module looks again. A question goes the same way: its notice
+can stand in the journal since before a restart, and somebody can have closed the issue meanwhile. `stillWanted` looks at the issue until T3 has the question.
 
 CI and the checks of a coder look in the step that runs them, and each check has a step. A script can wait for the lock of the
 checkout or for a place in CI. After that wait, the run compares the checkout with what the step saw (`stillAt` in
@@ -418,7 +419,7 @@ the request arrived. `close` in `github/issues.mjs` stores how often people had 
 After one more reopening, a repeated close leaves the issue open. It counts them once more right before it closes. `adviseReopening` notes that the run asked a person to
 open it again. The next close then counts as the first one. `subIssue` in the same module attaches the issue of a task to its parent once. GitHub counts the
 parents that an issue has had, also after a person has detached it. With one in that count, a repeated step leaves the issue without a parent. The
-step fails while GitHub gives no answer, and the issue stays as it is.
+step fails until GitHub answers, and leaves the issue alone.
 
 GitHub and an origin can fail for a moment, such as with the status 503. `engine/network.mjs` then sends a command that doesn't write
 up to two more times. The function of a write looks whether that has arrived, and else sends it once more. In a longer outage the step fails.
@@ -520,7 +521,7 @@ workflows never delete a value marked *stays*.
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it, how that ended, and whether its result counts for the commit | Until the clean-up of the run |
 | `closed/<run>` | `engine` | Whether the run has seen its issue closed, for a later look without an answer | Until the clean-up of the run |
-| `looks/<run>/<session>/<part>` | `runs` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
+| `looks/<run>/<session>/<part>` | `engine` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
 | `stashes/<run>` | `commands` | The worktrees whose work a command has put into a stash, for its answer | Until the clean-up of the run |
 | `left/<run>/<session>` | `runs` | The checkout as the run saw it after this session | Until the clean-up of the run |
 | `setup/<run>/began` | `runs` | The commits and the map that the setup of a program began with | Until the clean-up of the run |

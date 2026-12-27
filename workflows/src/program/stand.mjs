@@ -57,7 +57,7 @@ const loopOf = (c, stored, name, work, about) =>
     const refs = setup.loop ? null : (yield* step(`${name}/refs`, { returns: S.Record(S.String, S.String) },
       refsOf(c, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])), Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, head])))))[PLATFORM];
     const lent = { branch: stored.branch, head: base, dirty: 0 };
-    yield* step(`${name}/lent`, { returns: S.Void }, noted(run.id, { worktree, branch: stored.branch }, lent));
+    yield* step(`${name}/lent`, { returns: S.Void }, noted(run.id, { project, worktree, branch: stored.branch }, lent));
     const loop = yield* child(
       { run: run.id, tag: m, parentTag: tagOf(c.id) },
       name,

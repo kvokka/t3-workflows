@@ -11,7 +11,7 @@ import { commands, git, NO_CONSENT, records, refused, replay } from "../support/
 
 const { repo, cleanup } = sandbox("left");
 after(cleanup);
-const { beginExecution, endExecution, startedSessions } = await import("../../workflows/src/engine/executions.mjs");
+const { beginExecution, endExecution, startedIn } = await import("../../workflows/src/engine/executions.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 let parts = 0;
@@ -44,7 +44,7 @@ const paused = (name, { linked, reftable, ...options } = {}) => {
     if (restart) endExecution(id);
     return history.run(Effect.gen(function* () {
       const execution = beginExecution(id);
-      if (!execution.again && history.journal.size) for (const started of yield* startedSessions(id)) execution.begun.add(started);
+      if (!execution.again && history.journal.size) for (const started of yield* startedIn(id)) execution.begun.add(started);
       return yield* attempt(id, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout });
     }));
   };

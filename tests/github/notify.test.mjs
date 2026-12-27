@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { commands, fakeStep, records, refused } from "../support/runtime.mjs";
+import { commands, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
+const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { notify } = await import("../../workflows/src/engine/notices.mjs");
 const { ASKS, questions } = await import("../../workflows/src/github/questions.mjs");
 const { persist } = await import("../../workflows/src/sessions/persist.mjs");
@@ -146,5 +147,62 @@ test("after the owner's `again`, a result that did not fit is corrected in its t
     }, tell).run();
     assert.equal(journal.filter(([, what]) => what === "ask").length, 1);
     assert.equal(result.outcome, "done");
+  }
+});
+
+// A run whose issue ends its work, over its journal. `play()`: an execution of its body, after a restart of the server when `restarted`. T3 asks a question
+// once and has it from then on. `down`: where the server stops, right before or after the step of this name or the question itself.
+const waiting = (t) => {
+  begin();
+  endExecution("run");
+  const history = replay();
+  const run = { closed: false, looks: 0, down: "", answer: { value: { choice: "stop", reason: "" } } };
+  const stop = (at) => { if (run.down === at) throw new Error("the server stopped"); };
+  const { step } = T3;
+  const watched = (go) => (name, ...rest) => Effect.map(go(name, ...rest), (value) => (stop(`after ${name}`), value));
+  T3.step = Object.assign(watched(step), { try: watched(step.try) });
+  const asked = history.ask(() => Effect.sync(() => (stop("the answer"), run.answer)));
+  T3.ask = (...args) => Effect.andThen(Effect.sync(() => stop("before the question")), asked(...args));
+  t.after(() => { T3.step = step; endExecution("run"); });
+  const on = commands.on;
+  commands.on = (file, args) => args[1] === "show" && args[0] === "workflow" ? undefined : on(file, args);
+  run.play = async (restarted) => {
+    if (restarted) endExecution("run");
+    beginExecution("run");
+    watch("run", issue, Effect.sync(() => { run.looks++; if (run.closed === null) throw new Error("GitHub is away"); return run.closed; }), () => new Error("Somebody closed the issue"));
+    return history.run(questions("/repo", issue, "run", { thread: "watch" })("owner", spec)).then((answer) => answer.value.choice, ({ message }) => message);
+  };
+  run.told = () => [hub.written.length, [...records.keys()].filter((key) => key.startsWith("notifications/")).length, history.sessions.has("owner")];
+  return run;
+};
+for (const [where, told] of [["after gh-owner", [1, 0, false]], ["after notify-owner", [1, 1, false]], ["before the question", [1, 1, false]]])
+  test(`a run that stops ${where} asks nothing while its issue is closed or GitHub can't say, and once after that`, async (t) => {
+    for (const restarted of [true, false]) {
+      const run = waiting(t);
+      run.down = where;
+      assert.equal(await run.play(), "the server stopped");
+      run.down = "";
+      for (const [closed, says] of [[true, /Somebody closed the issue/], [null, /GitHub is away|Somebody closed the issue/], [true, /Somebody closed the issue/]]) {
+        run.closed = closed;
+        assert.match(await run.play(restarted), says);
+        assert.deepEqual(run.told(), told);
+      }
+      run.closed = false;
+      assert.equal(await run.play(restarted), "stop");
+      assert.deepEqual(run.told(), [1, 1, true]);
+    }
+  });
+
+test("a question that T3 has already asked stays the one question, also where somebody closes the issue meanwhile", async (t) => {
+  for (const restarted of [true, false]) {
+    const run = waiting(t);
+    run.down = "the answer";
+    assert.equal(await run.play(), "the server stopped");
+    run.closed = true;
+    const { looks } = run;
+    assert.equal(await run.play(restarted), "the server stopped");
+    run.down = "";
+    assert.equal(await run.play(restarted), "stop");
+    assert.deepEqual([run.looks, run.told()], [looks, [1, 1, true]]);
   }
 });

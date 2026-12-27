@@ -248,7 +248,7 @@ export const worktreeOf = (repo, branch, base, place, owner) =>
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };
     const created = place === undefined;
     const creator = created ? creatorOf(branch, owner) : owner.lender;
-    yield* noted(owner.id, { worktree: path, branch }, yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base));
+    yield* noted(owner.id, { project: repo, worktree: path, branch }, yield* onBranch({ project: repo, worktree: path, branch, clean: true, creator }, base));
     return { path, base, created, ...(creator && { creator }) };
   });
 

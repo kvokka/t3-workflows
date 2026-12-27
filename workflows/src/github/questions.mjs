@@ -1,5 +1,5 @@
 // The questions a run asks its owner: in T3, with a notice there and on the run's issue.
-import { wanted, watched } from "../engine/executions.mjs";
+import { executionOf, stillWanted, wanted } from "../engine/executions.mjs";
 import { notify } from "../engine/notices.mjs";
 import { step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
@@ -32,6 +32,10 @@ export const questions = (cwd, issue, runId, { thread }) => (name, { title, kind
       );
     if (issue)
       yield* step.try(`gh-${name}`, { returns: Schema.String, asks: endsWork }, comment(runId, cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it."), wanted(runId)));
-    yield* notify(`notify-${name}`, thread, runId, text(""), watched(runId) && wanted(runId));
-    return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
+    yield* notify(`notify-${name}`, thread, runId, text(""), wanted(runId));
+    // Both can stand in the journal since long before this, and somebody can have closed the issue meanwhile.
+    yield* stillWanted(runId, name);
+    const answer = yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
+    executionOf(runId).begun.add(name);
+    return answer;
   });

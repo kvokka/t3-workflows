@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec, traceOf } from "../engine/exec.mjs";
-import { forgetClosed, wanted, watched } from "../engine/executions.mjs";
+import { forgetClosed, looks, wanted, watched } from "../engine/executions.mjs";
 import { patiently } from "../engine/network.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
@@ -265,10 +265,6 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
 // The checkouts as the look after the session `name` found them, from before T3 has the result of that look. A second one compares.
 const lefts = (id) => `left/${id}/`;
 export const leftAfter = (id, name, schema) => T3.store.entry(lefts(id) + name, schema);
-
-// What the last look right before the start of a session gave it, by the session and the subject (sessions/brief.mjs).
-const looks = (id) => `looks/${id}/`;
-export const lookOf = (id, name) => T3.store.entry(looks(id) + name, S.String);
 
 // What the setup of a program found when it began to make its branches: their commits and the map of the repositories. An attempt
 // after a pause compares with it.

@@ -115,9 +115,9 @@ test("an error of Git has no password of the address that a command took", async
 test("an answer that is no JSON is named by its first line, without a credential", async (t) => {
   const { commands } = await import("../support/runtime.mjs");
   const { confirmStop, showRun } = await import("../../workflows/src/runs/runs.mjs");
-  const { startedSessions } = await import("../../workflows/src/engine/executions.mjs");
+  const { startedIn } = await import("../../workflows/src/engine/executions.mjs");
   t.after(() => { commands.on = null; });
   commands.on = (file) => file === "t3" ? `warning: ${SECRETS.NPM_TOKEN} is old\n{}` : undefined;
-  for (const call of [() => showRun("one"), () => confirmStop("one"), () => startedSessions("one")])
+  for (const call of [() => showRun("one"), () => confirmStop("one"), () => startedIn("one")])
     await assert.rejects(call().run(), /^Error: t3 (?:workflow|thread) show answered with something else than JSON: warning: \[secret\] is old$/);
 });

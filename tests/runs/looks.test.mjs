@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { commands, refused } from "../support/runtime.mjs";
 
-const { startedSessions } = await import("../../workflows/src/engine/executions.mjs");
+const { startedIn } = await import("../../workflows/src/engine/executions.mjs");
 const { lastWordOf, showRun } = await import("../../workflows/src/runs/runs.mjs");
 const { persist } = await import("../../workflows/src/sessions/persist.mjs");
 afterEach(() => { commands.on = null; });
@@ -12,7 +12,7 @@ test("a look at a run or a thread goes out again after a short fault of T3, and 
   const run = { run: { runId: "r", workflow: "epic", status: "running", endedAt: null }, steps: ["coder-1/checkout", "coder-1"].map((name) => ({ name, kind: "step", status: "completed" })) };
   const thread = { thread: { threadId: "r", status: "completed", activeRunId: null, updatedAt: "2025-01-01T00:00:00.000Z" } };
   for (const [look, answer, expected, lasting] of [
-    [() => startedSessions("r").run(), run, ["coder-1"], /ECONNREFUSED/],
+    [() => startedIn("r").run(), run, ["coder-1"], /ECONNREFUSED/],
     [() => showRun("r").run().then((shown) => shown.run.status), run, "running", /ECONNREFUSED/],
     [() => lastWordOf("r").run(), thread, thread.thread.updatedAt, /Agent stop unconfirmed/],
   ]) for (const [faults, calls] of [[2, 3], [9, 3]]) {

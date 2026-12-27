@@ -375,8 +375,8 @@ export const beforeStep = (name, act) => {
   });
   T3.step = Object.assign(watch(step), { try: watch(step.try) });
 };
-// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started,
-// and the time at which each step `ended`.
+// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started and the questions it has asked,
+// each once, and the time at which each step `ended`.
 let journalled;
 afterEach(() => { journalled = undefined; }); // no other test finds the steps of this one
 export const replay = () => {
@@ -398,7 +398,8 @@ export const replay = () => {
   });
   T3.step = fakeStep(once);
   const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
-  return { agent, journal, sessions, ended, step: T3.step, run: (body) => { seen.clear(); return body.run(); } };
+  const ask = (reply) => (name, spec) => effect(() => (sessions.add(name), once(name, {}, reply(name, spec)).exit()));
+  return { agent, ask, journal, sessions, ended, step: T3.step, run: (body) => { seen.clear(); return body.run(); } };
 };
 
 export const records = new Map();

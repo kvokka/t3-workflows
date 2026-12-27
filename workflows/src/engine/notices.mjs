@@ -7,6 +7,6 @@ export const pendingNotice = (name, thread, runId, text) => Effect.gen(function*
   yield* T3.store.entry(key, Schema.String).set(text);
   return `Pending for the owner in T3 at ${key}`;
 });
-// `before`: a look right before it, also where the run has no thread to tell.
-export const notify = (name, thread, runId, text, before) => !thread && !before ? Effect.void :
-  step(name, { returns: Schema.NullOr(Schema.String) }, Effect.andThen(before ?? Effect.void, thread ? pendingNotice(name, thread, runId, text) : Effect.succeed(null)));
+// `before`: a look right before it.
+export const notify = (name, thread, runId, text, before = Effect.void) => !thread ? Effect.void :
+  step(name, { returns: Schema.String }, Effect.andThen(before, pendingNotice(name, thread, runId, text)));

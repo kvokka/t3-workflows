@@ -1,6 +1,6 @@
 // The settings of a run: read once and kept in its journal, so that a later edit reaches new runs only. The runs it waits
 // for take the same ones.
-import { beginExecution, endExecution, startedSessions } from "../engine/executions.mjs";
+import { beginExecution, endExecution, startedIn } from "../engine/executions.mjs";
 import { openAt } from "../engine/links.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { chooseRoles, loadSettings } from "./file.mjs";
@@ -73,9 +73,9 @@ export const settingsOf = (input, run, uses = Object.keys(ROLES)) => Effect.gen(
     yield* keptOf(run.id).set({ settings: settled.value, since: Date.now(), ...(input.issue && { issue: input.issue }) });
     return execution.id;
   }));
-  // After a restart of the server only T3 knows which sessions it has started.
+  // After a restart of the server only T3 knows which sessions it has started and what it has asked.
   if (first !== execution.id && !execution.again && uses.length)
-    for (const name of yield* step(`started/${execution.id}`, { returns: S.Array(S.String), retry: READ_RETRY }, startedSessions(run.id))) execution.begun.add(name);
+    for (const name of yield* step(`started/${execution.id}`, { returns: S.Array(S.String), retry: READ_RETRY }, startedIn(run.id))) execution.begun.add(name);
   return settled.value;
 });
 

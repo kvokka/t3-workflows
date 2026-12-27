@@ -1,13 +1,13 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
 import { createHash } from "node:crypto";
-import { executionOf, startedSessions, wanted, watched } from "../engine/executions.mjs";
+import { executionOf, lastLook, stillWanted } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { noted } from "../runs/checkouts.mjs";
 import { asLeft, asRecorded, changedAfter, lookingAt, onBranch, whileThere } from "../runs/ownership.mjs";
-import { acceptanceOf, busyAfter, endOfSession, lastWordOf, leftAfter, lookOf, SOON } from "../runs/runs.mjs";
+import { acceptanceOf, busyAfter, endOfSession, lastWordOf, leftAfter, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
 
@@ -51,24 +51,6 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
 });
 // `read(at)` reads files of that worktree before the session starts, such as for its brief.
 export const readingFor = (runId, checkout, read) => lookingAt(found(runId, checkout), read);
-// The last look before the session `name` starts, as the step `<name>/<what>`. The run can pause after it and before T3 starts the session. The next
-// execution then looks again. Once the session has started, each later execution gets what that one saw.
-const Look = Schema.Struct({ id: Schema.String, seen: Schema.optional(Schema.String) });
-const lastLook = (runId, name, what, look) => Effect.gen(function* () {
-  const { id, begun } = executionOf(runId);
-  const kept = lookOf(runId, `${name}/${what}`);
-  const again = Effect.gen(function* () {
-    const seen = yield* look;
-    if (seen !== undefined) yield* kept.set(seen);
-    return { id, ...(seen !== undefined && { seen }) };
-  });
-  const first = yield* step(`${name}/${what}`, { returns: Look, retry: READ_RETRY }, again);
-  if (first.id === id || (begun.has(name) && first.seen === undefined)) return first.seen;
-  return (yield* step(`${name}/${what}/${id}`, { returns: Look, retry: READ_RETRY }, Effect.gen(function* () {
-    if (!begun.has(name) && !(yield* startedSessions(runId)).includes(name)) return yield* again;
-    return first.seen === undefined ? { id } : { id, seen: Option.getOrNull(yield* kept.get) ?? first.seen };
-  }))).seen;
-});
 const standsIn = (runId, name, checkout, writes) => lastLook(runId, name, "checkout",
   Effect.asVoid(writes ? Effect.tap(found(runId, checkout), (now) => noted(runId, checkout, now, name)) : found(runId, checkout)));
 // What the session may get now in the place of a part of its brief, `lead` (`attempt`).
@@ -109,7 +91,7 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
   return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
   // The second look of this step needs the one, and the next run the other.
-}), (left) => T3.store.transaction(Effect.andThen(leftAfter(runId, name, Left).set(left), noted(runId, { worktree, branch }, left)))));
+}), (left) => T3.store.transaction(Effect.andThen(leftAfter(runId, name, Left).set(left), noted(runId, { project, worktree, branch }, left)))));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
@@ -162,7 +144,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     earlier = yield* leftBy(runId, before, { ...checkout, at: from, since: undefined }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
-  if (watched(runId)) yield* lastLook(runId, name, "open", Effect.asVoid(wanted(runId)));
+  yield* stillWanted(runId, name);
   if (writes) yield* standsIn(runId, name, checkout, true);
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + (yield* message) });
   executionOf(runId).begun.add(name);
@@ -185,7 +167,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     if (refusal) {
       const { timeout, quiet, returns } = options;
       const mending = { ...checkout, at: result.left, since: undefined };
-      if (watched(runId)) yield* lastLook(runId, `${name}/laws-fix`, "open", Effect.asVoid(wanted(runId)));
+      yield* stillWanted(runId, `${name}/laws-fix`);
       if (writes) yield* standsIn(runId, `${name}/laws-fix`, mending, true);
       let again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       executionOf(runId).begun.add(`${name}/laws-fix`);
