@@ -25,18 +25,18 @@ test("each change of the uncommitted paths gives another state, whatever their n
     [() => writeFileSync(at("a.txt"), "z"), 1], // staged, and changed again
     [() => writeFileSync(at("new\nfile \"ü\""), "x"), 2],
     [() => writeFileSync(at("new\nfile \"ü\""), "y"), 2],
-    [() => { git(path, "mv", "b.txt", "with space.txt"); }, 3],
-    [() => writeFileSync(at("with space.txt"), "x"), 3],
-    [() => rmSync(at("c.txt")), 4],
-    [() => { rmSync(at("a.txt")); symlinkSync("elsewhere", at("a.txt")); }, 4],
-    [() => { rmSync(at("a.txt")); symlinkSync("other", at("a.txt")); }, 4],
-    [() => { const { atime, mtime } = statSync(at("with space.txt")); writeFileSync(at("with space.txt"), "z"); utimesSync(at("with space.txt"), atime, mtime); }, 4],
-    [() => chmodSync(at("with space.txt"), 0o755), 4],
-    [() => renameSync(at("with space.txt"), at("moved")), 5],
-    [() => { rmSync(at("folder"), { recursive: true }); writeFileSync(at("folder"), "x"); }, 7], // a file where the folder was
-    [() => writeFileSync(latin, "x"), 8], // a name that is no text
-    [() => writeFileSync(latin, "y"), 8],
-    [() => chmodSync(at("moved"), 0), 8], // nobody can read it any more, such as a file of another user
+    [() => { git(path, "mv", "b.txt", "with space.txt"); }, 4],
+    [() => writeFileSync(at("with space.txt"), "x"), 4],
+    [() => rmSync(at("c.txt")), 5],
+    [() => { rmSync(at("a.txt")); symlinkSync("elsewhere", at("a.txt")); }, 5],
+    [() => { rmSync(at("a.txt")); symlinkSync("other", at("a.txt")); }, 5],
+    [() => { const { atime, mtime } = statSync(at("with space.txt")); writeFileSync(at("with space.txt"), "z"); utimesSync(at("with space.txt"), atime, mtime); }, 5],
+    [() => chmodSync(at("with space.txt"), 0o755), 5],
+    [() => renameSync(at("with space.txt"), at("moved")), 6],
+    [() => { rmSync(at("folder"), { recursive: true }); writeFileSync(at("folder"), "x"); }, 8], // a file where the folder was
+    [() => writeFileSync(latin, "x"), 9], // a name that is no text
+    [() => writeFileSync(latin, "y"), 9],
+    [() => chmodSync(at("moved"), 0), 9], // nobody can read it any more, such as a file of another user
   ]) {
     change();
     const state = await tree(path).run();

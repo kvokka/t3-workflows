@@ -92,7 +92,7 @@ test("where the end of a script went down with its shells, a person decides abou
   await crash(18);
   unseen();
   git("commit", "--allow-empty", "-qm", "docs: mine");
-  await assert.rejects(crash(18), new RegExp(`Expected \\S+ at ${at.head} after a script, found ${head()}\\. Move your work away`));
+  await assert.rejects(crash(18), new RegExp(`Expected \\S+ on main at ${at.head} after a script, found main at ${head()}\\. Move your work away`));
   git("reset", "-q", "--soft", at.head);
   for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), (n, command) => checksOf(n, [{ command, why: "try" }], step).run()].entries())
     for (const [i, theirs] of [false, true].entries()) {
@@ -122,11 +122,61 @@ test("a script that goes to another commit passes nothing, also not for the atte
       records.clear();
       for (const attempt of [1, 2, 3]) {
         const said = await script(60 + n);
-        assert.deepEqual([said.code, said.stable, said.head, said.left.head], [0, false, at.head, git("rev-parse", "baseline")], `${n} ${attempt}`);
+        // Without its last look nobody knows how the first one ended.
+        assert.deepEqual([said.code, said.stable, said.head, said.left.head], [attempt > 1 && again === unseen ? 1 : 0, false, at.head, git("rev-parse", "baseline")], `${n} ${attempt}`);
         again();
       }
       git("reset", "-q", "--hard", at.head);
     }
+});
+
+test("a script passes nothing of a coder's unfinished work that it took away, also not for the attempt that finds a clean checkout", async () => {
+  write("fixture", "half");
+  const at = await tree(worktree).run();
+  for (const again of [() => {}, unseen]) {
+    records.clear();
+    write("fixture", "half");
+    for (let i = 0; i < 3; i++) {
+      const { code, stable, left } = await ciOf(63, { ...options, at, ci: "git restore fixture" }).run();
+      assert.deepEqual([code, stable, left.dirty], [0, false, 0]);
+      again();
+    }
+  }
+});
+
+test("a script that left another branch does not begin again there, where the project can have another one of that name", async () => {
+  const seen = join(root, "ran");
+  for (const [branch, script] of [["side", "echo other >> ../../ran"], ["main", "echo intended >> ../../ran; git switch -q side"]]) {
+    git("switch", "-q", ...(branch === "main" ? ["main"] : ["-c", branch]));
+    write("check.sh", script);
+    git("add", ".");
+    git("commit", "-qm", `chore: check ${branch}`);
+  }
+  const at = await tree(worktree).run();
+  for (const script of [(n) => ciOf(n, { ...options, at, ci: "sh check.sh" }).run(), async (n) => (await checksOf(n, [{ command: "sh check.sh", why: "try" }], { ...options, at }).run())[0]])
+    for (const again of [() => {}, unseen]) {
+      records.clear();
+      rmSync(seen, { force: true });
+      git("switch", "-q", "main");
+      for (let i = 0; i < 3; i++) {
+        const { stable, head: judged, left } = await script(64);
+        assert.deepEqual([stable, judged, left.branch], [false, at.head, "side"]);
+        again();
+      }
+      assert.equal(readFileSync(seen, "utf8"), "intended\n");
+      // A person who moves it after that is told so.
+      git("switch", "-qc", "personal");
+      await assert.rejects(script(64), /Move your work away/);
+      git("switch", "-q", "main");
+      git("branch", "-qD", "personal");
+    }
+  // Nobody can tell who switched beside a script whose end is unknown.
+  records.clear();
+  const crash = () => ciOf(65, { ...options, at, ci: `git switch -qc away; ${CRASH}` }).run();
+  await assert.rejects(crash(), /Expected \S+ on main at \w+ after a script, found away at \w+\. Move your work away/);
+  await assert.rejects(crash(), /found away at/);
+  git("switch", "-q", "main");
+  assert.equal((await ciOf(65, { ...options, at, ci: "true" }).run()).stable, true);
 });
 
 test("a commit that a person made after a script and took back is no reason for a question", async () => {
@@ -209,7 +259,7 @@ test("a repeated script goes on from the commit of the first one, which no CI ma
   await run();
   const first = head();
   const again = await run();
-  assert.deepEqual([again.head, again.stable, git("rev-parse", "HEAD~")], [at.head, false, first]);
+  assert.deepEqual([again.head, again.stable, head()], [at.head, false, first]);
   unseen();
   await setTimeout(1010); // the log of Git has whole seconds
   git("commit", "--allow-empty", "-qm", "docs: mine");

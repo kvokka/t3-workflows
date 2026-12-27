@@ -22,10 +22,14 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `715cd0c` | An epic, a program, and `/t3 resume` missed what a session had left. A stash lost links, submodules, and edits behind `--assume-unchanged` |
 | `67e1dc3` | A later loop of the owner wrote over the state of an epic. An old stash hid a new loss. A nested repository could go with a worktree |
 | `435ff32` | The check before the removal of a worktree came before the wait for a lock. A deleted file counted as present, and an epic refused the repair that it had asked for |
+| `919c04c` | A command that had waited for its turn could stash or move the branch of somebody else. The advice for a submodule broke it |
+| `ec67c47` | The run never found a budget file behind a link to a folder. A commit of the mode alone counted for a lost edit |
+| `5de078b` | A commit of the text in the index hid the loss of the one in the folder. A hint could belong to an older commit than its review |
+| `4baa8f2` | A CI script that moved to another commit could pass that one after a stop. Planning began with a limit that no CI can have |
 
 ### Next
 
-1. Take in the last two reviews, of `435ff32`.
+1. Take in the last two reviews, of `4baa8f2`.
 2. Repeat the live scenarios at the last commit that changes `workflows/`, and write the [evidence](evidence.md).
 3. Measure the check, stop the servers, and hand over to the reviewer.
 

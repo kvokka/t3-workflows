@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { contextMarkdown, markdown, reportMarkdown, usage } from "../../workflows/bin/usage.mjs";
-import { toText } from "../../workflows/src/engine/step.mjs";
+import "../support/runtime.mjs";
+const { step, toText } = await import("../../workflows/src/engine/step.mjs");
 
 const u = (model, input, cached, created, output, status = "complete") => ({
   models: [model],
@@ -225,14 +226,15 @@ test("the subagents of Claude Code count with the step of the program that start
 // Hints offered, shown and used in the program's loops, those of its stand work among them.
 const hinted = (t) => {
   const s = helped(t);
-  const { count, counts, run } = s;
+  const { count, counts, journal, run } = s;
   assert.equal(count("p").til, "");
   run("stand", "review-loop", "p/e2e-write-1", "p");
   counts("other", "lessons-coder-1", offers);
   counts("e", "lessons-coder-1", offers);
   counts("l", "expire-hints", { expiredUnused: 999 });
   counts("l", "lessons-coder-1", { ...offers, confirmed: 1, reused: 1 });
-  counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
+  // The lookup can ask a person, and its step keeps the whole result as one text.
+  journal("l", "hints-reviewer-1-again", toText({ outcome: "done", value: { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] } }));
   counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
   counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
   return s;
@@ -254,6 +256,19 @@ test("a program's TIL counts the hints of its epic's loops and of its own stand 
   assert.ok(til.includes("| withdrawn | 0 | 1 | **1** |"));
   assert.ok(til.includes("| invalidated | 2 | 0 | **2** |"));
   assert.doesNotMatch(til, /private|999|partial/);
+});
+
+test("the report reads what the steps of a loop store, whether or not one can ask a person", async (t) => {
+  const { count, journal } = program(t);
+  const said = new Map();
+  const { ask, step: own } = T3;
+  t.after(() => Object.assign(T3, { ask, step: own }));
+  const keep = (name, _, body) => Effect.tap(body, (value) => Effect.sync(() => said.set(name, value)));
+  T3.step = Object.assign(keep, { try: (name, options, body) => Effect.map(body, (value) => { said.set(name, { outcome: "done", value }); return { outcome: "done", value }; }) });
+  for (const asks of [true, false])
+    await step.try(`hints-coder-${asks ? 1 : 2}`, { returns: Schema.Struct({ shown: Schema.Number, invalidated: Schema.Number }), asks }, Effect.succeed({ shown: 1, invalidated: 0 })).run();
+  for (const [name, value] of said) journal("l", name, value);
+  assert.match(count("p").til, /TIL · 0 reused in other runs · 2 shown<\/summary>/);
 });
 
 test("a failed, missing or malformed result makes the TIL partial and stays private", (t) => {

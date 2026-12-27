@@ -334,8 +334,9 @@ const empty = () => Object.fromEntries(fields.map((field) => [field, 0]));
 const countsOf = ({ status, result_json }, keys) => {
   if (status !== "completed") return null;
   try {
-    const text = JSON.parse(result_json)?.value;
-    const counts = typeof text === "string" && fromText(text);
+    // A step that can ask a person keeps its whole result as a text, and any other one the value alone.
+    const decoded = (said) => typeof said === "string" ? fromText(said) : said;
+    const counts = decoded(decoded(JSON.parse(result_json))?.value);
     return keys.every((k) => Number.isSafeInteger(counts?.[k]) && counts[k] >= 0) ? counts : null;
   } catch {
     // A result that cannot be decoded counts as missing in the report.

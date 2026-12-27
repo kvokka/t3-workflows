@@ -6,10 +6,11 @@ import { fakeGitHub } from "../support/github.mjs";
 import { commit, learn, project, recall, report, rowsOf, session, stage, write } from "../support/hints.mjs";
 import { forgetLooks } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
-import { beforeStep, fakeAgent, git, records, replay } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
+const { architectOf } = await import("../../workflows/src/planning/review.mjs");
 const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
 const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
 T3.stop = (reason) => Effect.succeed(reason);
@@ -154,7 +155,7 @@ test("the architects of an epic and of a milestone get the same lasting hints, a
   assert.doesNotMatch(JSON.stringify([briefs.get("scout-platform"), result]), /Repeated omission/);
 });
 
-test("an architect that starts at a later commit than the lookup of its hints gets none of them", async () => {
+test("an architect gets the hints that hold at its start, whatever comes between the lookup and that", async () => {
   await shared([offer("Repeated omission")], "origin", "next", "later");
   const { ask, step } = T3;
   T3.ask = () => Effect.succeed({ value: { choice: "again" } });
@@ -162,17 +163,36 @@ test("an architect that starts at a later commit than the lookup of its hints ge
     for (const plan of [milestone, epic]) for (const later of [false, true]) {
       const name = plan === epic ? "plan-1" : "milestone-1";
       unstarted = name;
-      if (later) beforeStep(`${name}-again/checkout`, () => { write("ROADMAP.md", name); commit("docs: plan"); });
+      const [[key, value]] = [...records].filter(([, { notes }]) => notes);
+      beforeStep(`${name}-again/checkout`, () => {
+        write("ROADMAP.md", `${name} ${later}`);
+        commit("docs: plan");
+        if (later) records.set(key, { ...value, notes: value.notes.map((n) => ({ ...n, withdrawn: [{ head: n.head, branch: n.branch }] })) });
+      });
       const { hints } = await plan(false);
       assert.match(hints, /Repeated omission/);
       if (later) assert.equal(section(`${name}-again`), "(none)");
       else assert.match(section(`${name}-again`), /Repeated omission/);
       T3.step = step;
+      records.set(key, value);
     }
   } finally {
     unstarted = undefined;
     Object.assign(T3, { ask, step });
   }
+});
+
+test("the plan of an architect that has begun with a selection gets the hints that hold then as well", async () => {
+  const sent = [];
+  T3.agent = fakeAgent((name, { brief, thread }) => { sent.push([name, thread?.threadId, brief]); return { ...done("done"), thread: { threadId: "architect" } }; });
+  commands.threads.architect = { threadId: "architect", status: "completed", activeRunId: null, updatedAt: new Date(Date.now() - 6000).toISOString() };
+  commands.runs.selecting = { run: { runId: "selecting", status: "running", endedAt: null }, steps: [] };
+  const checkout = { worktree: project, branch, at: { head: git(project, "rev-parse", "HEAD"), dirty: 0 } };
+  const turn = architectOf({ runId: "selecting", cwd: project, where: "" }, "the architect", { project, client: "codex", preset: "architect", checkout, next: [] });
+  await turn("select-1", Schema.String, "Select.").run();
+  turn.hinted({ text: "a lead", now: () => Effect.succeed("(none)") });
+  await turn("plan-1", Schema.String, "Plan.\n<hints>\na lead\n</hints>").run();
+  assert.deepEqual(sent[1], ["plan-1", "architect", "Plan.\n<hints>\n(none)\n</hints>"]);
 });
 
 test("planning goes without a hint whose file changed or that a run withdrew", async () => {

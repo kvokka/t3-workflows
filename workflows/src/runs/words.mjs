@@ -6,7 +6,11 @@ import { Tree } from "../git/tree.mjs";
 // checkout since then. `time`: of this word, in milliseconds.
 const Word = Schema.Struct({ run: Schema.String, repo: Schema.optional(Schema.String), at: Schema.optional(Tree), writer: Schema.optional(Schema.String), time: Schema.optional(Schema.Number) });
 const wordOf = (worktree, branch) => T3.store.entry(`checkouts/${encodeURIComponent(branch)}${worktree}`, Word);
-export const lastWord = (worktree, branch) => Effect.map(wordOf(worktree, branch).get, Option.getOrNull);
+// Somebody can have put a checkout of another repository in the place of the one it is about.
+export const lastWord = (worktree, branch) => Effect.map(wordOf(worktree, branch).get, (entry) => {
+  const word = Option.getOrNull(entry);
+  return word?.repo && (commonAt(worktree) ?? word.repo) !== word.repo ? null : word;
+});
 export const forgetWord = (worktree, branch) => wordOf(worktree, branch).delete;
 // The run `id`, whose work needs `branch` in `worktree`, found that at `at`: right after a session or a script of its own, or before the one named
 // `writer` begins there. It says so at once, since somebody can cancel it before its next step.

@@ -45,12 +45,15 @@ for (const [left, leave, ends] of [
   }],
   ["AM new", ({ halves }) => halves("new", "first\n", "second\n"), { "both, one after the other": [both("new"), []], "the first alone": [first("new"), ["new"]], "the second alone": [({ run, save }) => { run("add", "new"); save(); }, ["new"]] }],
   ["MD f", (s) => { s.put("f", "first\n"); s.run("add", "f"); rmSync(s.at("f")); }, { "the first alone": [first("f"), []], "the deletion alone": [all, ["f"]] }],
-  ["RM new", ({ run, put }) => { run("mv", "f", "new"); put("new", `${BASE}five\n`); }, { "all, whose first half is the old file": [all, []], "the new name alone": [first("new"), ["new"]] }],
-  ["RM new", ({ run, halves }) => { run("mv", "f", "new"); halves("new", `${BASE}five\n`, `${BASE}five\nsix\n`); }, { "both, one after the other": [both("new"), []], "the second alone": [all, ["new"]] }],
-  ["RM new", ({ run, halves }) => { run("mv", "f", "new"); halves("new", `${BASE}five\n`, BASE); }, { "the first alone, where the other is the old file": [first("new"), []] }],
+  ["AM new,D. f", ({ run, put }) => { run("mv", "f", "new"); put("new", `${BASE}five\n`); }, { "all, whose first half is the old file": [all, []], "the new name alone": [first("new"), ["new"]] }],
+  ["AM new,D. f", ({ run, halves }) => { run("mv", "f", "new"); halves("new", `${BASE}five\n`, `${BASE}five\nsix\n`); }, { "both, one after the other": [both("new"), []], "the second alone": [all, ["new"]] }],
+  ["AM new,D. f", ({ run, halves }) => { run("mv", "f", "new"); halves("new", `${BASE}five\n`, BASE); }, { "the first alone": [first("new"), ["new"]] }],
+  ["A. copy,M. f", ({ run, put }) => { run("config", "status.renames", "copies"); put("copy", BASE); put("f", `${BASE}five\n`); run("add", "."); }, { "both": [({ save }) => save(), []] }],
   [".D f", ({ at }) => rmSync(at("f")), { "the deletion": [all, []] }],
   ["D. f", ({ run }) => run("rm", "-q", "f"), { "the deletion": [({ save }) => save(), []], "another file there": [(s) => { s.put("f", "another\n"); s.run("add", "f"); s.save(); }, []] }],
-  ["R. new", ({ run }) => run("mv", "f", "new"), { "the new name": [({ save }) => save(), []] }],
+  ["A. new,D. f", ({ run }) => run("mv", "f", "new"), { "the new name": [({ save }) => save(), []] }],
+  // Git takes no name with this from a list of names.
+  ["A. two\nlines", ({ run, put }) => { put("two\nlines", "text\n"); run("add", "."); }, { "the file, and then of its removal": [({ run, save }) => { save(); run("rm", "-q", "two\nlines"); save(); }, []] }],
   [".M f", ({ put }) => put("f", "edited\n"), {
     "the edit": [all, []], "the edit, and then of its reversal": [(s) => { all(s); s.run("revert", "--no-edit", "HEAD"); }, []],
     "another edit": [(s) => { s.put("f", "another\n"); all(s); }, ["f"]], "the edit and another one": [(s) => { all(s); s.put("f", "another\n"); all(s); }, []],
@@ -65,8 +68,9 @@ for (const [left, leave, ends] of [
   [".A new", ({ put, run }) => { put("new", "text\n"); run("add", "-N", "new"); }, { "the file": [all, []] }],
   [".T f", ({ at }) => { rmSync(at("f")); symlinkSync("other", at("f")); }, { "the link": [all, []], "another link": [(s) => { rmSync(s.at("f")); symlinkSync("elsewhere", s.at("f")); all(s); }, ["f"]] }],
   [".M f", ({ at, put }) => { put("f", "edited\n"); chmodSync(at("f"), 0o755); }, { "the text and the mode": [all, []], "the text alone": [(s) => { chmodSync(s.at("f"), 0o644); all(s); }, ["f"]], "the mode alone": [(s) => { s.put("f", BASE); all(s); }, ["f"]] }],
-  // A checkout writes other ends of lines than a commit has. Git finds the rule by the name.
+  // A checkout writes other ends of lines than a commit has, and a person can keep those of the commit. Git finds the rule by the name.
   ["?? über,A. .gitattributes", ({ put, run }) => { put(".gitattributes", "über text eol=crlf\n"); run("add", ".gitattributes"); put("über", "text\r\n"); }, { "the file": [({ run, save }) => { run("add", "."); save(); }, []] }],
+  ["M. f", (s) => { s.put(".gitattributes", "f text eol=crlf\n"); s.run("add", "."); s.save(); s.put("f", "edited\n"); s.run("add", "f"); }, { "the same ends of lines": [({ save }) => save(), []] }],
   // Nothing shows what else is new in a submodule than its commit.
   [".M part", (s) => {
     s.run("-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part"); all(s);

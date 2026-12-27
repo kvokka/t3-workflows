@@ -11,7 +11,7 @@ import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { bytesOf, changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
-import { committed, executable, keptAs, partOf } from "./work.mjs";
+import { committed, executable, keptAs, partOf, stashed } from "./work.mjs";
 
 const S = Schema;
 
@@ -144,21 +144,26 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
 });
 const inCommits = (cwd, parts, from, to) => committed(cwd, parts, from, to, (path) => versionAt(placeOf(cwd, path)));
 const missingFrom = (found, at) => {
-  const now = (found.work ?? []).map(partOf);
+  const now = (found?.work ?? []).map(partOf);
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
   const [any, inFolder, twice] = [now, now.filter(({ gone }) => !gone), now.filter(({ apart }) => apart)].map(pathsOf);
   return (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
 };
 // The uncommitted paths of `at` that the later state `found` has no more, and that no commit on `branch` has since. A deletion of a file has none of
-// its work. Also those with another content in the index than in the folder, where one of the two is left. `time`: only what somebody took away
-// after that.
-export const vanished = (cwd, found, at, branch, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
-  const missing = missingFrom(found, at);
+// its work. Also those with another content in the index than in the folder, where one of the two is left. `cwd`: a checkout of that repository, and the
+// one of the work unless `found` is null. `time`: only what somebody took away there after that. `stashes`: those that can have the work, each with
+// its parents.
+export const vanished = (cwd, found, at, branch, { time = -Infinity, stashes = [] } = {}) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
+  let missing = missingFrom(found, at);
+  for (const { commit, parents } of missing.length ? stashes : []) {
+    const lacking = missingFrom({ work: await stashed(cwd, commit, parents) }, at).map(({ one }) => one);
+    missing = missing.filter(({ one }) => lacking.includes(one));
+  }
   if (!missing.length) return [];
-  const tip = (await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(branch).toString("latin1")}`])).trim() || found.head;
+  const tip = (await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(branch).toString("latin1")}`])).trim() || found?.head || at.head;
   const there = await inCommits(cwd, missing, at.head, tip);
   const gone = [];
-  for (const { one, staged, path } of missing) if (!there.has(one) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
+  for (const { one, staged, path } of missing) if (!there.has(one) && (!found || (staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;
 }));
 // What a person changed in the uncommitted work of `at` beside the commits they made since. `strange`: whether `found` has something else than that

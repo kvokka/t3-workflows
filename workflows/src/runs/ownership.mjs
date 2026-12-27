@@ -168,16 +168,17 @@ export const changedAfter = (worktree, found, at, end, files) => Effect.gen(func
 export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
   const { worktree } = place;
   yield* asLeft(id, privateDir(worktree)); // the script can outlive its worker
-  const found = yield* asLeft(id, onBranch({ ...place, branch: at.branch ?? place.branch }));
+  const found = yield* asLeft(id, onBranch({ ...place, branch: undefined }));
   if (isDeepStrictEqual(found, at)) return found;
   const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, { left: at, current: found });
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
   let why;
-  if (found.head !== at.head && ended === undefined) why = `Expected ${worktree} at ${at.head} after a script, found ${found.head}`;
+  const moved = found.head !== at.head || found.branch !== at.branch;
+  if (moved && ended === undefined) why = `Expected ${worktree} on ${at.branch} at ${at.head} after a script, found ${found.branch} at ${found.head}`;
   else if (ended !== undefined) {
     // A script leaves HEAD alone, and whoever moved it can have moved it back.
-    const change = yield* changedAfter(worktree, found, at, ended, found.head === at.head);
+    const change = yield* changedAfter(worktree, found, at, ended, !moved);
     why = change && `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${change}`;
   } else if (lacks(found, at)) why = `A script in ${worktree} was cut short, and ${gone("there")}, by the script or by somebody else`;
   // Without an uncommitted path nobody has anything to lose there.

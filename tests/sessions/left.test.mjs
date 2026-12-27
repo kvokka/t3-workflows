@@ -158,7 +158,7 @@ test("what changes after the thread of a session did something last belongs to n
       rmSync(join(project, "more"));
     }
     const seen = await again(true);
-    assert.deepEqual([seen.head, seen.branch, seen.dirty], [left, branch, Number(git(project, "status", "--porcelain", "-uall").split("\n").length)], kind);
+    assert.deepEqual([seen.head, seen.branch, seen.dirty], [left, branch, Number(git(project, "status", "--porcelain", "--no-renames", "-uall").split("\n").length)], kind);
   }
 });
 

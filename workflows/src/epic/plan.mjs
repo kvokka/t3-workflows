@@ -48,7 +48,7 @@ export const planOf = (ctx) =>
     if (scouts.stop) return scouts;
     const hints = yield* planningHints({
       branch, task, platform: path,
-      projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo].path })),
+      projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo].path, head: repo === PLATFORM ? turn.left().head : places[repo].base })),
     }, (read) => lookingAt(Effect.all(scouts.selected.map((repo) =>
       asRecorded(run.id, treeOf(ctx, repo), repo === PLATFORM ? turn.left() : { branch, head: places[repo].base, dirty: 0 }))), read));
     turn.hinted(hints);
@@ -72,7 +72,7 @@ export const planOf = (ctx) =>
       draft: (n, found, said) => turn(`plan-${n}`, planResult(found), n > 1
         ? `${said}\n\nGive the plan again, whole, as your result.`
         : fill(prompts.architect, {
-            task, milestone, hints, repos: about(names), digests: scouts.digests(), platform: path, branch, ciCycles, loopReviews,
+            task, milestone, hints: hints.text, repos: about(names), digests: scouts.digests(), platform: path, branch, ciCycles, loopReviews,
             timeout: SESSION_TIMEOUT, quiet: QUIET, commits: commitsOf(EPIC, run.id, issue),
           }) + (input.begun
             ? "\n\nPlan the work that remains. Apply each owner answer to every affected task without quoting the private handoff. " +

@@ -54,7 +54,7 @@ export const architect = (c) =>
     const session = { project: input.project, refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
-      projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.project, worktree })),
+      projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.project, worktree, head: setup.heads[repo] })),
     }, (read) => lookingAt(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
       asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
@@ -92,7 +92,7 @@ export const architect = (c) =>
           : fill(prompts.milestone, {
               goal: input.goal,
               prd: prd ? fill(prompts.prd, { base: setup.bases[PLATFORM] }) : "",
-              hints,
+              hints: hints.text,
               n,
               roadmap: ROADMAP,
               worktree: setup.worktree,

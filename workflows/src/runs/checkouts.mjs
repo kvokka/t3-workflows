@@ -7,12 +7,12 @@ import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
 import { resultIn, tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
-import { git, Tree, vanished } from "../git/tree.mjs";
+import { git, Tree, tree, vanished } from "../git/tree.mjs";
 import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ownership.mjs";
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
-import { lastWord, noted } from "./words.mjs";
+import { lastWord, noted, wordsOn } from "./words.mjs";
 
-export { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
+export { forgetWord, lastWord, noted } from "./words.mjs";
 
 // The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
 // nobody can tell. Each attempt of it has a folder.
@@ -63,16 +63,43 @@ export const leftByChild = (self, child, place, before) => Effect.gen(function* 
   return yield* takenOver(self, place, word && [self, child].includes(word.run) ? word : { run: child, at: before });
 });
 
-// Whether somebody put the work of `branch` into a stash after the last word on it, `time`. A recovery names it like this (`shelve` in
-// program/places.mjs), and a stop can come before its own word.
+// The stashes of the work of `branch` from after the last word on it, `time`. A recovery names them like this (`shelve` in program/places.mjs), and a
+// stop can come before its own word.
 export const stashName = (branch) => `left on ${branch}`;
-export const stashedSince = (worktree, branch, time = Infinity) => Effect.map(git(worktree, "stash", "list", "--format=%ct %gs"), (list) =>
-  list.split("\n").some((line) => line.endsWith(`: ${stashName(branch)}`) && Number(line.split(" ")[0]) * 1000 + 999 >= time));
-// The last word on the work of `branch` in `worktree`, where that left something uncommitted which no stash has; null for none. A loop of an
-// earlier version kept it with its own position.
-export const uncommittedBy = (worktree, branch) => Effect.gen(function* () {
+const stashesSince = (cwd, branch, time = Infinity) => Effect.map(git(cwd, "stash", "list", "--format=%ct %H %P %gs"), (list) => list.split("\n")
+  .filter((line) => line.endsWith(`: ${stashName(branch)}`)).map((line) => line.split(" "))
+  .filter(([seconds]) => Number(seconds) * 1000 + 999 >= time)
+  .map(([, commit, ...more]) => ({ commit, parents: more.slice(0, more.findIndex((word) => !/^[0-9a-f]{40,}$/.test(word))) })));
+// The paths of the uncommitted work in the word `at` that are neither in the checkout, as `found`, nor in a commit on `branch` or in such a stash.
+// `cwd`: a checkout of that repository. `end`: only what went away after that.
+const lackingOf = (cwd, branch, { at, time }, found, end) =>
+  Effect.flatMap(stashesSince(cwd, branch, time), (stashes) => vanished(cwd, found, at, branch, { time: end, stashes }));
+// The last word on the work of `branch` in `worktree`, where that left something uncommitted; null for none. A loop of an earlier version kept it
+// with its own position.
+const uncommittedBy = (worktree, branch) => Effect.gen(function* () {
   const word = (yield* lastWord(worktree, branch)) ?? (yield* earlierWord(worktree, branch));
-  return word?.at?.dirty && !(yield* stashedSince(worktree, branch, word.time)) ? word : null;
+  return word?.at?.dirty ? word : null;
+});
+// The words on the work of `branch` whose checkout has another branch now or has gone from its place, where a part of that work is missing. Each comes
+// with that place, `cwd`, and the checkout `there`. `places`: all checkouts of these repositories, each with its Git folder `repo`, its `path`, and its
+// `branch`.
+export const strayed = (branch, places) => Effect.gen(function* () {
+  const found = [];
+  const words = new Map((yield* wordsOn(branch)).filter(([, { at }]) => at?.dirty));
+  for (const { repo, path } of places) {
+    const word = words.has(path) ? null : yield* uncommittedBy(path, branch);
+    if (word) words.set(path, { ...word, repo });
+  }
+  for (const [cwd, word] of words) {
+    const home = word.repo ?? places.find(({ path }) => path === cwd)?.repo;
+    const own = places.filter(({ repo }) => repo === home);
+    // Whoever takes over the work of the branch looks at the checkout that has it (`takenAway`).
+    const on = own.find((place) => place.branch === branch);
+    if (on?.path === cwd) continue;
+    const { path } = on ?? own[0] ?? {};
+    if (!path || (yield* lackingOf(path, branch, word, on ? yield* tree(path) : null)).length) found.push({ cwd, ...word, there: own.find((place) => place.path === cwd) });
+  }
+  return found;
 });
 const SHOWN = 8000; // characters of a result that `t3 workflow show` gives
 const earlierWord = (worktree, branch) => Effect.gen(function* () {
@@ -98,6 +125,6 @@ export const takenAway = (worktree, branch, found) => Effect.gen(function* () {
   const { run, at, writer } = word;
   // Without a time nobody can tell what that session or script took out itself.
   const end = writer && (yield* Effect.catch(endOf(run, writer), () => Effect.succeed(undefined)));
-  const paths = yield* vanished(worktree, found, at, branch, end ?? undefined);
+  const paths = yield* lackingOf(worktree, branch, word, found, end ?? undefined);
   return paths.length ? { run, at, paths } : null;
 });

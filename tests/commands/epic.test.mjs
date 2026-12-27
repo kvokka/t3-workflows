@@ -169,7 +169,7 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   git(apiRepo, "fetch", "-q", root, "epic/e0");
   writeFileSync(join(apiRepo, "of-api"), "work");
   git(apiRepo, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
-  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more\. Move that back with git worktree move, then run t3 workflow resume run\. If the new epic can go on without the work, first run t3 workflow store set 'accepted\/after-e0\/\w+' true/);
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more\. Move that back with git worktree move, then run t3 workflow resume run\. If the new epic can go on without it, first run t3 workflow store set 'accepted\/after-e0\/\w+' true/);
   assert.equal(startedWith(), undefined);
   git(root, "worktree", "move", moved, lent);
   git(lent, "switch", "-q", "epic/e0");
@@ -181,6 +181,28 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   run(/or run (git .*?), then resume\./.exec(await said()));
   await on("/t3 resume", { seed });
   assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
+  // The place of the moved checkout can get one of another repository.
+  git(lent, "stash", "drop", "-q");
+  writeFileSync(join(lent, "draft"), "work");
+  git(lent, "switch", "-q", "--detach");
+  git(root, "worktree", "move", lent, moved);
+  git(apiRepo, "worktree", "add", "-q", "--detach", lent);
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more/);
+  git(apiRepo, "worktree", "remove", lent);
+  // Nor does a stash of something else have the draft, in whichever checkout of the branch.
+  const second = join(home, "o", "second");
+  git(root, "worktree", "add", "-q", second, "epic/e0");
+  writeFileSync(join(second, "notes"), "other work");
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths/);
+  git(second, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths/);
+  git(second, "stash", "drop", "-q");
+  // Whoever moves the checkout on its branch takes the work along.
+  git(root, "worktree", "remove", second);
+  git(moved, "switch", "-q", "epic/e0");
+  await assert.rejects(on("/t3 resume", { seed }), /^Error: Uncommitted changes in \S+elsewhere on epic\/e0/);
+  git(root, "worktree", "move", moved, lent);
+  git(lent, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
   // The stash has it, wherever the checkout goes then.
   git(root, "worktree", "move", lent, moved);
   await on("/t3 resume", { seed });
@@ -207,13 +229,18 @@ test("the errors of a resume about a checkout that somebody had lent settle a co
   assert.throws(() => git(lent, "merge", "-q", "epic/other"));
   writeFileSync(join(lent, `draft-${process.env.NPM_TOKEN}`), "work");
   const said = () => on("/t3 resume").then(assert.fail, ({ message }) => message);
-  assert.match(await said(), /^Git stashes nothing in \S+lent conflict beside the conflicts in guide\. Resolve them and stage these files, then resume the run$/);
-  writeFileSync(join(lent, "guide"), "settled");
+  const run = (command) => execFileSync("sh", ["-ec", command[1]], { stdio: "pipe" });
+  const conflict = await said();
+  assert.match(conflict, /^Nobody has ended the merge in \S+lent conflict\. Resolve the conflicts in guide and stage these files\. Then run git .* to take it back, then resume the run$/);
+  // Whoever takes their own side leaves nothing for a stash, and the merge is still there.
+  git(lent, "checkout", "-q", "--ours", "guide");
   git(lent, "add", "guide");
+  run(/^Nobody has ended the merge in \S+lent conflict\. Run (git .*?) to end it,/.exec(await said()));
+  assert.equal(git(lent, "rev-list", "--count", "--merges", "HEAD"), "1");
   const next = await said();
   assert.match(next, /\?\? draft-\[secret\]/);
   assert.doesNotMatch(next, /synthetic-name/);
-  execFileSync("sh", ["-ec", /or run (git .*?), then resume\./.exec(next)[1]], { stdio: "pipe" });
+  run(/or run (git .*?), then resume\./.exec(next));
   await on("/t3 resume");
   assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
 });

@@ -2,6 +2,7 @@
 // was uncommitted, and where their loops stood. And a checkout brought back to the program's branch without losing any.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { startedBy, wordKey } from "../support/records.mjs";
@@ -78,11 +79,29 @@ test("an attempt stopped in the middle of a merge with a conflict keeps its chec
   assert.throws(() => s.git("merge", program));
   s.write("untracked", "work");
   const [conflicts, conflict] = [s.git("ls-files", "--unmerged"), s.file()];
-  await assert.rejects(home(s.path, program, ["epic/11111111"], "next").run(), /Git stashes nothing in \S+store beside the conflicts in f$/);
+  await assert.rejects(home(s.path, program, ["epic/11111111"], "next").run(), /Nobody has ended the merge in \S+store$/);
   assert.equal(s.git("ls-files", "--unmerged"), conflicts);
   assert.equal(s.file(), conflict);
   assert.equal(s.git("branch", "--show-current"), "epic/11111111");
   assert.equal(s.git("stash", "list"), "");
+});
+
+test("a checkout goes home once a merge there has ended, also where its result has no change", async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.write("f", "roadmap");
+  s.git("commit", "-qam", "roadmap");
+  s.git("switch", "-q", "epic/11111111");
+  assert.throws(() => s.git("merge", program));
+  s.git("checkout", "-q", "--ours", "f");
+  s.git("add", "f");
+  assert.equal(s.git("status", "--porcelain"), "");
+  const go = () => home(s.path, program, ["epic/11111111"], "next").run();
+  const { message, advice } = await go().then(assert.fail, (cause) => cause);
+  assert.match(message, /^Nobody has ended the merge in \S+store$/);
+  execFileSync("sh", ["-ec", /^Run (git .*?) to end it,/.exec(advice)[1]], { stdio: "pipe" });
+  await go();
+  assert.equal(s.git("branch", "--show-current"), program);
 });
 
 test("staged, unstaged and untracked edits go to a stash that restores them, named with its branch even after an attempt that took nothing over", async () => {

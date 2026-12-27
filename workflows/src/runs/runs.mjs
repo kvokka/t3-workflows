@@ -240,18 +240,19 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
 // beside its log (`traceOf`). So the step says right before the shell where that log goes and how the checkout stands (`starting`), and
 // right after it how the script left that (`ended`). An attempt whose shell still waits can begin its script later, so all of them stay.
 // `begun`: the log of the last script that has. `at`: the checkout by the last of these words, and `over` where that came after a script. `first`: the
-// checkout before the first script.
+// checkout before the first script. `ran`: how the last one ended, where the step saw that.
 const scripts = (id) => `scripts/${id}/`;
-const Script = S.Struct({ logs: S.Array(S.String), first: S.optional(Tree), at: S.optional(Tree), over: S.optional(S.Boolean) });
+const Script = S.Struct({ logs: S.Array(S.String), first: S.optional(Tree), at: S.optional(Tree), over: S.optional(S.Boolean),
+  ran: S.optional(S.Struct({ code: S.Number, timedOut: S.Boolean, seconds: S.Number })) });
 export const scriptOf = (id, name) => Effect.gen(function* () {
   const entry = T3.store.entry(scripts(id) + name, Script);
-  const { logs, first, at, over } = Option.getOrNull(yield* entry.get) ?? { logs: [] };
+  const { logs, first, at, over, ran } = Option.getOrNull(yield* entry.get) ?? { logs: [] };
   let begun;
   for (const log of logs) if ((yield* traceOf(log)).begun) begun = log;
   return {
-    begun, first, at, over,
+    begun, first, at, over, ran,
     starting: (log, at, first) => entry.set({ logs: [...logs, log], first, at }),
-    ended: (log, at, first) => entry.set({ logs: [...logs, log], first, at, over: true }),
+    ended: (log, at, first, { code, timedOut, seconds }) => entry.set({ logs: [...logs, log], first, at, over: true, ran: { code, timedOut, seconds } }),
   };
 });
 // The checkouts as the look after the session `name` found them, from before T3 has the result of that look. A second one compares.

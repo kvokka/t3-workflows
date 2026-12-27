@@ -56,21 +56,12 @@ export const optional = (cause) => {
 // Git would write the index otherwise, whose time tells whether somebody changed it.
 export const STATUS = ["--no-optional-locks", "status", "--untracked-files=all"];
 // With `-z`, which leaves the names of files as they are. The settings of a person can keep Git from telling a change: of a file
-// that got its old time and size back, or in a submodule.
-export const TREE_STATUS = ["-c", "core.trustctime=true", "-c", "core.checkStat=default", ...STATUS, "--ignore-submodules=none", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
-// The uncommitted paths in that status, each with what Git says of it. The old name of a renamed file stands in a row of its
-// own (`from`).
-const FIELDS = { 1: 8, 2: 9, u: 10, "?": 1 }; // those before the path, by the kind of the row
+// that got its old time and size back, or in a submodule. A renamed file is a new one and a removed one, whatever a person sets.
+export const TREE_STATUS = ["-c", "core.trustctime=true", "-c", "core.checkStat=default", ...STATUS, "--ignore-submodules=none", "--no-renames", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z"];
+// The uncommitted paths in that status, each with what Git says of it.
+const FIELDS = { 1: 8, u: 10, "?": 1 }; // those before the path, by the kind of the row
 export const changedIn = (stdout) => {
-  const paths = [];
-  const rows = stdout.split("\0");
-  for (let i = 0; i < rows.length; i++) {
-    const [kind] = rows[i];
-    if (!Object.hasOwn(FIELDS, kind)) continue;
-    const one = { row: rows[i], path: rows[i].split(" ").slice(FIELDS[kind]).join(" ") };
-    paths.push(kind === "2" ? { ...one, from: rows[++i] } : one);
-  }
-  return paths;
+  return stdout.split("\0").filter((row) => Object.hasOwn(FIELDS, row[0])).map((row) => ({ row, path: row.split(" ").slice(FIELDS[row[0]]).join(" ") }));
 };
 export const textOf = (bytes) => Buffer.from(bytes, "latin1").toString();
 export const stateOf = (stdout, cwd) => {
@@ -114,7 +105,9 @@ export const isCommitted = async (cwd, commit, file) => {
   if (!there || !mode) return !there && !mode;
   const blobs = [await line(cwd, ["rev-parse", `${commit}:${file}`])];
   if (mode === "120000") blobs.push((await bytesOf(cwd, ["cat-file", "--batch-check=%(objectname)", "--follow-symlinks"], { input: `${commit}:${file}\n` })).trim());
-  return blobs.includes(await line(cwd, ["hash-object", `--path=${relative(root, there)}`, "--", there]));
+  // Git keeps the ends of lines that a commit already has, though a later rule wants others.
+  for (const how of ["--no-filters", `--path=${relative(root, there)}`]) if (blobs.includes(await line(cwd, ["hash-object", how, "--", there]))) return true;
+  return false;
 };
 
 // A missing file or parent is fine. A link can turn a later write into a change of another file or checkout, even when

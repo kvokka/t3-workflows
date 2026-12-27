@@ -197,6 +197,31 @@ test("a recovery misses a lost edit also from another branch, whose commits have
   assert.equal(await gone("milestone"), null);
 });
 
+test("a checkout of another repository in the same place lacks nothing of the work of the first one", async () => {
+  const [first, other, spot] = [worktree, repo("other"), join(dir, "spot")];
+  git(first, "worktree", "add", "-q", "-b", "work", spot);
+  worktree = spot;
+  put("draft");
+  await noted("one", place({ branch: "work" }), await now()).run();
+  rmSync(join(spot, "draft"));
+  assert.deepEqual(await gone("work"), ["draft"]);
+  git(first, "worktree", "remove", spot);
+  git(other, "worktree", "add", "-q", "-b", "work", spot);
+  assert.deepEqual([await gone("work"), await word("work")], [null, null]);
+});
+
+test("a recovery asks about work whose commit Git has no more", async () => {
+  git(worktree, "commit", "-q", "--allow-empty", "-m", "feat: work");
+  put("draft");
+  await noted("one", place(), await now()).run();
+  git(worktree, "add", "draft");
+  git(worktree, "commit", "-q", "--amend", "--no-edit");
+  assert.deepEqual(await gone(), null);
+  git(worktree, "reflog", "expire", "--expire=now", "--all");
+  git(worktree, "gc", "-q", "--prune=now");
+  assert.deepEqual(await gone(), ["draft"]);
+});
+
 test("a recovery looks for the work on the branch that needs it, also where the session had left another one", async () => {
   git(worktree, "switch", "-qc", "aside");
   put("f", "edited\n");
@@ -249,6 +274,35 @@ test("a recovery misses staged work that somebody only took out of the index", a
   git(worktree, "reset", "-q");
   accept(await said(take()));
   assert.equal((await take()).dirty, 2);
+});
+
+test("a stash with the name of the work has only what lay in the checkout then, each text of the index and the folder on its own", async () => {
+  const stash = (...paths) => git(worktree, "stash", "push", "-q", "--include-untracked", "--message", "left on main", ...paths);
+  put("draft");
+  put("notes");
+  put("both", "staged\n");
+  put("f", "staged\n");
+  git(worktree, "add", "both", "f");
+  put("both", "working\n");
+  put("f", "working\n");
+  await noted("one", place(), await now()).run();
+  renameSync(join(worktree, "draft"), join(dir, "draft"));
+  git(worktree, "add", "both"); // the text of the index is gone
+  stash();
+  assert.deepEqual((await gone()).sort(), ["both", "draft"]);
+  renameSync(join(dir, "draft"), join(worktree, "draft"));
+  stash();
+  assert.deepEqual(await gone(), ["both"]);
+  put("both", "staged\n");
+  git(worktree, "add", "both");
+  put("both", "working\n");
+  stash();
+  assert.equal(await gone(), null);
+  // One of an unrelated file has nothing of it, and an edit of a person stays an edit.
+  git(worktree, "stash", "clear");
+  put("other");
+  stash();
+  assert.deepEqual((await gone()).sort(), ["both", "draft", "f", "notes"]);
 });
 
 test("a stash with the name of the work says that nothing of it is missing, as long as it came after the last word", async () => {

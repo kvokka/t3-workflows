@@ -1,4 +1,5 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
+import { createHash } from "node:crypto";
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
@@ -11,7 +12,8 @@ import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
 
 const LIMIT = 120_000; // the characters T3 takes in a message, the header among them
-const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.String }, inputFile(runId, text));
+// A later attempt can have another text, so the step is of this one.
+const save = (runId, name, text) => step(`brief-${name}/${createHash("sha256").update(text).digest("hex").slice(0, 8)}`, { returns: Schema.String }, inputFile(runId, text));
 
 // The first lines of a new session select its laws in Engineering Principles (standards/t3-workflows.md there) and the
 // revisions of the other repositories. Without the plugin they are two lines nobody reads. A thread that goes on keeps
@@ -49,17 +51,23 @@ const found = (runId, { at, since, ...place }) => Effect.gen(function* () {
 });
 // `read(at)` reads files of that worktree before the session starts, such as for its brief.
 export const readingFor = (runId, checkout, read) => lookingAt(found(runId, checkout), read);
-// The last look before the session `name` starts: the commit it gets.
-const Look = Schema.Struct({ id: Schema.String, head: Schema.String });
-const standsIn = (runId, name, checkout, writes) => Effect.gen(function* () {
+// The last look before the session `name` starts. Gives what then holds of the hints in its brief, `hinted` (`attempt`).
+const Look = Schema.Struct({ id: Schema.String, hints: Schema.optional(Schema.String) });
+const standsIn = (runId, name, checkout, writes, hinted) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.map(writes ? Effect.tap(found(runId, checkout), (now) => noted(runId, checkout, now, name)) : found(runId, checkout), ({ head }) => ({ id, head }));
+  const look = Effect.gen(function* () {
+    const since = Date.now();
+    const now = yield* found(runId, checkout);
+    if (writes) yield* noted(runId, checkout, now, name);
+    return { id, ...(hinted && { hints: yield* hinted.now({ ...now, worktree: checkout.worktree }, since) }) };
+  });
   const seen = yield* step(`${name}/checkout`, { returns: Look, retry: READ_RETRY }, look);
-  if (seen.id === id || begun.has(name)) return seen.head;
+  if (seen.id === id || begun.has(name)) return seen.hints;
   // The run can have paused after the look and before T3 started the session.
   return (yield* step(`${name}/checkout/${id}`, { returns: Look, retry: READ_RETRY },
-    Effect.flatMap(startedSessions(runId), (started) => started.includes(name) ? Effect.succeed({ id, head: seen.head }) : look))).head;
+    Effect.flatMap(startedSessions(runId), (started) => started.includes(name) ? Effect.succeed({ ...seen, id }) : look))).hints;
 });
+const hintsBlock = (text) => `<hints>\n${text}\n</hints>`;
 // The worktree as the session `name` left it, whose thread did something last at `over`. Until its end every change counts as
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
@@ -99,15 +107,16 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
 // `checkout`: the worktree it is about, as `standsIn` takes it. The result of a session that writes there has the tree as it
 // left it (`left`). `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the
-// logs. A brief that does not fit is shortened if that helps. If not, the session gets the original in a file. `hinted`: the hints in the brief of a
-// session that writes, `{ text, head }`. They hold for that commit, and a person can have added one before the session starts.
+// logs. A brief that does not fit is shortened if that helps. If not, the session gets the original in a file. `hinted`: the hints in the brief, `text`, and
+// what holds of them later, `now` (hints/hints.mjs).
 export const attempt = (runId, name, { next, checkout, reads, client, preset, refs, compact, brief, hinted, thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
-  if (checkout && reads) yield* standsIn(runId, name, checkout);
+  if (!brief.includes(hintsBlock(hinted?.text))) hinted = undefined;
+  let hints = checkout && reads ? yield* standsIn(runId, name, checkout, false, hinted) : undefined;
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
-  const told = (head) => Effect.gen(function* () {
-    const current = (text) => hinted && head !== hinted.head ? text.replace(`<hints>\n${hinted.text}\n</hints>`, "<hints>\n(none)\n</hints>") : text;
+  const told = () => Effect.gen(function* () {
+    const current = (text) => hints === undefined ? text : text.replace(hintsBlock(hinted.text), () => hintsBlock(hints));
     const whole = current(brief);
     if (fits(whole)) return whole;
     const short = compact && current(compact());
@@ -140,8 +149,8 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     earlier = yield* leftBy(runId, before, { ...checkout, at: from, since: undefined }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
-  const head = writes ? yield* standsIn(runId, name, checkout, true) : hinted?.head;
-  let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + (yield* told(head)) });
+  if (writes) hints = yield* standsIn(runId, name, checkout, true, hinted);
+  let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + (yield* told()) });
   executionOf(runId).begun.add(name);
   // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
   // can read a brief or a revision file, which go with the run.

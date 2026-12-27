@@ -12,6 +12,7 @@ after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 mkdirSync(tmp);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
+const { beginExecution, endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { handoff } = await import("../../workflows/src/loop/history.mjs");
 const { persist, tooLarge } = await import("../../workflows/src/sessions/persist.mjs");
@@ -41,6 +42,40 @@ test("a new session starts with its preset and the revisions it works with, and 
   ]) {
     const { given } = await asked({ ...options, brief: "Paint it.", timeout: "1 hour" });
     assert.deepEqual(given, { brief, timeout: "1 hour" });
+  }
+});
+
+test("a session gets the hints of its brief as they hold at its start, also in the file for a long one and in a thread that has begun", async (t) => {
+  t.after(() => { delete commands.threads.writer; commands.runs = {}; });
+  const worktree = repo("hinted"), at = { head: git(worktree, "rev-parse", "HEAD"), dirty: 0 };
+  const block = (text) => `<hints>\n${text}\n</hints>`;
+  let holds = "a lead";
+  const hinted = { text: "a lead", now: () => Effect.succeed(holds) };
+  for (const more of [{ preset: "coder" }, { thread: { threadId: "writer" } }]) for (const long of [false, true]) for (const stop of [false, true]) {
+    holds = "a lead";
+    const id = `hinted-${++runs}`, history = replay(), sent = [];
+    T3.agent = history.agent((_, { brief }) => {
+      sent.push(brief);
+      return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+    });
+    commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, updatedAt: new Date(Date.now() - 6000).toISOString() };
+    commands.runs[id] = { run: { runId: id, status: "running", endedAt: null }, steps: [] };
+    const brief = `Paint it.\n${block("a lead")}${long ? "x".repeat(MOST) : ""}`;
+    beginExecution(id);
+    const go = () => history.run(attempt(id, "coder-1", { client: "codex", ...more, project: worktree, checkout: { worktree, branch: "main", at }, brief, hinted }));
+    if (stop && long) {
+      // The run stops after it has saved the brief, and the hint ends before it goes on.
+      const { agent } = T3;
+      T3.agent = Object.assign(() => Effect.fail(new Error("the server stopped")), { try: () => Effect.fail(new Error("the server stopped")) });
+      await assert.rejects(go(), /the server stopped/);
+      T3.agent = agent;
+      beginExecution(id);
+    }
+    holds = stop ? "(none)" : "a lead";
+    await go();
+    const text = long ? readFileSync(fileIn(sent[0]), "utf8") : sent[0];
+    endExecution(id);
+    assert.ok(text.includes(block(holds)) && (!stop || !text.includes("a lead")), `${JSON.stringify(more)} ${long} ${stop}`);
   }
 });
 

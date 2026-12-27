@@ -58,6 +58,16 @@ test("a gate is the committed one in each form that Git gives its file in a chec
     }
     assert.equal(git(path, "status", "--porcelain"), "", name);
     assert.equal(await gateIn(path, head, true), "make check", name);
+    // A rule that came later leaves the ends of lines that a commit has.
+    if (name === "a keyword") {
+      write(`${JSON.stringify({ scripts: [ci] })}\r\n`);
+      writeFileSync(join(path, ".gitattributes"), "");
+      git(path, "-c", "core.autocrlf=false", "commit", "-qam", "other ends");
+      writeFileSync(join(path, ".gitattributes"), "* text=auto\n");
+      git(path, "commit", "-qam", "a rule");
+      assert.equal(git(path, "status", "--porcelain"), "");
+      assert.equal(await gateIn(path, "HEAD", true), "make check");
+    }
     if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
   }
 });

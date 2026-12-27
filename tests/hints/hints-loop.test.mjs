@@ -139,29 +139,38 @@ test("a hint waits for the commit that its session saw, also where somebody move
   }
 });
 
-test("a coder that starts at a later commit than the lookup of its hints gets none of them", async () => {
+test("a session gets the hints that hold at its start, whatever comes between the lookup and that", async () => {
   T3.ask = () => Effect.succeed({ value: { choice: "again" } });
-  for (const later of [false, true]) {
+  // While a session waits, somebody can change the cited file, or withdraw the hint. A hint can also end. Another commit changes nothing for it.
+  const waits = {
+    nothing: () => {}, "another commit": () => { write("other", "text"); commit("docs: other"); },
+    "the file": () => { write(report.files[0], "changed script and no evidence here"); commit("chore: change the script"); },
+    withdrawal: () => { const [[key, value]] = [...records].filter(([, { notes }]) => notes); records.set(key, { ...value, notes: value.notes.map((n) => ({ ...n, withdrawn: [{ head: n.head, branch: n.branch }] })) }); },
+    time: () => { const [[key, value]] = [...records].filter(([, { notes }]) => notes); records.set(key, { ...value, notes: value.notes.map((n) => ({ ...n, at: n.at - 50 * 3600000, expires: Date.now() - 1 })) }); },
+  };
+  for (const [what, wait] of Object.entries(waits)) for (const role of ["coder-1-again", "reviewer-1"]) {
+    if (role === "reviewer-1" && /file|commit/.test(what)) continue; // nobody moves the branch before a review
+    const ends = !["nothing", "another commit"].includes(what);
     stage();
     assert.equal((await learn(session("before"), [report])).accepted, 1);
     const history = replay();
     play({ "coder-1": { outcome: "failed", reason: "the agent could not be started: no seat" }, "coder-1-again": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) }, history);
-    if (later) beforeStep("coder-1-again/checkout", () => { write(report.files[0], "changed script and no evidence here"); commit("chore: change the script"); });
-    await history.run(loop.body({ project, task }, { id: `queued-${later}` }));
+    beforeStep(`${role}/checkout`, wait);
+    await history.run(loop.body({ project, task }, { id: `queued-${what}-${role}`.replaceAll(" ", "-") }));
     assert.match(briefs["coder-1"], /Use the acceptance task for integration filters/);
-    if (later) assert.match(briefs["coder-1-again"], /<hints>\n\(none\)\n<\/hints>/);
-    else assert.match(briefs["coder-1-again"], /Use the acceptance task for integration filters/);
+    if (ends) assert.match(briefs[role], /<hints>\n\(none\)\n<\/hints>/, `${what} ${role}`);
+    else assert.match(briefs[role], /Use the acceptance task for integration filters/, `${what} ${role}`);
   }
 });
 
 test("a lookup and its hints are for the commit that the run knows", async () => {
   assert.equal((await learn(session("before"), [report])).accepted, 1);
   const at = { head: git(project, "rev-parse", "HEAD"), branch: "main", dirty: 0 };
-  const hintsAt = (head) => session("reader").recall("reviewer-1", {}, (read) => read({ ...at, head })).run();
-  assert.equal((await hintsAt(at.head)).head, at.head);
+  const hintsAt = async (head) => (await session("reader").recall("reviewer-1", {}, (read) => read({ ...at, head })).run()).text;
+  assert.match(await hintsAt(at.head), /Use the acceptance task/);
   write("other", "text");
   commit("chore: another commit");
-  assert.deepEqual(await hintsAt(at.head), { text: "(none)", head: undefined });
+  assert.equal(await hintsAt(at.head), "(none)");
 });
 
 test("a file that somebody had there during a lookup chooses no hint, neither for a coder nor for a reviewer", async () => {

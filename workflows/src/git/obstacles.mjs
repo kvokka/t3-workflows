@@ -92,7 +92,7 @@ const nothingHidden = async (cwd, kinds, paths) => {
 };
 // The uncommitted paths, each with the two letters of Git for the index and the folder and the modes there. Without a look for renames each
 // path has a row of its own.
-const rowsIn = async (cwd, env) => changedIn(await bytesOf(cwd, [...TREE_STATUS, "--no-renames"], { env })).map(({ row, path }) => {
+const rowsIn = async (cwd, env) => changedIn(await bytesOf(cwd, TREE_STATUS, { env })).map(({ row, path }) => {
   if (row[0] === "?") return { path, state: "?" };
   const [, state, , inHead, inIndex, inFolder] = row.split(" ", 6);
   return { path, state, inHead, inIndex, inFolder };
@@ -105,11 +105,20 @@ const intendedIn = async (cwd) => {
   const added = new Set(fields(await bytesOf(cwd, ["ls-tree", "-r", "-z", "--name-only", tree])));
   return (await indexOf(cwd)).filter((path) => !added.has(path));
 };
+// A merge that nobody has ended keeps Git from another branch and, with a conflict, from a stash. A stash of the rest would forget the other side.
+const BEGUN = { MERGE_HEAD: ["merge", "commit --no-edit"], CHERRY_PICK_HEAD: ["cherry-pick", "cherry-pick --continue"], REVERT_HEAD: ["revert", "revert --continue"] };
+const nothingBegun = async (cwd) => {
+  const conflicts = fields(await bytesOf(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]));
+  const first = conflicts.length ? `Resolve the conflicts in ${conflicts.map(nameOf).join(", ")} and stage these files. Then run` : "Run";
+  for (const [file, [what, end]] of Object.entries(BEGUN))
+    if (await bytesOf(cwd, ["rev-parse", "--verify", "--quiet", file], { most: 1 }))
+      refuse(`Nobody has ended the ${what} in ${cwd}`, `${first} git -C ${quoted(cwd)} ${end} to end it, or git -C ${quoted(cwd)} ${what} --abort to take it back`);
+  if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
+};
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
 // index and the files back. `other`: a person makes the stash, so the index stays as it is.
 export const beforeStash = async (cwd, { other } = {}) => {
-  const conflicts = fields(await bytesOf(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]));
-  if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
+  await nothingBegun(cwd);
   await nothingHidden(cwd, "h");
   // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
   const [own, index] = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "index"])).split("\n");
@@ -229,6 +238,7 @@ export const beforeRemoval = async (cwd) => {
 // Before a clean checkout goes to the tree or commit `to`. `along`: Git moves each submodule along, and writes over what that ignores. By default
 // the setting of a person says so. It holds for the submodules of a submodule too.
 export const beforeMove = async (cwd, to, along) => {
+  await nothingBegun(cwd);
   const changes = fields(await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD", to, "--"]));
   await nothingHidden(cwd, "hS", new Set(changes.filter((_, i) => i % 2)));
   const known = new Set(await indexOf(cwd));
