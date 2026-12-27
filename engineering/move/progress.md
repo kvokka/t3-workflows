@@ -34,6 +34,8 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `59a0da5` | A stash took a file that Git ignores under the name of a tracked one. A task in `/t3 resume` lost its writer |
 | `10c2653` | A dropped milestone couldn't go home after the commit that its error asked for |
 | `295a30b` | A program couldn't go on after a loop that had ended before its first session. An epic planned before it found that a member takes no push |
+| `acb1b29` | A program published a commit that its architect had made and the run had refused. No session got a comment that a person had put back to an earlier text |
+| `6c741d5` | A switch of a worktree with submodules broke the folder of another worktree |
 
 ### Next
 

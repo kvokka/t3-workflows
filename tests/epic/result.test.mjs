@@ -16,7 +16,6 @@ const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { declare, seenBy } = await import("../../workflows/src/loop/board.mjs");
 
-const names = ["platform", "api", "web"];
 // The platform's CI fails on a decision that says so.
 const gate = '{"scripts":[{"name":"ci","command":"if grep -qx red engineering/decisions.md; then exit 42; fi"}]}';
 const head = (path) => git(path, "rev-parse", "HEAD");
@@ -35,12 +34,13 @@ const answer = (value) => ({ outcome: "done", value });
 // The epic `id`, with a task for each of `jobs`. `plans[name]` is what the architect does in its session of that name,
 // given its brief. `loop` is what a loop does in its repository, which may differ from a passed result in the fields it
 // returns. `summary` is what happens while the summary is written, and `ask` is the owner's answer.
-const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commit(path, "feature"); }, summary, ask } = {}) => {
+const stage = (t, id, { members = ["api", "web"], jobs = [members[0]], plans = {}, loop = ({ path }) => { commit(path, "feature"); }, summary, ask } = {}) => {
   const { repo, cleanup } = sandbox("epic-result");
   t.after(cleanup);
   records.clear();
+  const names = ["platform", ...members];
   const places = Object.fromEntries(names.map((name) => [name, repo(name, {
-    files: { "t3.json": name === "platform" ? gate : GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf("api", "web") }) },
+    files: { "t3.json": name === "platform" ? gate : GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }) },
   })]));
   const bases = Object.fromEntries(names.map((name) => [name, head(places[name])]));
   const { agent, journal, run } = replay();
@@ -60,7 +60,7 @@ const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commi
       title: "Build", shared: "", criteria: ["built"], seams: [], repos: jobs.map((repo) => ({ repo, task: "build", done: "works" })),
     });
   });
-  T3.ask = () => ask ? Effect.succeed({ value: ask }) : assert.fail("the owner is asked");
+  T3.ask = (name) => ask ? Effect.sync(() => ({ value: typeof ask === "function" ? ask(name) : ask })) : assert.fail("the owner is asked");
   T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
   T3.start = fakeStart(async ({ name }, input, { key }) => {
     const { repo } = input.parent.epic;
@@ -229,6 +229,37 @@ test("without more rounds for a loop that did not pass, the epic goes on to fail
     assert.deepEqual([result().disposition, result().outcome], [disposition, outcome]);
     // Its branch keeps the work.
     assert.equal(headsOf(result()).api, head(api));
+  }
+});
+
+test("a loop that answered or took in a request and did not pass goes to the owner as well, who can give it more rounds or end the epic", async (t) => {
+  for (const [at, failing] of [["build-requests-1", "web"], ["build-answers-1", "api"]]) for (const choice of ["more", "go on", "stop"]) {
+    const id = `${at.slice(6, 8)}${choice.replace(" ", "-")}`;
+    const asked = [];
+    const { loops, run, result } = stage(t, id, {
+      jobs: ["api", "web"], ask: (name) => { asked.push(name); return { choice, reason: "Mend it." }; },
+      loop: async ({ repo, wave }) => {
+        const { rows } = await seenBy(id, repo).run();
+        if (repo === "api") await declare(id, repo, [{ id: "color", to: "web", need: "blue", why: "theme" }], [], rows).run();
+        else if (wave === "build-requests-1") await declare(id, repo, [], [{ from: "api", id: "color", status: "done", note: "ready" }], rows).run();
+        if (wave === at) return { disposition: "stopped", outcome: "review limit" };
+      },
+    });
+    if (choice === "stop") await assert.rejects(run(), { message: "the owner ended the run after the loops" });
+    else await run();
+    assert.deepEqual(asked, ["owner-1"], id);
+    const more = loops.find(({ wave }) => wave === `${at}-more-1`)?.parent;
+    assert.deepEqual([more?.epic.repo, more?.followUps.at(-1)], choice === "more" ? [failing, { source: "owner", text: "Mend it." }] : [undefined, undefined], id);
+    assert.deepEqual([result().disposition, result().outcome], { more: ["passed", "the loops passed"], "go on": ["failed", `the loops of ${failing} did not pass`],
+      stop: ["stopped", "the owner ended the run after the loops"] }[choice], id);
+  }
+});
+
+test("a member can have the name of a wave of loops, with a task of the plan or without one", async (t) => {
+  for (const jobs of [["build"], ["web"]]) {
+    const { loops, run, result } = stage(t, `in-${jobs[0]}`, { members: ["build", "web"], jobs });
+    await run();
+    assert.deepEqual([result().disposition, loops.map(({ parent }) => parent.epic.repo)], ["passed", jobs]);
   }
 });
 
@@ -424,7 +455,7 @@ const long = (t, id) => {
   });
 };
 // Nothing of the scouts works in a worktree of the run, and they work side by side.
-const SCOUTS = /^(?:laws-|scout-)/;
+const SCOUTS = /^(?:laws\/|scout-)/;
 
 test("an epic goes on without a question after a stop at each of its steps", async (t) => {
   const s = long(t, "stops");

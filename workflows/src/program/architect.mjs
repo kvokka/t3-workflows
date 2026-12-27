@@ -68,7 +68,9 @@ export const architect = (c) =>
     }, (read) => lookingAt(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
       asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
-    const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
+    const answers = []; // what the owner answered in T3 on this milestone, for the reviewers
+    const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where,
+      heard: (_, word) => Effect.sync(() => { answers.push(`- the owner, after a session gave no result: ${word}`); }) };
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
@@ -98,7 +100,6 @@ export const architect = (c) =>
     // plan is: nothing else reads it before it is built.
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
     const reviewers = setup.loop ? (input.planReviewers ?? [{}]).map((choice) => sessionOf(settings, "plan_reviewer", choice)) : [];
-    const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
     const execution = (draft) => setup.loop && milestonePlan(input, draft);
     // What the reviewers left goes with the task to its builders, and with it onto the milestone's issue.
     const taskOf = (draft, found) => [draft.task, remarksOf(found)].filter(Boolean).join("\n\n");

@@ -3,15 +3,17 @@
 // from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { publicStep } from "../engine/links.mjs";
 import { notify } from "../engine/notices.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { pairText, Published } from "../evidence/comparison.mjs";
+import { tipOf } from "../git/source.mjs";
 import { acknowledge, comment, commented, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, pullRequest, push, setPulls } from "../github/pulls.mjs";
+import { delivery, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
 import { questions } from "../github/questions.mjs";
 import { PLATFORM } from "../project/platform.mjs";
+import { ancestor } from "../runs/ownership.mjs";
 import { verifyGoal } from "./completion.mjs";
 import { milestoneLinks } from "./told.mjs";
 
@@ -25,13 +27,19 @@ export const reporting = (c) => {
   const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.project, of, { status: to }));
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push of what the run
-  // accepted last (`c.accepted`).
+  // accepted last (`c.accepted`). Before that, the program's branch can hold a commit that an earlier run refused, and origin has all that one accepted.
+  const known = (name, path) => Effect.gen(function* () {
+    const start = c.setup.planning[name];
+    const tip = yield* tryPromise(() => tipOf(path, branch));
+    return tip && (yield* ancestor(path, start, tip)) ? tip : start;
+  });
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
       for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
-          const head = published ? published.find((r) => r.repo === name)?.head : (goal?.heads ?? c.accepted ?? c.setup.heads)[name];
+          const accepted = goal?.heads ?? c.accepted;
+          const head = published ? published.find((r) => r.repo === name)?.head : accepted ? accepted[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
           const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));
@@ -41,6 +49,13 @@ export const reporting = (c) => {
       }
       return pushed;
     });
+  // What the reviewer of the goal saw: the history of the milestones, with the proof of that time, and the branches.
+  const unchanged = (goal, proof) => Effect.gen(function* () {
+    const current = yield* milestoneLinks(input.project, issue, id, n - 1, true, identity);
+    if (current.proof !== proof)
+      return yield* Effect.fail(new Error(`Milestone history changed on ${issue}. Check the closing records before retrying delivery.`));
+    yield* verifyGoal(c, goal);
+  });
   // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
   // reached; the list of them, for the issue, the owner notice.
   const deliver = (tag, { published, goal, shown, messages } = {}) =>
@@ -95,10 +110,7 @@ export const reporting = (c) => {
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
           const latest = yield* unread(input.project, issue, run.id, shown);
           if (latest.comments.length) return latest;
-          const current = yield* milestoneLinks(input.project, issue, id, n - 1, true, identity);
-          if (current.proof !== listed.value.proof)
-            return yield* Effect.fail(new Error(`Milestone history changed on ${issue}. Check the closing records before retrying delivery.`));
-          yield* verifyGoal(c, goal);
+          yield* unchanged(goal, listed.value.proof);
           yield* setPulls(run.id, branch, ready);
           // Re-read after the reactions too. An edit can race the receipt itself.
           if (messages.length) yield* acknowledge(input.project, messages);
@@ -110,9 +122,9 @@ export const reporting = (c) => {
           if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
           return { pending: latest };
         }
-        if (ready.length) yield* status("gh-status-end", issue, "In review");
+        if (ready.length) yield* status(`gh-status-${tag}`, issue, "In review");
       }
-      return { ready, pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
+      return { ready, proof: listed?.value.proof, pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
     });
   const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
@@ -120,12 +132,16 @@ export const reporting = (c) => {
   const land = (goal, note, round, shown, messages = []) =>
     Effect.gen(function* () {
       yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
-      const { pending, ready, pulls } = yield* deliver(`end-${round}`, { goal, shown, messages });
+      const { pending, ready, proof, pulls } = yield* deliver(`end-${round}`, { goal, shown, messages });
       if (pending) return { pending };
-      // A retry can come long after that look at the comments. By then an earlier attempt can have told the end.
+      // A retry can come long after that look at the comments and the work. By then an earlier attempt can have told the end.
       const told = yield* step(`gh-end-${round}`, { returns: S.Struct({ pending: S.optional(Said) }) }, Effect.gen(function* () {
-        const late = (yield* commented(run.id, input.project, issue, ending)) ? null : yield* unread(input.project, issue, run.id, shown);
-        if (late?.comments.length) return { pending: late };
+        if (!(yield* commented(run.id, input.project, issue, ending))) {
+          const late = yield* unread(input.project, issue, run.id, shown);
+          if (late.comments.length) return { pending: late };
+          yield* unchanged(goal, proof);
+          yield* stillReady(branch, ready);
+        }
         return yield* Effect.as(announce(true, note, pulls), {});
       }));
       if (told.pending && ready.length) yield* step(`gh-drafts-end-${round}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));

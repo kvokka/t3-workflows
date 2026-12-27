@@ -28,6 +28,7 @@ import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
 import { coderResult, locationIn, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
 import { placeOf } from "./src/loop/setup.mjs";
 import { MILESTONE_KEY } from "./src/program/keys.mjs";
+import { DEFAULTS } from "./src/project/budgets.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
@@ -192,11 +193,12 @@ export default workflow(
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
         : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree, taken.head, taken.dirty > 0)));
-      if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
-      ci.command = ciCommand.value;
       const budgetRead = yield* step.try("budgets", { returns: Budgets, asks: true }, reading(budgetsOf(setup.worktree, taken.head)));
-      if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
-      const budgets = budgetRead.value;
+      // The loop before can have ended between the commits of a change to these files. Its successor repairs them before any CI or review.
+      const incomplete = [ciCommand, budgetRead].filter(({ outcome }) => outcome === "failed").map(({ reason }) => reason).join("\n\n");
+      if (incomplete && !inherited) return yield* end(incomplete);
+      ci.command = ciCommand.value ?? "none at this commit";
+      ci.budgets = budgetRead.value ?? null;
       const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true },
         reading(tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs }))));
@@ -251,12 +253,17 @@ export default workflow(
         issue: input.issue,
         thread: input.thread,
         where,
+        heard: (name, word) => {
+          answers.push(`### The owner, after a session of ${who} gave no result\n${word}`);
+          return keep(name);
+        },
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
-          "Check the task and the owner's answers for follow-ups."
+          "Check the task and the owner's answers for follow-ups." +
+          (incomplete && `\n\nThe commit it goes on from can't be tested. Repair that first: neither CI nor a review can come before.\n\n${incomplete}`)
         : "(nothing: this is the first round)";
       let replyCycle = 0; // each green cycle buys at most one extra turn to answer the board
       let comparisonCycle = 0;
@@ -274,8 +281,8 @@ export default workflow(
         program,
         ci: ci.command,
         ciResult: reviewEvidence ?? ci.lastCi,
-        testBudget: minutes(budgets.test),
-        ciBudget: minutes(budgets.ci),
+        testBudget: minutes((ci.budgets ?? DEFAULTS).test),
+        ciBudget: minutes((ci.budgets ?? DEFAULTS).ci),
         round,
         progress: progress(),
         quiet: LOOP_QUIET,
@@ -348,7 +355,7 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
-        const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
+        const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle });
         if (cycle.returned) returned = cycle.returned;
         ({ at } = cycle);
         if (cycle.outcome === "stopped") return yield* end(cycle.reason, setup);

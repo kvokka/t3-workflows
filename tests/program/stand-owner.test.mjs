@@ -1,6 +1,6 @@
 // What of a milestone's stand goes to the owner, and what is merged or dropped without a question.
 import assert from "node:assert/strict";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commands, git, records, refused } from "../support/runtime.mjs";
@@ -61,6 +61,28 @@ test("a milestone whose repair wrote the commits of its tests anew and stopped g
   assert.deepEqual([s.git("branch", "--show-current"), s.git("log", "-1", "--format=%s", at.stored.branch)], [PROGRAM, "test: another one"]);
 });
 
+test("a milestone that begins to ignore the output of its own stand is merged without a question, and the output stays", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { qa: scenarios }, { ...UP, "stack-up": "mkdir -p dist && echo built >dist/output" });
+  at.stored.repos[0].head = s.commit(".gitignore", "dist/\n");
+  assert.equal((await s.settle(at, await s.check(at))).choice, "merge");
+  assert.deepEqual([s.git("branch", "--show-current"), s.merged(), readFileSync(join(s.root, "dist/output"), "utf8")], [PROGRAM, at.stored.repos[0].head, "built\n"]);
+});
+
+test("a merge counts only once the hook of its checkout has passed", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, {}, UP);
+  const hook = join(s.dir, "hooks/post-checkout");
+  mkdirSync(join(s.dir, "hooks"));
+  writeFileSync(hook, "#!/bin/sh\necho failed >&2\nexit 9\n", { mode: 0o755 });
+  s.git("config", "core.hooksPath", join(s.dir, "hooks"));
+  const go = async () => (s.restart(), (await s.settle(at, await s.check(at))).choice);
+  for (let i = 0; i < 2; i++) await assert.rejects(go(), /git switch program\/p in \S+ exited \d: .*failed/s);
+  assert.equal(git(`${s.root}.git`, "rev-parse", PROGRAM), git(s.root, "rev-parse", `${PROGRAM}~`));
+  writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  assert.equal(await go(), "merge");
+});
+
 // A milestone whose `script` ends with 75 until the file `ready` is there. `ask` settles it, and checks what the owner
 // is asked meanwhile. `retry` goes on after their answer.
 const lacking = (t, script, plan = all) => {
@@ -108,6 +130,28 @@ for (const script of ["stack-build", "stack-e2e"]) {
     assert.deepEqual(Object.keys(s.started), ["e2e-write-1"]);
     assert.equal((await s.settle(at, end, undefined, { round: 1 })).choice, "merge");
     assert.equal(s.merged(), at.stored.repos[0].head);
+  });
+}
+
+for (const script of ["stack-build", "stack-up"]) {
+  test(`a build that did not pass is the owner's to judge also where ${script} lacks a prerequisite, which they can supply first`, async (t) => {
+    const { s, at, ready, retry } = lacking(t, script, { qa: scenarios });
+    at.stored.disposition = "stopped";
+    const asked = async (end, round, choice) => {
+      let shown;
+      const settled = await s.settle(at, end, (spec, name, details) => { shown = { name, choices: choices(spec), facts: spec.facts.join("\n"), details }; return choice; }, { round });
+      return { ...shown, settled };
+    };
+    const first = await s.check(at);
+    const one = await asked(first, 0, "again");
+    assert.deepEqual([one.name, one.choices, one.settled], ["owner-merge-1", ["again", "merge", "drop", "stop"], { choice: "again", pinned: false }]);
+    assert.ok(one.facts.includes(`\`${script}\` exited 75`) && !one.facts.includes("Grant test access"));
+    assert.match(one.details, /## Prerequisite\n\nGrant test access at/);
+    assert.ok(!records.has("stands/run1/p-m1"));
+    writeFileSync(ready, "");
+    const two = await asked(await retry(first, one.settled), 1, "drop");
+    assert.deepEqual([two.name, two.choices, two.settled.choice], ["owner-merge-1-again1", ["merge", "drop", "stop"], "drop"]);
+    assert.doesNotMatch(two.details, /Prerequisite/);
   });
 }
 

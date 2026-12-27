@@ -9,6 +9,7 @@ import { git } from "../support/runtime.mjs";
 const { configOf } = await import("../../workflows/src/epic/config.mjs");
 const { basePair, basesFrom, selectProjects } = await import("../../workflows/src/program/bases.mjs");
 const { membersAt, nameOf, projectsAt } = await import("../../workflows/src/project/platform.mjs");
+const { worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
 const MAP = "engineering/platform.toml";
 const head = (path) => git(path, "rev-parse", "HEAD");
 
@@ -44,6 +45,8 @@ test("a link to the platform leads to the neighbours of the platform itself", as
   mkdirSync(join(dir, "work"));
   symlinkSync(shop, join(dir, "work/shop"));
   repo("../work/api");
+  symlinkSync(shop, join(dir, "work/web"));
+  assert.equal(await worktreePath(join(dir, "work/web"), "epic/one", true).run(), await worktreePath(shop, "epic/one").run());
   for (const members of [(await membersAt(join(dir, "work/shop"))).members, await projectsAt(join(dir, "work/shop"))]) assert.equal(members.api.path, api);
 });
 

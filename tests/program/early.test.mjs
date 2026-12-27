@@ -36,8 +36,10 @@ test("a program asks the owner about a build that ended before its first session
     }
     return [child.row];
   });
-  T3.ask = (name, { choices }) => Effect.sync(() => {
+  T3.ask = (name, { choices, data }) => Effect.sync(() => {
     asked++;
+    // It has no branch that the question could name.
+    assert.doesNotMatch(data.body, /milestone\/|The branch keeps the work/);
     assert.deepEqual([name, choices.map(({ value }) => value)], ["owner-merge-1", ["drop", "stop"]]);
     return { value: { choice: "stop" } };
   });

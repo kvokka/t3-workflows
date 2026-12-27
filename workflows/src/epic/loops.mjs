@@ -115,7 +115,7 @@ export const loopsOf = (ctx) => {
         log.push(`# The loops of ${tag}\n\n${lines.join("\n\n")}`);
         return Object.keys(tasks).filter((repo) => !loopPassed(last[repo].result));
       });
-    // Loops that did not pass: the owner says whether the epic goes on without them.
+    // Loops that did not pass: the owner says whether the epic goes on without them. False when they end it.
     const settle = (tag, failed) =>
       Effect.gen(function* () {
         let open = failed;
@@ -147,14 +147,17 @@ export const loopsOf = (ctx) => {
         }
         return true;
       });
-    // The board of requests, settled: the loops that owe an answer first, then those with an answer to act on.
+    // The board of requests, settled: the loops that owe an answer first, then those with an answer to act on. Null when the owner ends the epic
+    // over one of these loops.
     const reconcile = (tag) =>
       Effect.gen(function* () {
         // Only loops change the board. Journal what remains after each wave and reuse it for the verdict.
         const after = (name) => step(`board-${name}`, { returns: Board, retry: READ_RETRY },
           Effect.map(board(id), (rows) => rows.filter((q) => !q.answer || !q.seen)));
-        const follow = (name, repos, task) =>
-          Effect.andThen(wave(name, Object.fromEntries(repos.map((repo) => [repo, task]))), after(name));
+        const follow = (name, repos, task) => Effect.gen(function* () {
+          const failed = yield* wave(name, Object.fromEntries(repos.map((repo) => [repo, task])));
+          return (yield* settle(name, failed)) ? yield* after(name) : null;
+        });
         let rows = yield* after(tag);
         for (let k = 1; k <= RECONCILES; k++) {
           const owing = working.filter((repo) => unanswered(rows, repo).length > 0);
@@ -163,12 +166,14 @@ export const loopsOf = (ctx) => {
               `${tag}-requests-${k}`, owing,
               "Other repositories are waiting for answers to the incoming requests on the board.",
             );
+          if (!rows) return null;
           const acting = working.filter((repo) => unseen(rows, repo).length > 0);
           if (acting.length > 0)
             rows = yield* follow(
               `${tag}-answers-${k}`, acting,
               "The work must account for new answers on the board, using what neighbours provided and doing without what they refused.",
             );
+          if (!rows) return null;
           if (owing.length === 0 && acting.length === 0) break;
         }
         return rows;

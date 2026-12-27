@@ -77,7 +77,7 @@ const connect = (repo, path, url) => {
   const old = ours.find((h) => h.config.url === url) ?? ours[0];
   const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
   run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
-  const others = ours.filter((h) => h !== old && h.active);
+  const others = ours.filter((h) => h !== old && h.active && h.events.some((event) => ["issue_comment", "*"].includes(event)));
   return (!old ? "connected" : old.config.url === url ? "connected already" : "connected anew, in place of an older address") +
     (others.length ? `. GitHub still reports each comment to ${others.length} more of these webhooks. Delete those you no longer need at https://github.com/${repo}/settings/hooks: ${others.map(({ id }) => id).join(", ")}` : "");
 };

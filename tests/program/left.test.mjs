@@ -63,7 +63,7 @@ test("a checkout goes home once a merge there has ended, also where its result h
   const go = () => home(s.path, program, ["epic/11111111"], "next").run();
   const { message, advice } = await go().then(assert.fail, (cause) => cause);
   assert.match(message, /^Nobody has ended the merge in \S+store$/);
-  execFileSync("sh", ["-ec", /^Run (git .*?) to end it,/.exec(advice)[1]], { stdio: "pipe" });
+  execFileSync("sh", ["-ec", /^Run (git .*?) to end it\./.exec(advice)[1]], { stdio: "pipe" });
   await go();
   assert.equal(s.git("branch", "--show-current"), program);
 });
@@ -110,7 +110,7 @@ test("staged, unstaged and untracked edits go to a stash that restores them, nam
   assert.match(told, /`epic\/11111111`: 1 commits/);
   assert.ok(told.includes(`stash \`${stash}\``));
   assert.ok(!told.includes("`epic/22222222`"));
-  assert.ok(told.includes("8/10") && !told.includes("coder: done"));
+  assert.ok(told.includes("8/10") && told.includes("coder: done"));
   const restored = join(s.dir, "o", "restored");
   s.git("worktree", "add", "--detach", restored, "epic/11111111");
   git(restored, "stash", "apply", "--index", stash);

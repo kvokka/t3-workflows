@@ -53,7 +53,7 @@ const queryPulls = (cwd, query, variable, ...flags) =>
 const matches = (p, target, branch) =>
   p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
   target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
-const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be open from this repository's ${branch} at ${head} into its default branch`));
+const mismatch = (url, branch, head, state = "open") => Effect.fail(new Error(`${url} must be ${state} from this repository's ${branch} at ${head} into its default branch`));
 
 // Create as draft. The ready step reads GitHub again after the last edit, including on replay. The title and the text go out
 // once, and people may edit them from then on. A lost reply hides the address, so the store knows the place by its branch.
@@ -99,6 +99,14 @@ const publication = (run) => T3.store.entry(`pulls/${run}`, S.Array(S.Struct({
   url: S.String, head: S.String, changed: S.Boolean,
 })));
 export const forgetPulls = (run) => publication(run).delete;
+// Whether each of `pulls`, once made ready, still offers its commit. A person can have merged one by then.
+export const stillReady = (branch, pulls) => Effect.gen(function* () {
+  for (const { path, head, url } of pulls) {
+    const { data: { repository: target, resource: now } } = yield* queryPulls(path, VIEW, `url=${url}`);
+    if (now?.url !== url || now.headRefOid !== head || (now.state !== "MERGED" && (!matches(now, target, branch) || now.isDraft)))
+      return yield* mismatch(url, branch, head, "ready or merged");
+  }
+});
 const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
 export const cancelledPulls = (project, run) => Effect.gen(function* () {
   const lines = [];

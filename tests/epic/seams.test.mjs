@@ -363,7 +363,7 @@ for (const when of ["plan-head-1", "laws-build"]) test(`a change that somebody m
   assert.equal(records.has("run-results/late"), false);
 });
 
-for (const [read, repo] of [["laws", "platform"], ["laws-web", "web"]]) test(`a change that spoils the laws of ${repo} right before an epic reads them pauses it`, async (t) => {
+for (const [read, repo] of [["laws", "platform"], ["laws/web", "web"]]) test(`a change that spoils the laws of ${repo} right before an epic reads them pauses it`, async (t) => {
   const p = stage(t, "spoiled", { seams: [], jobs: ["web"] });
   t.after(() => { commands.on = null; });
   beforeStep(read, () => {

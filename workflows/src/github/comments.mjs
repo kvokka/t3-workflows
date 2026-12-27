@@ -99,6 +99,8 @@ export const unread = (cwd, issue, runId, shown) =>
     }
     const own = new Set((yield* proven(issue, comments.nodes, yield* identityOf(runId), { each: true })).map(({ id }) => id));
     const batch = fresh(comments.nodes, trusted, read, shown, own);
+    // The text given out now replaces the one read before. Whoever comes back to that one means it anew.
+    for (const { id } of batch.comments) if (read.has(id)) yield* receipt(id).delete;
     // Bound journal entries without asking the agent to fetch a potentially different revision.
     for (const message of batch.comments) {
       if (message.body.length <= 4000) continue;

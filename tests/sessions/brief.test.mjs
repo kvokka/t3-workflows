@@ -379,7 +379,9 @@ test("a coder is handed the last review and the last report, a reviewer every re
   ];
   assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
   assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
-  assert.equal(handoff(history.slice(0, 2)), history[1]);
+  assert.equal(handoff(history.slice(0, 2)), history.slice(0, 2).join("\n\n"));
+  assert.equal(handoff(history.slice(0, 2), { through: 2, text: "summary" }), ["summary", ...history.slice(0, 2)].join("\n\n"));
+  assert.equal(handoff(history.slice(0, 2), undefined, true), history[1]);
   assert.equal(handoff([]), "(none yet)");
 });
 

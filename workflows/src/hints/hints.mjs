@@ -106,7 +106,7 @@ const fingerprint = async (root, name, evidence, linked, since = Infinity) => {
       }
     }
     // Git tracks whether a program can start the file, and a hint can be about that.
-    return { hash: digest(data) + (info.mode & 0o111 ? "x" : ""), proofs };
+    return { hash: digest(data) + (info.mode & 0o100 ? "x" : ""), proofs };
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -188,7 +188,7 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
   if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)
     return yield* Effect.fail(new Error("HEAD changed during hint lookup"));
   const at = Date.now();
-  const applicable = visible.filter((v) => v.expires > at && v.n.policy === policy);
+  const live = visible.filter((v) => v.expires > at), applicable = live.filter(({ n }) => n.policy === policy);
   const proofOf = (files, text) => {
     const proof = digest(normalize(text));
     return files.some((f) => hashes.get(f)?.proofs.has(text.trim())) ? proof : null;
@@ -197,7 +197,9 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
     head, at, policy, stamp, proofOf,
     matching: applicable.filter(({ n }) => n.stamp === stamp(n.files)),
     changed: applicable.filter(({ n, withdrawn }) => !withdrawn && n.stamp !== stamp(n.files)),
-    withdrawn: applicable.filter(({ withdrawn }) => withdrawn),
+    // Those made under other rules of the project. A change of the rules can come in the session that withdraws one.
+    outdated: live.filter(({ n, withdrawn }) => !withdrawn && n.policy !== policy),
+    withdrawn: live.filter(({ withdrawn }) => withdrawn),
   };
 });
 
@@ -344,7 +346,7 @@ export const planningHints = (planned, watched) => Effect.gen(function* () {
 });
 
 const update = ({ run, setup }, name, notes, checked, reports, counts) => {
-  const { at, head, policy, stamp, proofOf, matching, changed: invalidated, withdrawn } = checked;
+  const { at, head, policy, stamp, proofOf, matching, changed: invalidated, outdated, withdrawn } = checked;
   const here = { head, branch: head === setup.base ? setup.branch : "" };
   const added = [];
   const changed = new Map();
@@ -365,7 +367,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
       keys.add(key(r));
     } else {
       // A coder can disprove a hint by changing its file. Restoring that file must not restore the hint.
-      const candidates = r.kind === "withdraw" ? [...matching, ...invalidated] : matching;
+      const candidates = r.kind === "withdraw" ? [...matching, ...invalidated, ...outdated] : matching;
       const view = candidates.find((v) => v.n.id === r.id && !v.withdrawn);
       if (!view || changed.has(r.id)) continue;
       const { n, confirmations } = view;

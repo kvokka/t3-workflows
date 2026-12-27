@@ -106,8 +106,8 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
       yield* asMade(name, () => gateIn(places[name], head, true));
     }
     yield* asMade(PLATFORM, () => checkRoadmap(places[PLATFORM], undefined, goal, project));
-    const planning = yield* planningOf(branch).update((prior) =>
-      Option.getOrNull(prior) ?? heads);
+    // A person can have added a repository to the map since the planning that did not end.
+    const planning = yield* planningOf(branch).update((prior) => ({ ...heads, ...Option.getOrNull(prior) }));
     return {
       planning: planning.value,
       worktree: places[PLATFORM],

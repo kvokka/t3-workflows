@@ -255,6 +255,14 @@ test("a hint ends once its file can start as a program, or no longer can", async
   chmodSync(join(project, "tasks.sh"), 0o755);
   commit("fix: let the script start");
   assert.equal(await recall(session("other-mode")), "(none)");
+  await learn(session("started"));
+  assert.match(await recall(session("still-starts")), /started\/coder-1/);
+  // The mode that Git keeps is that of the owner.
+  chmodSync(join(project, "tasks.sh"), 0o655);
+  commit("fix: keep it from starting");
+  const known = await recall(session("starts-no-more"));
+  assert.match(known, /mode\/coder-1/);
+  assert.doesNotMatch(known, /started\/coder-1/);
 });
 
 test("nobody offers a hint again that somebody withdrew after a change of its file, neither with that result nor later", async () => {
@@ -266,6 +274,23 @@ test("nobody offers a hint again that somebody withdrew after a change of its fi
   assert.deepEqual(await learn(repairing, [withdraw(id), report], "reviewer-1"), { proposed: 2, accepted: 1, rejected: 1, confirmed: 0, reused: 0, withdrawn: 1 });
   assert.equal((await learn(session("again"))).rejected, 1);
   assert.equal(await recall(session("later")), "(none)");
+});
+
+test("nobody offers a hint again that somebody withdrew beside or before a change of the project's rules", async () => {
+  for (const [i, before] of [true, false].entries()) {
+    stage();
+    const id = await share(`rules-${i}`);
+    const withdrawing = session(`withdrawing-${i}`);
+    await recall(withdrawing);
+    if (before) assert.equal((await learn(withdrawing, [withdraw(id)], "reviewer-1")).withdrawn, 1);
+    write("AGENTS.md", `Other rules ${i}`);
+    commit("docs: change the rules");
+    if (!before) assert.equal((await learn(withdrawing, [withdraw(id)], "reviewer-1")).withdrawn, 1);
+    assert.equal((await learn(session(`again-${i}`))).rejected, 1);
+    git(project, "rm", "-q", "AGENTS.md");
+    commit("docs: the rules of before");
+    assert.equal(await recall(session(`later-${i}`)), "(none)");
+  }
 });
 
 test("a tag with the name of the branch keeps no hint from its sessions", async () => {

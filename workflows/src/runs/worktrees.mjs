@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { changedIn, optional, statusIn, textOf } from "../git/read.mjs";
+import { changedIn, isAncestor, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
 import { git, gitAfter, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
@@ -41,10 +41,15 @@ export const takeAlong = (path) => Effect.gen(function* () {
 
 // A checkout hook runs after Git moves HEAD. Keep the pending flag in this
 // checkout's private directory until Git exits successfully, under the same lock.
-// `creator`: who made the worktree, undefined for one that a person lent. Another worktree in its place stays on its branch.
-export const switchTo = (path, branch, from, creator) => Effect.gen(function* () {
+// `creator`: who made the worktree, undefined for one that a person lent. Another worktree in its place stays on its branch. `ahead`: a commit that the
+// branch goes ahead to by this. Without a way over its old commit, no file there changes that the new one has as well, or that Git ignores by it.
+export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(function* () {
   if (creator) yield* verifyMade(path, creator);
   const common = yield* tryPromise(() => commonOf(path));
+  const check = async () => {
+    if (ahead && !await isAncestor(path, `refs/heads/${branch}`, ahead)) throw new Error(`${branch} in ${path} can't go ahead to ${ahead}`);
+    await beforeMove(path, ahead ?? `refs/heads/${branch}`, "after");
+  };
   const result = yield* exec("sh", ["-e", "-c", `
     dir=$(git rev-parse --absolute-git-dir)
     pending=$dir/t3-switch
@@ -53,10 +58,13 @@ export const switchTo = (path, branch, from, creator) => Effect.gen(function* ()
     test "$current" = "$2" || { echo "Expected $2, found $current" >&2; exit 1; }
     if test "$current" != "$1" || test -d "$pending"; then
       mkdir -p "$pending"
-      ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore "$1"
+      if test -n "$5"; then set -- "$1" "$2" "$3" "$4" -C "$1" "$5"; else set -- "$1" "$2" "$3" "$4" "$1"; fi
+      common=$3
+      shift 4
+      ${locked({ reads: true })} "$common" git switch --no-overwrite-ignore "$@"
       rmdir "$pending"
     fi
-  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`, "after"), shared: { path: common, reads: true } });
+  `, "checkout", branch, from, common, creator ? markOf(path, creator) : "", ahead ?? ""], path, undefined, path, { check, shared: { path: common, reads: true } });
   if (result.refusal) return yield* Effect.fail(result.refusal);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
   yield* takeAlong(path);
@@ -72,7 +80,8 @@ const creatorOf = (branch, { id }) => branch.startsWith("epic/") ? `epic/${id}` 
 
 // The server home may be a symlink. Resolve its parent directories, never the checkout itself.
 export const worktreePath = (repo, branch, create = false) => Effect.gen(function* () {
-  const parent = t3Path("worktrees", basename(repo));
+  // By the name of the repository itself, which no other one of the product has (project/platform.mjs), also where `repo` is a link to it.
+  const parent = t3Path("worktrees", basename(yield* canonical(repo)));
   if (create) yield* Effect.promise(() => mkdir(parent, { recursive: true }));
   return join(yield* canonical(parent), branch.replace("/", "-"));
 });

@@ -421,6 +421,24 @@ test("a comment that a person puts back to an earlier text is read again, whiche
   }
 });
 
+test("the run of the next milestone reads a comment that a person put back to an earlier text, before or after the architect's word on the later one", async () => {
+  for (const order of ["before", "after"]) {
+    talk(["Keep the export."]);
+    const write = (body) => Object.assign(hub.written[0], { body, lastEditedAt: "later", edits: ["owner"] });
+    await acknowledge(project, (await unread(project, issue, "first", new Map()).run()).comments).run();
+    write("Remove the export.");
+    await plan([build, () => { if (order === "before") write("Keep the export."); return { findings: [] }; }], {}, { loop: true });
+    assert.match(briefs.get("milestone-1"), /Remove the export/);
+    if (order === "after") {
+      assert.deepEqual((await unread(project, issue, "next", new Map()).run()).comments, []);
+      write("Keep the export.");
+    }
+    await plan([build, { findings: [] }], { run: { id: "next" } }, { loop: true });
+    assert.match(briefs.get("milestone-1"), /Keep the export/, order);
+    assert.deepEqual((await unread(project, issue, "last", new Map()).run()).comments, []);
+  }
+});
+
 test("with no starting thread the reviewed result is told once on the issue, through an outage and a lost reply", async () => {
   talk([]);
   let attempts = 0;

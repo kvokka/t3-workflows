@@ -13,14 +13,16 @@ export const coderEntry = (round, c) =>
 export const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10\n${findingsText(r.findings)}\n\n${r.review}` + lacked(r.process);
 export const lastReview = (history) => history.findLastIndex((entry) => /^### Round \d+, review:/.test(entry));
 
-// The coder needs the last handoff. The reviewer checks every new report against the evidence.
-// Keep the last review verbatim even if a previous summary already covered its round.
+// The coder needs the last review and the last report, which can say what is still open. The reviewer checks every new report against the evidence.
+// Keep both verbatim even if a previous summary already covered their round.
 export const handoff = (history, summarized, reviewer = false) => {
   const review = lastReview(history);
   const through = summarized?.through ?? 0;
   const start = Math.max(review + 1, reviewer ? through : history.length - 1);
+  const report = history.findLastIndex((entry) => /^### Round \d+, coder:/.test(entry));
   return [
     review < through && summarized?.text,
+    !reviewer && report < start && history[report],
     history[review],
     ...history.slice(start),
   ].filter(Boolean).join("\n\n") || "(none yet)";

@@ -26,7 +26,7 @@ export const scoutsOf = (ctx, turn) =>
       for (const name of list.filter((repo) => !lawful.has(repo))) {
         lawful.add(name);
         const at = { refs: refs[name] };
-        const laws = yield* step.try(`laws-${name}`, { returns: Schema.String, retry: READ_RETRY, asks: true }, places[name]
+        const laws = yield* step.try(`laws/${name}`, { returns: Schema.String, retry: READ_RETRY, asks: true }, places[name]
           ? whileThere(asLeft(run.id, onBranch({ ...treeOf(ctx, name), clean: true }, places[name].base)), tryPromise(() => checkPresets(places[name].path, sessions, at)))
           : tryPromise(() => checkPresetsAt(repos[name], sessions, at)));
         if (laws.outcome === "failed") return yield* end(laws.reason);

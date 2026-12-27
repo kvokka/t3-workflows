@@ -1,6 +1,6 @@
 // The CI phase of a round: the full CI of the coder's candidate or the green one it confirms, the
 // checks the coder asked for, and what the result means for the round.
-import { checksOf, Ci, ciOf, ciOfProject, failureKey, minutes } from "../ci/ci.mjs";
+import { checksOf, Ci, ciOf, failureKey, Gate, gateOf, minutes } from "../ci/ci.mjs";
 import { live } from "../engine/live.mjs";
 import { ciSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
@@ -35,6 +35,7 @@ const checksText = (round, ran, full) => {
 export const ciState = () => ({
   tested: 0, // the full CI cycles spent
   command: "", // the CI command the coder is told
+  budgets: null, // those of the first commit of the run that has some
   lastCi: "(the full CI did not run)", // the last result of the full CI, for the summary
   feedback: "", // the same with a bounded diagnostic, for the next coder
   error: "", // the diagnostic of a red CI, for the hints
@@ -46,7 +47,7 @@ export const ciState = () => ({
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
 // why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it is.
 // `at`: the worktree as the coder left it, and in the result as the scripts of the phase did.
-export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
+export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
     // What the coder left there has to be on the branch of the run and on top of its base. Nobody could review it otherwise.
     const candidate = yield* step(`candidate-${round}`, { returns: S.Struct({ at: Tree, problem: S.optional(S.String) }), retry: READ_RETRY }, Effect.gen(function* () {
@@ -59,10 +60,11 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
     ({ at } = candidate);
     if (candidate.problem) return { outcome: "stopped", at, reason: `not passed: ${candidate.problem}` };
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
-    const gate = input.ci ? fixed
-      : yield* step.try(`gate-${round}`, { returns: S.String, retry: READ_RETRY, asks: true },
-        whileThere(asRecorded(run.id, setup, at), ciOfProject(setup.worktree, at.head)));
-    const confirms = ci.green && at.head === ci.green.head && !at.dirty && gate.outcome === "done" && gate.value === ci.green.ci;
+    const gate = yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY, asks: true },
+      whileThere(asRecorded(run.id, setup, at), gateOf(setup.worktree, at.head, input.ci)));
+    if (gate.outcome === "done") ci.budgets ??= gate.value.budgets;
+    const { budgets } = ci;
+    const confirms = ci.green && at.head === ci.green.head && !at.dirty && gate.outcome === "done" && gate.value.ci === ci.green.ci;
     let ciRun = confirms ? ci.green : null;
     ci.green = null;
     if (!ciRun) {
@@ -83,7 +85,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ciRun = yield* ciSlot(live(
         `ci-${round}`,
         { returns: Ci },
-        (prints) => ciOf(round, { ci: gate.value, project: !input.ci, logs, setup, run: run.id, at, budgets, prints }),
+        (prints) => ciOf(round, { ci: gate.value.ci, project: !input.ci, logs, setup, run: run.id, at, budgets, prints }),
       ));
       at = ciRun.left;
       ci.command = ciRun.ci;
@@ -106,12 +108,18 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
     yield* keep(`ci-${round}`);
     const runs = c.checks ?? [];
     if (runs.length) {
-      const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at }));
+      const { lastCi, feedback } = ci, tested = evidence.at(-1);
+      const tell = (checked) => {
+        const links = checksText(round, checked, false);
+        evidence[evidence.length - 1] = tested + links;
+        Object.assign(ci, { lastCi: lastCi + checksText(round, checked, true), feedback: feedback + links });
+      };
+      const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at, each: (sofar) => {
+        tell(sofar);
+        return keep(`check-${round}-${sofar.length}`);
+      } }));
       at = checked.findLast((check) => check.left)?.left ?? at;
-      ci.lastCi += checksText(round, checked, true);
-      const links = checksText(round, checked, false);
-      evidence[evidence.length - 1] += links;
-      ci.feedback += links;
+      tell(checked);
     }
     // The next coder gets what the scripts left as its own work, and nothing that came later.
     const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, asRecorded(run.id, setup, at));

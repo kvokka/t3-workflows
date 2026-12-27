@@ -98,8 +98,9 @@ const mergeOf = (id, input, setup, branch, epic) =>
       // A checkout hook of the repository before can have changed this one.
       yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
-      const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
-      if (!accepted) yield* forward(path, head, { seen, id });
+      const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch, head);
+      // The checkout can stand on that branch already, such as by the hand of a person.
+      if (switched && !accepted) yield* forward(path, head, { seen, id });
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;
@@ -190,8 +191,9 @@ export const settle = (c) =>
       : null;
     const unavailable = eligible?.outcome === "failed";
     const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    // A build that did not pass is for the owner to judge, also without a stand. What the stand lacks then stands beside that question.
     const needsOwner = blocker && stored.disposition === "passed";
-    if (needsOwner || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
+    if (blocker || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
     if (look) {
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
       const diffs = changed.length ? yield* comparisons(c, at, bases) : [];
@@ -199,9 +201,9 @@ export const settle = (c) =>
       yield* status(`gh-review-${at}`, ticket, "In review");
       const details = [
         unavailable && `## Preview unavailable\n\n${eligible.reason}`,
-        needsOwner && `## Prerequisite\n\n${blocker.tail.trim() || "The script gave no instructions."}\n\n${printed(stand, blocker.output)}`,
-        !needsOwner && up?.code === 0 && `## The stand's addresses and logins\n\nOn the T3 server, run \`cat ${quoted(up.addresses ?? addresses(stand))}\`.`,
-        !shown && up?.code && !needsOwner && `${up.tail}\n\n${printed(stand, "stack-up")}`,
+        blocker && `## Prerequisite\n\n${blocker.tail.trim() || "The script gave no instructions."}\n\n${printed(stand, blocker.output)}`,
+        up?.code === 0 && `## The stand's addresses and logins\n\nOn the T3 server, run \`cat ${quoted(up.addresses ?? addresses(stand))}\`.`,
+        !shown && up?.code && !blocker && `${up.tail}\n\n${printed(stand, "stack-up")}`,
         seen(),
         bullets(stored.repos.map((r) => `${r.repo}: ${r.worktree}`)),
       ].filter(Boolean).join("\n\n");
@@ -211,6 +213,7 @@ export const settle = (c) =>
         // The question names the choices it gives: a build that left no commit has no merge.
         decide:
           unavailable ? "Drop this milestone or stop the program to keep working on it?" :
+          (blocker ? "Look at the milestone again once the stand has what it lacks. Otherwise: " : "") +
           (fell ? `Check milestone ${n} again once ${blocked ? "what was missing is there" : "you repaired the cause"}, ` : "") +
           (changed.length ? `${fell ? "merge" : "Merge"} ${fell ? "it" : `milestone ${n}`} into ${branch}, drop it` : "It left no changes to merge. Drop it") +
           ", or stop the program?",
@@ -235,6 +238,7 @@ export const settle = (c) =>
           stored.brief?.owner.length && `## What it needs of you\n\n${bullets(stored.brief.owner)}`,
           `## Look at it yourself\n\n` +
             [
+              blocker ? `\`${blocker.script}\` exited 75, since this host lacks something the stand needs. ${publicStep(c.run.id, "Owner question", "Open the private instructions")}` :
               up === null
                 ? "No stand was started."
                 : up.code === 0
@@ -248,16 +252,18 @@ export const settle = (c) =>
         ],
         folded: {
           "The summary of its build": stored.brief && stored.summary,
+          // A build that ended before it worked has left nothing, and maybe no branch.
           "Where the work is":
-            `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.head}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` +
+            (stored.repos.length ? `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.head}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` : "") +
             `The program on GitHub: ${issue}${drafts}`,
         },
         choices: [
-          ...(fell && !unavailable ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] : []),
+          ...(fell && !unavailable ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] :
+            blocker ? [{ value: "again", description: "The prerequisite is available: bring the stand up on these commits, then decide." }] : []),
           // A build that ended before it had a commit (its outcome says why) has nothing to take in.
           ...(changed.length && !unavailable ? [{ value: "merge", description: "Take it as it is. A reason goes to the next milestone's architect." }] : []),
           { value: "drop", description: "The next milestone starts without it. What nobody committed in its worktrees goes to a stash. A reason goes to its architect." },
-          { value: "stop", description: "End the program. The branch keeps the work; a new run goes on with it." },
+          { value: "stop", description: `End the program. ${stored.repos.length ? "The branch keeps the work; a new run goes on with it." : "A new run plans the milestone again."}` },
         ],
       }, details);
       // A question withdrawn unanswered ends the program: merging is the owner's word.
@@ -273,7 +279,6 @@ export const settle = (c) =>
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome.replace(/\.$/, "")}. Not merged${stored?.repos.length ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     const rest = stored.rest ?? null;
-    // A build that ended before it worked has left nothing, and maybe no branch.
     const kept = stored.repos.length ? `, which stays on \`${stored.branch}\`` : "";
     let pairs, missed = [];
     if (choice === "merge" && stored.repos.some((r) => r.comparison)) {

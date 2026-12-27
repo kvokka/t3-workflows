@@ -11,7 +11,7 @@ import { keepSettings } from "./records.mjs";
 import { sandbox } from "./repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStep, git, records, threadShow, validate } from "./runtime.mjs";
 
-const { ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
+const { ciOfProject, gateOf } = await import("../../workflows/src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("loop");
 after(cleanup);
 process.env.TMPDIR = root;
@@ -88,7 +88,7 @@ T3.step = fakeStep((name, options, body) => {
     return Effect.succeed(steps[name]);
   }
   // The commits of the stage are made up, and the project has its gate at its own.
-  if (/^(?:ci-command|gate-\d+)$/.test(name)) return Effect.catch(Effect.map(ciOfProject(project, "HEAD"), (value) => ({ outcome: "done", value })),
+  if (/^(?:ci-command|gate-\d+)$/.test(name)) return Effect.catch(Effect.map(name === "ci-command" ? ciOfProject(project, "HEAD") : gateOf(project, "HEAD", override), (value) => ({ outcome: "done", value })),
     ({ message }) => Effect.succeed({ outcome: "failed", reason: message }));
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });

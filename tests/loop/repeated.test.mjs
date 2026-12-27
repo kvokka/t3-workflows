@@ -82,6 +82,23 @@ test("a repeated script takes no commit and no change that somebody made after t
   }
 });
 
+test("a script that ended does not run again when T3 loses the result of its step alone, unless a signal had ended it", async () => {
+  const at = await tree(worktree).run();
+  const step = { ...options, budgets: { ci: 1 }, setup: { worktree, branch: "main" }, at };
+  const runs = join(root, "counted");
+  for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), async (n, command) => (await checksOf(n, [{ command, why: "try" }], step).run())[0]].entries())
+    for (const [i, [end, code, times]] of [["exit 7", 7, 1], ["exit 0", 0, 1], ["sleep 9", null, 1], ["kill -9 $$", 137, 2]].entries()) {
+      if (n && end === "sleep 9") continue; // a check has an hour
+      writeFileSync(runs, "");
+      const again = () => run(40 + 10 * n + i, `echo run >> '${runs}'; echo "bad header"; ${end}`);
+      const first = await again(), second = await again();
+      assert.equal(readFileSync(runs, "utf8").split("run").length - 1, times, end);
+      assert.deepEqual([second.code, second.timedOut, second.head, second.stable], [first.code, first.timedOut, first.head, first.stable]);
+      if (code !== null) assert.equal(first.code, code);
+      if (times === 1) assert.deepEqual([second.log, second.excerpt, second.seconds], [first.log, first.excerpt, first.seconds]);
+    }
+});
+
 test("where the end of a script went down with its shells, a person decides about what lies there, and a clean checkout needs no word", async () => {
   const at = await tree(worktree).run();
   const fixture = join(worktree, "fixture");

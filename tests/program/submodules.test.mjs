@@ -39,22 +39,26 @@ for (const [what, change, after] of [
   assert.equal(s.git("rev-parse", PROGRAM) === at.stored.repos[0].head, choice === "merge");
 });
 
-for (const choice of ["merge", "drop"]) test(`a milestone that adds a submodule goes ${choice === "merge" ? "into a merge" : "home after a drop"} once its folder has moved away`, async (t) => {
-  const s = stand(t);
-  s.part = join(s.dir, "o/part");
-  git(s.dir, "init", "-q", s.part);
-  commit(s.part, "one");
-  const at = s.milestone(1, {}, UP);
-  s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", s.part, "part");
-  s.git("commit", "-qm", "feat: add the part");
-  at.stored.repos[0].head = s.git("rev-parse", "HEAD");
-  if (choice === "drop") at.stored.disposition = "failed";
-  const go = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
-  // Git leaves the folder where the other branch has nothing.
-  await assert.rejects(go(), /found program\/p .*with 1 uncommitted paths\. Move your work away, then resume the run/);
-  renameSync(join(s.root, "part"), join(s.dir, "part-away"));
-  assert.equal(await go(), choice);
-  assert.deepEqual([s.git("branch", "--show-current"), s.git("status", "--porcelain")], [PROGRAM, ""]);
+test("a milestone that adds a submodule goes into a merge without a question, and home after a drop once its folder has moved away", async (t) => {
+  for (const choice of ["merge", "drop"]) {
+    const s = stand(t);
+    s.part = join(s.dir, "o/part");
+    git(s.dir, "init", "-q", s.part);
+    commit(s.part, "one");
+    const at = s.milestone(1, {}, UP);
+    s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", s.part, "part");
+    s.git("commit", "-qm", "feat: add the part");
+    at.stored.repos[0].head = s.git("rev-parse", "HEAD");
+    if (choice === "drop") at.stored.disposition = "failed";
+    const go = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
+    if (choice === "drop") {
+      // Git leaves the folder where the other branch has nothing.
+      await assert.rejects(go(), /found program\/p .*with 1 uncommitted paths\. Move your work away, then resume the run/);
+      renameSync(join(s.root, "part"), join(s.dir, "part-away"));
+    }
+    assert.equal(await go(), choice);
+    assert.deepEqual([s.git("branch", "--show-current"), s.git("status", "--porcelain"), existsSync(join(s.root, "part/work"))], [PROGRAM, "", choice === "merge"]);
+  }
 });
 
 for (const there of [true, false]) test(`in a linked worktree a submodule ${there ? "goes along with its branch and its own submodules" : "that nobody has fetched there stays empty"}`, async (t) => {

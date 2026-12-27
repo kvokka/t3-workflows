@@ -97,7 +97,7 @@ for (const [what, begin] of [
   const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
   const { message, advice } = await going().then(assert.fail, (cause) => cause);
   assert.equal(message, `Nobody has ended the ${what} in ${s.path}`);
-  execFileSync("sh", ["-ec", /, or (git .*? --abort) to take it back$/.exec(advice)[1]], { stdio: "pipe" });
+  execFileSync("sh", ["-ec", /.* Then run (git .*? --abort)$/.exec(advice)[1]], { stdio: "pipe" });
   await going();
   assert.equal(s.git("show", "stash^3:notes"), "work");
 });
@@ -186,25 +186,24 @@ test("a file whose name has a credential goes to no stash either once the rule t
   assert.doesNotMatch(JSON.stringify([...records]), /sample-stub/);
 });
 
-test("the error of a merge that nobody has ended names what its end the other way would delete beside that", async () => {
+test("the error of a merge that nobody has ended says what the way back can delete, and a cherry-pick with nothing left goes on by its command", async () => {
   const s = store();
   s.branch("epic/11111111", "one");
   s.write("f", "roadmap");
-  s.write("beside", "of the program");
-  s.git("add", ".");
-  s.git("commit", "-qm", "roadmap");
+  s.git("commit", "-qam", "roadmap");
   s.git("switch", "-q", "epic/11111111");
-  assert.throws(() => s.git("merge", program));
-  s.write("manual", "of a person");
-  s.git("add", "manual");
-  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
   const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
-  const { advice } = await going().then(assert.fail, (cause) => cause);
-  assert.match(advice, /, or move manual away and run git -C \S+ merge --abort to take it back$/);
-  moveAway("manual")(s, "Move it away");
+  assert.throws(() => s.git("merge", program));
+  const said = await going().then(assert.fail, (cause) => cause);
+  assert.match(said.advice, /^Resolve the conflicts in f and stage these files\. Then run git -C \S+ commit --no-edit to end it\. To take it back, first copy what you need from there, since Git resets each staged file and can write over an ignored one\. Then run git -C \S+ merge --abort$/);
   s.git("merge", "--abort");
+  s.write("f", "roadmap");
+  s.git("commit", "-qam", "the same");
+  assert.throws(() => s.git("cherry-pick", program));
+  const { advice } = await going().then(assert.fail, (cause) => cause);
+  execFileSync("sh", ["-ec", /^Run (git .*?) to end it\./.exec(advice)[1]], { stdio: "pipe" });
   await going();
-  assert.equal(readFileSync(join(s.dir, "away-manual"), "utf8"), "of a person");
+  assert.equal(s.git("branch", "--show-current"), program);
 });
 
 test("a file that the index only meant to have before a rule ignored it goes to no stash", async () => {

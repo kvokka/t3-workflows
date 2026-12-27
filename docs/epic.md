@@ -75,7 +75,8 @@ Each repository with a task gets a review loop on the branch `epic/<id>`. The lo
 each replaces the stubs of its side. Its own tests check its part. An epic never starts the whole system: use a
 program with a [stand](stand.md) for that.
 
-If a loop ends without a pass, you get a question with these answers:
+If a loop ends without a pass, you get a question with these answers. This also applies to a loop that the epic starts
+again for a [request](#requests).
 
 | Answer | Effect |
 | --- | --- |

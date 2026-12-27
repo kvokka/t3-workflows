@@ -16,7 +16,7 @@ export const partOf = (one) => {
 };
 
 const NONE = "000000", LINK = "120000", SUBMODULE = "160000"; // modes of Git
-export const executable = (mode) => mode & 0o111 ? "executable" : "file";
+export const executable = (mode) => mode & 0o100 ? "executable" : "file"; // as Git sees it
 // The file as Git writes it into a checkout, and as the commit has it. A person can keep the second one beside a rule for other ends of lines.
 const contentsOf = async (cwd, path, { mode, blob }) => {
   if (mode === NONE) return ["gone"];

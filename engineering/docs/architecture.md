@@ -76,8 +76,10 @@ A review loop passes through the modules in this order:
    the plan can give any of them a task. A child run skips this, since its parent has looked on the same machine.
 3. `loop/setup.mjs` reserves and verifies the checkout.
 4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
-   has it.
-5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left. Before each new
+   has it. Without a usable command or budget at its commit, a new loop ends. A loop that continues another one tells
+   its coder instead, since the one before can have stopped between two commits.
+5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left. It first reads
+   the command and the budgets there, and a broken one goes back to the next coder. Before each new
    session, and after each that commits, `sessions/brief.mjs` asks Engineering Principles about the preset again.
 6. A green, clean commit goes to a new reviewer. Blocking findings start the next round.
 7. `loop/end.mjs` asks for a summary and checks the tree again. It then stores the result for the parent.
@@ -206,6 +208,9 @@ after a loop that somebody cancelled. It asks these functions of `git/tree.mjs`:
 - `headAt` finds the commit where `HEAD` stood. The time of a commit says nothing of this, since a branch can move to an old
   one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
   Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
+
+T3 can lose the result of the step after such an end. The next attempt then takes the exit code and the log from the store
+and doesn't run the script again, unless a signal had ended it. The checkout still needs the state that the script left.
 
 The end of the machine also stops that shell, and the file doesn't appear. Every change since the start of the script can then
 belong to somebody else.
@@ -470,7 +475,7 @@ workflows never delete a value marked *stays*.
 | `epic/<id>/board` | `loop` | Requests between repositories and their answers | Stays |
 | `epic/<run>/answers` | `epic` | The owner's answers during planning | Stays |
 | `program/<id>/name`, `program/<id>/issue` | `program` | The title, the starting commit, and the issue of a program | Stays |
-| `program/<id>/planning` | `planning` | The commits before planning started | Until the build of the milestone ends |
+| `program/<id>/planning` | `planning` | The commits before planning started. Until a run accepts a plan, it publishes these, or what origin has beyond them | Until the build of the milestone ends |
 | `program/<id>/loops/<milestone>` | `program` | The run that made the branch for a loop's milestone | Stays |
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
@@ -486,7 +491,7 @@ workflows never delete a value marked *stays*.
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
-| `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
+| `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Until a session gets another text of the comment |
 | `records/<issue>` | `github` | What runs said on the issue, in the order of the first requests: the digest of the marker, and its place in the order. Each request stands there with the digest of its text, the newest comment before it, its account, and the address of its comment. `seen` tells whether a look found that address by the text or left a doubt. The marker of an issue that a run made also stands here | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |

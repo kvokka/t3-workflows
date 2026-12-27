@@ -141,6 +141,10 @@ command -v docker >/dev/null || {
 The program stops the stand and asks you. Follow the instructions, then answer `again` to retry on the same commits.
 The answer `stop` ends the program and leaves the work on its branch.
 
+A milestone whose build didn't pass waits for your decision anyway. That question then shows the instructions as well, with
+`again` beside `merge`, `drop`, and `stop`. After `again` the program brings the stand up for you to look at and asks the
+question again.
+
 ## Stop the stand
 
 `stack-down` runs in a temporary checkout of the commit that the stand started from. `STAND_REPO_PLATFORM` names that

@@ -290,6 +290,7 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.equal(ok["api commit"], `${started.api} in ${api}: the recorded start, without a branch program/p yet`);
   assert.deepEqual([ok["platform CI"].split(" ")[0], ok["api CI"].split(" ")[0]], ["`true`", "`true`"]);
   assert.match(ok.plan, /PRD\.md is gone at/);
+  assert.match(check([...args.slice(0, -1), "./PRD.md", "--issue", issue]).ok.plan, /PRD\.md is gone at/);
   assert.match(note.stand, /no stack-up/);
   assert.equal(note.program, undefined);
   assert.deepEqual(refs(), before);

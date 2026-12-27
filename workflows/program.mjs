@@ -129,10 +129,10 @@ export default workflow(
       const own = read.mark === ownMark(id);
       if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.project, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
-      const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id, issue)) : null;
+      const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String), asks: true }, endStuck(id, run.id, issue)) : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       let recovery = stuck?.outcome === "failed" ? "resume-ended" : "resume";
-      const resume = () => step.try(recovery, { returns: Resume },
+      const resume = () => step.try(recovery, { returns: Resume, asks: true },
         resumeOf(id, branch, input.project, input.base, issue, ended, run.id, source));
       // Every run of a program that is under way reads from GitHub where it stands, the run of the next milestone too.
       let resumed = stuck?.outcome === "failed" ? stuck : input.program ? yield* resume() : null;

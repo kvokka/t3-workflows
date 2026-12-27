@@ -134,20 +134,17 @@ test("a last repository that left its reviewed commit blocks even the first fast
   assert.equal(git(s.paths.platform, "rev-parse", branch), s.initial.bases.platform);
 });
 
-test("a hook that leaves an edit at the switch stops the merge there, and one at the fast-forward stops it before anything is pushed", async () => {
+test("a hook that leaves an edit at the switch stops the merge before anything is pushed", async () => {
   const s = await shop();
-  const { platform, api } = s.paths;
+  const { api } = s.paths;
   s.hook("post-checkout", "touch dirty");
-  await assert.rejects(s.settle(), /1 uncommitted paths/);
-  assert.equal(git(platform, "rev-parse", branch), s.heads.platform);
+  for (let i = 0; i < 2; i++) await assert.rejects(s.settle(), /1 uncommitted paths/);
   assert.equal(git(api, "branch", "--show-current"), branch);
-  assert.equal(git(api, "rev-parse", branch), s.initial.bases.api);
+  assert.ok(!s.published("platform") && !s.published("api"));
   s.hook("post-checkout");
-  rmSync(join(api, "dirty"));
-  s.hook("post-merge", "touch dirty");
-  await assert.rejects(s.settle(), /1 uncommitted paths/);
-  assert.equal(git(api, "rev-parse", branch), s.heads.api);
-  assert.ok(!s.published("platform"));
+  for (const path of Object.values(s.paths)) rmSync(join(path, "dirty"), { force: true });
+  await s.settle();
+  assert.deepEqual([git(api, "rev-parse", branch), s.published("platform"), s.published("api")], [s.heads.api, true, true]);
 });
 
 test("a merge waits while the folder of a submodule that becomes a file has something in it, and takes the milestone once that has moved", async () => {

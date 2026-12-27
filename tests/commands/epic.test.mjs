@@ -308,11 +308,11 @@ test("the errors of a resume about a checkout that somebody had lent settle a co
   const said = () => on("/t3 resume").then(assert.fail, ({ message }) => message);
   const run = (command) => execFileSync("sh", ["-ec", command[1]], { stdio: "pipe" });
   const conflict = await said();
-  assert.match(conflict, /^Nobody has ended the merge in \S+lent conflict\. Resolve the conflicts in guide and stage these files\. Then run git .* to take it back, then resume the run$/);
+  assert.match(conflict, /^Nobody has ended the merge in \S+lent conflict\. Resolve the conflicts in guide and stage these files\. Then run git .* to end it\. To take it back, .* Then run git -C \S+ conflict' merge --abort, then resume the run$/);
   // Whoever takes their own side leaves nothing for a stash, and the merge is still there.
   git(lent, "checkout", "-q", "--ours", "guide");
   git(lent, "add", "guide");
-  run(/^Nobody has ended the merge in \S+lent conflict\. Run (git .*?) to end it,/.exec(await said()));
+  run(/^Nobody has ended the merge in \S+lent conflict\. Run (git .*?) to end it\./.exec(await said()));
   assert.equal(git(lent, "rev-list", "--count", "--merges", "HEAD"), "1");
   const next = await said();
   assert.match(next, /\?\? draft-\[secret\]/);

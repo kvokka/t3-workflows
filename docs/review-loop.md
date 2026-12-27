@@ -63,14 +63,15 @@ A new session costs less.
 
 After each handoff the workflow runs full CI: the script `ci` from `t3.json`, in the checkout. It reads the script at
 the commit of the coder. If `t3.json` has an edit that no commit has, CI counts as failed. The run stops
-the command at the [budget of the project](connect.md).
+the command at the [budget of the project](connect.md). It also reads the budgets there. A commit without a usable
+script or budget goes back to a coder without CI.
 
 The review needs a green CI on a clean commit. CI also counts as failed when it leaves changed files,
 another commit, or another branch behind. The workflow reuses a green result for the same commit, branch, and
 command. A coder can confirm it with `done` and doesn't cause another CI run.
 
 A coder can also request up to three commands outside CI, each with a limit of one hour. The next coder and the
-reviewer get the results. They never decide the review.
+reviewer get the results, also those from before a cancellation. They never decide the review.
 
 The loop ends with `no progress` when CI fails twice in the same way on the same commit.
 

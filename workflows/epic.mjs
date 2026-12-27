@@ -244,8 +244,8 @@ export default workflow(
         ),
         { gaps: Object.fromEntries(working.map((repo) => [repo, gapsOf(seams, repo)])) },
       );
-      if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
-      const rows = yield* reconcile("build");
+      const rows = (yield* settle("build", failed)) ? yield* reconcile("build") : null;
+      if (!rows) return yield* end("the owner ended the run after the loops");
       const stray = rows.filter((q) => !q.answer);
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${bullets(stray.map((q) => `\`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`))}`);

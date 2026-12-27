@@ -443,7 +443,7 @@ test("a worktree that took the place of the one a program lent stays on its bran
   git(path, "switch", "-q", "program/test");
   const { on } = commands;
   commands.on = (file, args) => {
-    if (file === "sh" && args.at(-5) === "checkout") replace(path, "personal");
+    if (file === "sh" && args.at(-6) === "checkout") replace(path, "personal");
   };
   try {
     await assert.rejects(borrow(), /Another worktree took its place/);

@@ -5,6 +5,9 @@ import { textAt } from "../git/read.mjs";
 
 const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 
+// Of a project that sets none.
+export const DEFAULTS = Object.fromEntries(Object.entries(BUDGETS).map(([key, [, seconds]]) => [key, seconds]));
+
 export const budgetsIn = async (cwd, commit) => budgetsFrom(await textAt(cwd, commit, "mise.toml"), cwd);
 // `source`: the text of that file, if there is one.
 export const budgetsFrom = (source = "", cwd) => {

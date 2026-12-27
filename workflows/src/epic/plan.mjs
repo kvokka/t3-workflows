@@ -32,12 +32,14 @@ export const planOf = (ctx) =>
     const prior = input.begun?.planAnswers;
     const { path } = places[PLATFORM];
     const session = { project: input.project, refs: refs[PLATFORM] };
+    const answers = [];
     const tell = {
       runId: run.id,
       cwd: input.project,
       issue,
       thread: input.thread,
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
+      heard: (_, word) => Effect.sync(() => { answers.push(`- the owner, after a session gave no result: ${word}`); }),
     };
     const turn = architectOf(tell, "the architect",
       { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect`,
@@ -55,7 +57,6 @@ export const planOf = (ctx) =>
     turn.lead(hints.lead);
     let head; // the platform's commit the last checked draft stands on
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
-    const answers = [];
     const textOf = (draft) =>
       `## ${draft.title}\n\nCriteria:\n${bullets(draft.criteria)}\n\n` +
       draft.repos

@@ -66,7 +66,7 @@ test("a request that arrives after the first read of the board is answered on th
   assert.match(await reply({}, 1, handoffDone), /reply limit reached.*swatches/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "summary"]);
   for (const results of [
-    { "candidate-2": edited }, { "candidate-2": moved }, { "gate-2": { outcome: "done", value: "new" } },
+    { "candidate-2": edited }, { "candidate-2": moved }, { "gate-2": { outcome: "done", value: { ci: "new", budgets: { ci: 900, test: 20 } } } },
   ]) assert.match(await reply(results), /CI limit reached/);
   assert.match(await reply({ "gate-2": { outcome: "failed", reason: "invalid gate" } }), /invalid gate/);
   assert.match(await reply({ "candidate-2": { ...clean, branch: "other" } }), /Expected main, found other/);

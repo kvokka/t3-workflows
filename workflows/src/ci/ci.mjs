@@ -30,7 +30,8 @@ const found = (text) =>
     .slice(-CI_FOUND)
     .map((line) => line.slice(0, 300))
     .join("\n");
-export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
+// A limit is exact, since a session keeps its own work within it.
+export const minutes = (seconds) => seconds < 120 ? `${seconds} seconds` : `${Math.floor(seconds / 60)} minutes${seconds % 60 ? ` ${seconds % 60} seconds` : ""}`;
 const folderOf = (logs, name) => tryPromise(async () => {
   await mkdir(logs, { recursive: true, mode: 0o700 });
   return mkdtemp(join(logs, `${name}-`));
@@ -45,6 +46,11 @@ const logged = (run, command, log, setup, start, seconds, prints) =>
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
 export const budgetsOf = (cwd, commit) => tryPromise(() => budgetsIn(cwd, commit));
+// What a commit needs before anything can test it: its CI command, unless the run has one of its own (`fixed`), and its budgets.
+export const Gate = S.Struct({ ci: S.String, budgets: Budgets });
+export const gateOf = (project, head, fixed) => Effect.gen(function* () {
+  return { ci: fixed ?? (yield* ciOfProject(project, head)), budgets: yield* budgetsOf(project, head) };
+});
 // A green CI needs only its log path unless reading that log failed.
 const shown = (log, cwd, end) =>
   Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout, stderr }) => {
@@ -91,9 +97,9 @@ const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes, and `ended` how the script left the worktree. `judged`: the worktree that the script is for, before any attempt. `gone`: the result of an
-// attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `again`: whether an earlier attempt has begun.
-const runIn = (id, { start, gone, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
-  if (gone) return { run: gone, end: start };
+// attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `known`: that of one which ended, where T3 has lost the result of this step alone. `again`: whether an earlier attempt has begun.
+const runIn = (id, { start, gone, known, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
+  if (gone ?? known) return { run: gone ?? known, end: start };
   yield* starting(log);
   const run = yield* logged(id, command, log, setup, start, seconds, prints);
   return { run, end: yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, run)) };
@@ -108,7 +114,9 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
   const judged = first ?? start;
   return {
-    start, judged, again: !!begun, ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
+    // A signal is no word of the script itself: the server can have stopped it.
+    start, judged, again: !!begun, ...(over && ran && (ran.timedOut || ran.code < 128) && { known: { ...ran, log: begun } }),
+    ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
     // The next attempt of this step needs the one, and the next run the other.
     starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))),
     ended: (log, left, how) => T3.store.transaction(Effect.andThen(ended(log, left, judged, how), noted(run, setup, left))),
@@ -141,8 +149,9 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
   });
 
 // The checks `asked` of a coder, each in a step of its own, so none runs again for the sake of a later one. One can run after a
-// failed gate or another check that changed the tree, and has a revision of its own. `at`: the worktree as CI left it.
-export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
+// failed gate or another check that changed the tree, and has a revision of its own. `at`: the worktree as CI left it. `each(checked)` keeps
+// the results so far, before the next one can run for an hour.
+export const checksOf = (round, asked, { logs, setup, run: id, at, each = () => Effect.void }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
     const checked = [];
@@ -162,6 +171,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         return { ...one, ...ran, head: judged.head, stable: unchanged(start, left) && unchanged(judged, left), left, ...(yield* shown(ran.log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));
+      yield* each(checked);
     }
     return checked;
   });
