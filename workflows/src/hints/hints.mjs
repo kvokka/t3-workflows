@@ -105,7 +105,8 @@ const fingerprint = async (root, name, evidence, linked, since = Infinity) => {
         if (text.length >= 12 && evidence.has(text)) proofs.add(text);
       }
     }
-    return { hash: digest(data), proofs };
+    // Git tracks whether a program can start the file, and a hint can be about that.
+    return { hash: digest(data) + (info.mode & 0o111 ? "x" : ""), proofs };
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -156,7 +157,7 @@ const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   // A read does not need a scan for uncommitted files.
   const state = writing ? yield* tree(cwd) : null;
   const [head, branch] = state ? [state.head, state.branch] :
-    (yield* git(cwd, "rev-parse", "HEAD", "--abbrev-ref", "HEAD")).split("\n");
+    (yield* git(cwd, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")).replace(/^HEAD$/m, "(detached)").replace("\nrefs/heads/", "\n").split("\n");
   if (branch === "(detached)" || branch !== setup.branch)
     return yield* Effect.fail(new Error("The branch changed"));
   if (state?.dirty) return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
@@ -196,6 +197,7 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
     head, at, policy, stamp, proofOf,
     matching: applicable.filter(({ n }) => n.stamp === stamp(n.files)),
     changed: applicable.filter(({ n, withdrawn }) => !withdrawn && n.stamp !== stamp(n.files)),
+    withdrawn: applicable.filter(({ withdrawn }) => withdrawn),
   };
 });
 
@@ -342,11 +344,12 @@ export const planningHints = (planned, watched) => Effect.gen(function* () {
 });
 
 const update = ({ run, setup }, name, notes, checked, reports, counts) => {
-  const { at, head, policy, stamp, proofOf, matching, changed: invalidated } = checked;
+  const { at, head, policy, stamp, proofOf, matching, changed: invalidated, withdrawn } = checked;
   const here = { head, branch: head === setup.base ? setup.branch : "" };
   const added = [];
   const changed = new Map();
-  const keys = new Set(matching.map(({ n }) => key(n)));
+  // Nobody offers a withdrawn hint again until that expires, whatever became of its files.
+  const keys = new Set([...matching, ...withdrawn].map(({ n }) => key(n)));
   // A withdrawal wins even when the same result also offers or confirms that hint.
   for (const r of reports.toSorted((a, b) => Number(b.kind === "withdraw") - Number(a.kind === "withdraw"))) {
     if (r.kind === "offer") {
@@ -368,6 +371,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
       const { n, confirmations } = view;
       if (r.kind === "withdraw") {
         changed.set(n.id, { ...n, withdrawn: [...n.withdrawn, here] });
+        keys.add(key(n));
         counts.withdrawn++;
       } else {
         const proof = proofOf(n.files, r.evidence);

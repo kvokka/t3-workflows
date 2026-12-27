@@ -78,9 +78,11 @@ export const membersAt = async (project, base = "HEAD", { required = false } = {
   const { folder, repositories } = source === undefined ? { repositories: {} } : mapIn(source, await originOf(project));
   if (required && !Object.keys(repositories).length) throw new Error(`${MAP} names no repository. Use review-loop for a single one`);
   const members = {};
-  const taken = new Map([[await commonDir(project), PLATFORM], [basename(await realpath(project)), PLATFORM]]);
+  // By a link to the platform, its neighbours are elsewhere.
+  const root = await realpath(project);
+  const taken = new Map([[await commonDir(project), PLATFORM], [basename(root), PLATFORM]]);
   for (const [name, repository] of Object.entries(repositories)) {
-    const copy = resolve(project, "engineering", folder, basename(repository));
+    const copy = resolve(root, "engineering", folder, basename(repository));
     const path = await realpath(copy).catch((cause) => {
       if (cause.code !== "ENOENT") throw cause;
       throw new Error(`${MAP}: ${name} has no local copy at ${copy}. Clone ${repository} there`, { cause });

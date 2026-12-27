@@ -297,6 +297,9 @@ A stash can't bring back these:
 - A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
   An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
 
+A switch takes the submodules along (`--recurse-submodules`). `git merge` leaves their folders at the old commits, and Git shows that as a change. For this reason, the
+program's branch moves ahead by a switch as well (`forward` in `runs/worktrees.mjs`).
+
 Each of these commands also waits for an edit that `git update-index --assume-unchanged` or `--skip-worktree` hides from the status, where it
 wouldn't keep that.
 

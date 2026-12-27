@@ -120,7 +120,7 @@ program takes these steps:
 4. Mark the pull requests ready and comment the result on the issue.
 
 Gaps go back to the architect, who plans another milestone. A new comment of yours also reaches the architect
-and turns the pull requests back into drafts.
+and turns the pull requests back into drafts. It reads the comments a last time right before it tells the end on the issue.
 
 With `PRD.md` in the root of the repository as the goal, the architect removes that file and the links to it in its last
 commit. Git keeps the text, and the final report gives the commit that still has it. The review also compares the file

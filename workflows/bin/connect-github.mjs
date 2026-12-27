@@ -73,10 +73,13 @@ const connect = (repo, path, url) => {
   const origin = nameOf(run("git", ["remote", "get-url", "origin"], { cwd: realpathSync(path) }));
   if (origin.toLowerCase() !== repo) throw new Error(`${path} is a checkout of ${origin}`);
   const hooks = parsed("gh api", run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`])).flat();
-  const old = hooks.find((h) => h.config.url?.includes(OURS));
+  const ours = hooks.filter((h) => h.config.url?.includes(OURS));
+  const old = ours.find((h) => h.config.url === url) ?? ours[0];
   const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
   run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
-  return !old ? "connected" : old.config.url === url ? "connected already" : "connected anew, in place of an older address";
+  const others = ours.filter((h) => h !== old && h.active);
+  return (!old ? "connected" : old.config.url === url ? "connected already" : "connected anew, in place of an older address") +
+    (others.length ? `. GitHub still reports each comment to ${others.length} more of these webhooks. Delete those you no longer need at https://github.com/${repo}/settings/hooks: ${others.map(({ id }) => id).join(", ")}` : "");
 };
 
 try {

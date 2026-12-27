@@ -67,6 +67,8 @@ notes = pathlib.Path(sys.argv[2], "mise.toml")
 print(sys.argv[4], notes.read_text().strip() if notes.exists() else "", file=open('${at("asked")}', "a"))
 print(*(pathlib.Path(sys.argv[6]).read_text().split("\\n")[1:-1] if len(sys.argv) > 6 else ["none"]), sep=", ", file=open('${at("revisions")}', "a"))
 print('{"interfaceVersion": 1, "split": []}')\n`);
+  // The origin has an address on GitHub for a program.
+  write(at("bin/git"), `#!/bin/sh\ntest "$PWD $*" = "${shop} remote get-url origin" && echo https://github.com/o/shop.git && exit\nexec ${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()} "$@"\n`, 0o755);
   write(at("store"), "[]");
   write(at("records"), "[]");
   write(at("registered"), `${shop}\n${api}\n`);
@@ -124,6 +126,19 @@ test("the plugin gets the commits of the other repositories, as in a run, and no
   assert.deepEqual(asked([], { cwd: api }), ["none"]);
   const without = commit(api, { ".engineering-principles.toml": "" });
   assert.deepEqual(asked(["--workflow", "epic"]), [`api = "${without}"`, "none"]);
+});
+
+test("a program without an origin on GitHub can't report, and a setting that Git ignores counts for no repository of it", (t) => {
+  const { api, at, check, write } = ready(t);
+  write(join(api, ".git/info/exclude"), "mise.toml.local\n.engineering-principles.local\n");
+  for (const file of ["mise.toml.local", ".engineering-principles.local"]) write(join(api, file), "typo = 1\n");
+  write(at("plugin/hooks/session/start.py"), `import pathlib, sys
+if pathlib.Path(sys.argv[2], ".engineering-principles.local").exists(): sys.exit("unknown settings")
+print('{"interfaceVersion": 1, "split": []}')\n`);
+  const program = ["--workflow", "program", "--goal", "PRD.md"];
+  assert.deepEqual(check(program).fail, {});
+  rmSync(at("bin/git"));
+  assert.match(check(program).fail.GitHub, /^A program reports to an issue on GitHub, and \S+shop has no GitHub origin/);
 });
 
 test("a review loop asks nothing of GitHub, and its check reads the checkout it is run in", (t) => {
@@ -205,7 +220,7 @@ test("a project that lacks things fails with a line for each and how to get it",
   assert.deepEqual(Object.keys(fail), ["platform laws", "api CI", "api in T3", "api laws"]);
   assert.match(fail["api CI"], /api\/t3\.json has no script named ci/);
   assert.ok(fail["api in T3"].endsWith(`register the project with: t3 project add '${api}'`));
-  assert.match(fail["api laws"], /On the instance claudeAgent, Engineering Principles refuses a session with the preset coder in .*api: unknown preset/);
+  assert.match(fail["api laws"], /On the instance claudeAgent, Engineering Principles refuses a session with the preset coder in .*api at \w+: unknown preset/);
   // An epic without an issue reaches no GitHub.
   assert.match(note.GitHub, /gh may not write to o\/shop.*one without does not/);
   assert.match(note["api push"], /Git cannot push from .*api to its origin: fatal: .*api\.git.*one without does not/);
@@ -290,8 +305,6 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.equal(check(args).ok["platform commit"], ok["platform commit"]);
   // Without a branch and an issue of its own a run would begin the program there and open one.
   write(at("issues"), JSON.stringify([{ data: { repository: { issues: { nodes: [] } } } }]));
-  // The origin has an address on GitHub for that.
-  write(at("bin/git"), `#!/bin/sh\ntest "$PWD $*" = "${shop} remote get-url origin" && echo https://github.com/o/shop.git && exit\nexec ${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()} "$@"\n`, 0o755);
   const fresh = check(["--workflow", "program", "--program", "q"]);
   assert.equal(fresh.ok.program, "program/q goes on, and an epic builds each milestone");
   assert.match(fresh.note.program, /^no issue names it as its own, so a run opens one\. If it has an issue, give the address with --issue$/);
@@ -305,7 +318,8 @@ test("a member without a local copy, a base a repository lacks and a tool that i
   assert.match(check(["--workflow", "epic"]).fail.repositories, /Clone o\/api there/);
   mkdirSync(at("only-git"));
   rmSync(at("claude"));
-  for (const name of ["git", "sh"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), at("only-git", name));
+  symlinkSync(at("bin/git"), at("only-git/git"));
+  for (const name of ["sh", "flock"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), at("only-git", name));
   const { status, fail, note } = check(["--workflow", "program"], { path: at("only-git") });
   assert.equal(status, 1);
   assert.match(fail.programs, /^t3 is not on the PATH of the T3 server\. Tested with t3 \S+: .* gh is not on the PATH/);

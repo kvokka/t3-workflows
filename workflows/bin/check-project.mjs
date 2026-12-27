@@ -18,9 +18,9 @@ import { parseArgs } from "node:util";
 import { forPeople } from "../src/engine/secrets.mjs";
 import { commitOf, git } from "../src/git/read.mjs";
 import { worktreesIn } from "../src/git/registry.mjs";
-import { goesOnFrom, programId } from "../src/program/preflight.mjs";
+import { goesOnFrom, programId, reportsNowhere } from "../src/program/preflight.mjs";
 import { budgetsIn } from "../src/project/budgets.mjs";
-import { atCommit, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
+import { inCopy, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
 import { checkRoadmap, goalFile, PRD } from "../src/project/goal.mjs";
 import { authorIn, checkPush } from "../src/project/host.mjs";
 import { ghRepoOf, membersAt, PLATFORM } from "../src/project/platform.mjs";
@@ -141,7 +141,8 @@ if (known && membersOf().length)
 const startOf = ({ path, base: from }) => commitOf(path, alone ? "HEAD" : from);
 const filesAt = async (source, use) => {
   const { path } = source, commit = await startOf(source);
-  return alone ? use(path, commit) : atCommit(path, commit, (folder) => use(folder, commit));
+  // The checkout can also have files that Git ignores.
+  return alone ? use(path, commit) : inCopy(path, commit, (folder) => use(folder, commit));
 };
 // A session of an epic or a program gets the commits of the other repositories in a file, as `writeRefs` makes it. Without a commit there the check of
 // that repository says so.
@@ -222,6 +223,8 @@ if (!alone) {
   // A run works with the repository of its origin on GitHub, whichever `gh` would choose in this folder.
   const github = async (...args) => run("gh", args, project, { ...process.env, GH_REPO: await ghRepoOf(project) });
   await onGitHub("GitHub", async () => {
+    const nowhere = workflow === "program" && program === undefined && await reportsNowhere(project);
+    if (nowhere) throw new Error(nowhere);
     const { nameWithOwner, viewerPermission } = JSON.parse(await github("repo", "view", await ghRepoOf(project), "--json", "nameWithOwner,viewerPermission"));
     if (!["ADMIN", "MAINTAIN", "WRITE"].includes(viewerPermission)) throw new Error(`gh may not write to ${nameWithOwner}`);
     return `${nameWithOwner}, where gh may write`;

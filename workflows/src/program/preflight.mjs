@@ -55,7 +55,7 @@ const issueOf = async (project, id, env, given, kept, verify) => {
     if (other) throw new Error(other);
     return issue.url;
   }
-  const nowhere = kept ? null : homeless(await addressOf(project), project);
+  const nowhere = kept ? null : await reportsNowhere(project);
   if (nowhere) throw new Error(nowhere);
   const mark = ownMark(id);
   const REPOSITORY = ["-F", "owner={owner}", "-F", "name={repo}"];
@@ -73,6 +73,9 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   if (unsure) throw new Error(unsure);
   return issue?.url ?? null;
 };
+
+// Why a program in `project` could open no issue of its own, null for no reason.
+export const reportsNowhere = async (project) => homeless(await addressOf(project), project);
 
 // The issue, the repositories with the commit each goes on from (`selectProjects`), and their starting records. `identity`:
 // the key of the settings, null for none.

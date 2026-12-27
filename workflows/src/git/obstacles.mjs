@@ -117,9 +117,12 @@ const nothingBegun = async (cwd) => {
   const first = conflicts.length ? `Resolve the conflicts in ${conflicts.map(nameOf).join(", ")} and stage these files. Then run` : "Run";
   for (const [file, [what, end]] of Object.entries(BEGUN)) {
     if (!await bytesOf(cwd, ["rev-parse", "--verify", "--quiet", file], { most: 1 })) continue;
-    // It began with a clean index, and its end the other way takes all of this out.
+    // It began with a clean index, and its end the other way takes all of that out, also what somebody has added since.
     const its = (await rowsIn(cwd)).filter(({ state }) => !/^[.?]/.test(state)).map(({ path }) => path);
-    refuse(`Nobody has ended the ${what} in ${cwd}`, `${first} git -C ${quoted(cwd)} ${end} to end it, or git -C ${quoted(cwd)} ${what} --abort to take it back`, ...its);
+    const theirs = new Set(fields(await bytesOf(cwd, file === "MERGE_HEAD" ? ["diff", "--name-only", "--no-renames", "-z", "HEAD", file]
+      : ["diff-tree", "--root", "-r", "-m", "--no-commit-id", "--name-only", "--no-renames", "-z", file])));
+    const own = its.filter((path) => !theirs.has(path)).map(nameOf).join(", ");
+    refuse(`Nobody has ended the ${what} in ${cwd}`, `${first} git -C ${quoted(cwd)} ${end} to end it, or ${own && `move ${own} away and run `}git -C ${quoted(cwd)} ${what} --abort to take it back`, ...its);
   }
   if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
 };

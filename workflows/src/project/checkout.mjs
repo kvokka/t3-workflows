@@ -9,12 +9,6 @@ export const stateIn = async (path) => stateOf(await git(path, TREE_STATUS), pat
 export const inCopy = (path, commit, use) => withDetached(path, commit, (copy) => use(copy).catch((cause) => {
   throw new Error(cause.message.replaceAll(copy, `${path} at ${commit}`), { cause });
 }));
-// The same without a copy where the checkout itself has just these files.
-export const atCommit = async (path, commit, use) => {
-  const { head, dirty } = await stateIn(path);
-  return head === commit && !dirty ? use(path) : inCopy(path, commit, use);
-};
-
 // A review loop commits in the checkout it is given, so that one is on a branch, clean, and holds the review base.
 
 // Why no loop can work in `worktree` as Git shows it, null where one can.

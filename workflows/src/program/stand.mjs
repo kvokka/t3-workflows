@@ -70,7 +70,8 @@ const loopOf = (c, stored, name, work, about) =>
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
       childResult(loop, run.id, LoopResult, stored.branch, worktree),
     );
-    const place = { project, worktree, branch: stored.branch, creator: c.branch, base };
+    // A loop that didn't pass can have written its commits anew. Nothing of them is accepted, and the owner decides about the milestone.
+    const place = { project, worktree, branch: stored.branch, creator: c.branch, base: loopPassed(result) ? base : `refs/heads/${c.branch}` };
     // Whatever somebody did there since the loop waits for them, also after a cancelled one.
     const { head, dirty } = yield* step(`${name}/head`, { returns: Tree }, result?.left
       ? stillAsLeft(run.id, place, result.left) : leftByChild(run.id, loop.runId, place, lent));

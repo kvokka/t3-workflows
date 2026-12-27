@@ -149,7 +149,7 @@ Sessions check a hint before they use it. It can't change the task, the laws, CI
 | A session offers a hint | Later sessions of this and other runs see it for 48 hours, or 6 hours for a passing condition |
 | Another session confirms it with new evidence from the files | A hint without a passing condition lasts 7 days, or 30 days after confirmations from two other runs |
 | A session disproves it | It disappears, and nobody can offer it again until it expires |
-| The files it cites, the CI command, the laws, agent instructions or hooks of the project change | It disappears |
+| The files it cites or their executable bit, the CI command, the laws, agent instructions or hooks of the project change | It disappears |
 
 Other branches see a hint after a merge that keeps its commit. When two other runs confirmed it, the architect of an
 epic or a program sees it too and can plan a lasting fix.

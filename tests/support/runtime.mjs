@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess, { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -123,7 +123,7 @@ const checkLock = (file, args) => {
   }
 };
 // Any other command runs only as a script the test put on PATH, in its temporary folder: never the live `gh` or `t3`.
-const TMP = tmpdir();
+const TMP = realpathSync(tmpdir());
 const played = (file) => file.startsWith(TMP) || process.env.PATH.split(delimiter).some((dir) => dir.startsWith(TMP) && existsSync(join(dir, file)));
 // A run looks at the programs of its machine before it starts (src/project/programs.mjs): the help of `gh` and `t3` as far
 // as it reads it. Those four are absent where the PATH of a test has none, and a script the test put there is its own.

@@ -82,6 +82,14 @@ test("a repository without the hook gets one at the relay's address, asked for a
   assert.equal(stdout, "o/shop: connected\n");
 });
 
+test("other webhooks of these workflows that still get each comment are named, and stay", async (t) => {
+  const old = (id, more) => ({ id, active: true, config: { url: OLD.replace("https://", `https://${id}.`) }, ...more });
+  const { connect } = await setup(t, { hooks: [[old(2)], [old(3), old(4, { active: false })]] });
+  const { code, stdout, sent } = await connect();
+  assert.deepEqual([code, sent.map(({ args }) => args)], [0, ["api --method PATCH repos/o/shop/hooks/2 --input -"]]);
+  assert.match(stdout, /in place of an older address\. GitHub still reports each comment to 1 more of these webhooks\. Delete those you no longer need at https:\/\/github\.com\/o\/shop\/settings\/hooks: 3\n$/);
+});
+
 test("the address of a server that is gone is replaced, on whatever page its webhook is, and no other one is touched", async (t) => {
   const { connect, url } = await setup(t, { hooks: [[other], [{ id: 2, config: { url: OLD } }]] });
   const { stdout, sent } = await connect();

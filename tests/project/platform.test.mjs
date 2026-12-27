@@ -39,6 +39,14 @@ test("the map of a commit names the members, each with its local copy and its re
   assert.deepEqual(names((await membersAt(shop, first)).members), ["api", "web"]);
 });
 
+test("a link to the platform leads to the neighbours of the platform itself", async (t) => {
+  const { api, dir, repo, shop } = product(t, mapOf("api"));
+  mkdirSync(join(dir, "work"));
+  symlinkSync(shop, join(dir, "work/shop"));
+  repo("../work/api");
+  for (const members of [(await membersAt(join(dir, "work/shop"))).members, await projectsAt(join(dir, "work/shop"))]) assert.equal(members.api.path, api);
+});
+
 test("the folder of the copies starts at the folder of the map, a copy has the name of its repository, and its short name is free", async (t) => {
   const { commit, repo, shop } = product(t);
   const path = repo("shop/services/product-api");

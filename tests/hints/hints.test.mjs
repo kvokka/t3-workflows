@@ -1,6 +1,6 @@
 // The book of hints of a project: what enters it, who reads it and when a hint ends, on a synthetic clock.
 import assert from "node:assert/strict";
-import { renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, mock, test } from "node:test";
 import {
@@ -247,6 +247,31 @@ test("a hint made in an epic reaches a run that works alone unconfirmed, until t
   publish();
   assert.equal(await recall(session("new-presets")), "(none)");
   assert.match(await known.lead.now({ head: git(project, "rev-parse", "HEAD") }, Infinity).run(), /\(none\)/);
+});
+
+test("a hint ends once its file can start as a program, or no longer can", async () => {
+  await share("mode");
+  assert.match(await recall(session("same-mode")), /mode\/coder-1/);
+  chmodSync(join(project, "tasks.sh"), 0o755);
+  commit("fix: let the script start");
+  assert.equal(await recall(session("other-mode")), "(none)");
+});
+
+test("nobody offers a hint again that somebody withdrew after a change of its file, neither with that result nor later", async () => {
+  const id = await share("offer");
+  const repairing = session("repairing");
+  assert.equal(firstId(await recall(repairing)), id);
+  write("tasks.sh", `${script}\n# repaired`);
+  commit("fix: repair the filter");
+  assert.deepEqual(await learn(repairing, [withdraw(id), report], "reviewer-1"), { proposed: 2, accepted: 1, rejected: 1, confirmed: 0, reused: 0, withdrawn: 1 });
+  assert.equal((await learn(session("again"))).rejected, 1);
+  assert.equal(await recall(session("later")), "(none)");
+});
+
+test("a tag with the name of the branch keeps no hint from its sessions", async () => {
+  await share("tagged");
+  git(project, "tag", "main");
+  assert.match(await recall(session("beside-the-tag")), /tagged\/coder-1/);
 });
 
 test("a hint withdrawn after its file changed stays withdrawn when the file is restored", async () => {

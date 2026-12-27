@@ -6,8 +6,7 @@ import { notify } from "../engine/notices.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { pairText, Published } from "../evidence/comparison.mjs";
-import { git } from "../git/tree.mjs";
-import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
+import { acknowledge, comment, commented, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
 import { delivery, hasCommits, pullRequest, push, setPulls } from "../github/pulls.mjs";
@@ -25,14 +24,14 @@ export const reporting = (c) => {
     notify(name, input.thread, run.id, `The program ${id} (${headline}), milestone ${n}: ${text}`);
   const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.project, of, { status: to }));
   // After a merge the accepted commits are already on origin. Opening drafts must not push
-  // a local branch which could have moved since then. Plan previews and final edits still need a push.
+  // a local branch which could have moved since then. Plan previews and final edits still need a push of what the run
+  // accepted last (`c.accepted`).
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
       for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
-          const head = published ? published.find((r) => r.repo === name)?.head :
-            goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
+          const head = published ? published.find((r) => r.repo === name)?.head : (goal?.heads ?? c.accepted ?? c.setup.heads)[name];
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
           const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));
@@ -113,7 +112,7 @@ export const reporting = (c) => {
         }
         if (ready.length) yield* status("gh-status-end", issue, "In review");
       }
-      return { pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
+      return { ready, pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
     });
   const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
@@ -121,27 +120,24 @@ export const reporting = (c) => {
   const land = (goal, note, round, shown, messages = []) =>
     Effect.gen(function* () {
       yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
-      const result = yield* deliver(`end-${round}`, { goal, shown, messages });
-      if (!result.pending) yield* announce(true, note, result.pulls);
-      return result;
+      const { pending, ready, pulls } = yield* deliver(`end-${round}`, { goal, shown, messages });
+      if (pending) return { pending };
+      // A retry can come long after that look at the comments. By then an earlier attempt can have told the end.
+      const told = yield* step(`gh-end-${round}`, { returns: S.Struct({ pending: S.optional(Said) }) }, Effect.gen(function* () {
+        const late = (yield* commented(run.id, input.project, issue, ending)) ? null : yield* unread(input.project, issue, run.id, shown);
+        if (late?.comments.length) return { pending: late };
+        return yield* Effect.as(announce(true, note, pulls), {});
+      }));
+      if (told.pending && ready.length) yield* step(`gh-drafts-end-${round}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
+      return told.pending ? told : { pulls };
     });
-  const announce = (goal, note, pulls) =>
-    delivery(
-      goal,
-      "gh-end",
-      S.String,
-      comment(
-        run.id,
-        input.project,
-        issue,
-        marker("program", id, "end", run.id),
-        `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`,
-      ),
-    );
+  const ending = marker("program", id, "end", run.id);
+  const announce = (goal, note, pulls) => comment(run.id, input.project, issue, ending,
+    `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`);
   const end = (reason, published, notice = publicStep(run.id, "Run details", "Program stopped")) =>
     Effect.gen(function* () {
       const pulls = published ?? (yield* publish("end"));
-      yield* announce(false, notice, pulls);
+      yield* step.try("gh-end", { returns: S.String }, announce(false, notice, pulls));
       yield* tell("notify", `${reason}${pulls}`);
       return yield* stop(reason);
     });

@@ -191,7 +191,7 @@ export default workflow(
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
-        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree, taken.head)));
+        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree, taken.head, taken.dirty > 0)));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       ci.command = ciCommand.value;
       const budgetRead = yield* step.try("budgets", { returns: Budgets, asks: true }, reading(budgetsOf(setup.worktree, taken.head)));

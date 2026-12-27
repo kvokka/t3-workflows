@@ -44,7 +44,8 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
       yield* shelve(path, current, id);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
-    const at = yield* switchTo(path, branch, current.branch, branch);
+    const going = switchTo(path, branch, current.branch, branch);
+    const at = yield* current.branch === branch ? going : askingAway(id, { worktree: path, branch: current.branch }, current, going);
     yield* noted(id, { worktree: path, branch }, at);
     for (const build of builds) yield* forgetWord(path, build);
     return at;

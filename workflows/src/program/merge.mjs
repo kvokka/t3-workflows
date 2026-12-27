@@ -6,15 +6,14 @@ import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
-import { beforeMove } from "../git/obstacles.mjs";
-import { git, gitAfter, tree } from "../git/tree.mjs";
+import { git, tree } from "../git/tree.mjs";
 import { fitsMarker, gh, originOf } from "../github/gh.mjs";
 import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
-import { switchTo } from "../runs/worktrees.mjs";
+import { forward, switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
@@ -100,7 +99,7 @@ const mergeOf = (id, input, setup, branch, epic) =>
       yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
-      if (!accepted) yield* gitAfter({ seen, id, check: () => beforeMove(path, head) }, path, "merge", "--no-overwrite-ignore", "--ff-only", head);
+      if (!accepted) yield* forward(path, branch, head, { seen, id });
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;
@@ -272,8 +271,10 @@ export const settle = (c) =>
     // The preview can be the first place a prerequisite is missing, including after QA delivery stopped the stand.
     if (choice === "again") return { choice, pinned: !!needsOwner };
     if (choice === "stop")
-      return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+      return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome.replace(/\.$/, "")}. Not merged${stored?.repos.length ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     const rest = stored.rest ?? null;
+    // A build that ended before it worked has left nothing, and maybe no branch.
+    const kept = stored.repos.length ? `, which stays on \`${stored.branch}\`` : "";
     let pairs, missed = [];
     if (choice === "merge" && stored.repos.some((r) => r.comparison)) {
       yield* step("comparison-trees", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)));
@@ -289,8 +290,8 @@ export const settle = (c) =>
       return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task or checks and replan before merging. ${where}`, "");
     // For the architect of the next milestone: the whole summary of the build.
     const report =
-      `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
-      (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
+      `Milestone ${n}, "${milestone.title}": ${outcome.replace(/\.$/, "")}. ` +
+      (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work${kept}.`) +
       ` Its issue: ${ticket}` +
       (reason ? `\nThe owner said: ${reason}` : "") +
       (choice === "merge" && rest ? `\nIts epic built a part of it and left out, for a later milestone: ${rest}` : "") +
@@ -307,7 +308,7 @@ export const settle = (c) =>
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
     } else {
       yield* step(`home-${n}`, { returns: S.Number }, homeAll(c));
-      const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
+      const note = `Dropped: \`${branch}\` is without this work${kept}.\n\n${outcome}${word}`;
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
     return { choice, missed, report };

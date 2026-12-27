@@ -33,6 +33,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `99f4d56` | A session got the text of an issue whose writer had left the list. The advice to stage a folder dropped a text that the index alone had |
 | `59a0da5` | A stash took a file that Git ignores under the name of a tracked one. A task in `/t3 resume` lost its writer |
 | `10c2653` | A dropped milestone couldn't go home after the commit that its error asked for |
+| `295a30b` | A program couldn't go on after a loop that had ended before its first session. An epic planned before it found that a member takes no push |
 
 ### Next
 

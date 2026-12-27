@@ -81,9 +81,9 @@ const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.g
   return paths.filter((path) => !isIn(away, path));
 });
 // The paths that Git gives in a status with this mark: "? " for a file it shows and nobody has added, "! " for what it ignores. A folder counts as one if
-// a rule is about it.
+// a rule is about it. A name is without a credential, as in the state of a checkout (git/tree.mjs).
 const marked = (worktree, mark, ...options) => Effect.map(tryPromise(() => bytesOf(worktree, [...STATUS, ...options, "--porcelain=v2", "-z"])), (said) =>
-  textOf(said).split("\0").filter((row) => row.startsWith(mark)).map((row) => row.slice(mark.length)));
+  textOf(said).split("\0").filter((row) => row.startsWith(mark)).map((row) => forPeople(row.slice(mark.length))));
 const ignoredIn = (worktree) => marked(worktree, "! ", "--ignored=matching");
 const union = (some = [], more = []) => [...new Set([...some, ...more])];
 // What Git ignores in the checkout and shows once a stash has taken `current`, the uncommitted work there: a file with such a rule can be a part of that. No

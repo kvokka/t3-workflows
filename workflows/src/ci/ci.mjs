@@ -76,9 +76,10 @@ export const failureKey = (run, ready) => {
 // Green CI of a program's branch, for the final gate alone: it need not run again on the same commit and command.
 export const checkedGate = (worktree, branch) => T3.store.entry(`ci-proof/${encodeURIComponent(branch)}${worktree}`,
   S.Struct({ ci: S.String, head: S.String, log: S.String }));
-export const ciOfProject = (project, head) => tryPromise(async () => {
+// `begun`: the checkout has unfinished work of a session, which can have changed that file.
+export const ciOfProject = (project, head, begun = false) => tryPromise(async () => {
   try {
-    return await gateIn(project, head, true);
+    return await gateIn(project, head, !begun);
   } catch (cause) {
     throw new Error(`No CI command for ${project} (${cause.message}). ${cause.differs ? "Restore that file" : 'Define one ci script in t3.json or pass "ci" for a standalone run'}.`, { cause });
   }

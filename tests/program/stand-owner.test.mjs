@@ -51,6 +51,16 @@ for (const failed of ["e2e-write-1", "e2e-fix-1-1", "stand-fix-1-1"]) {
   });
 }
 
+test("a milestone whose repair wrote the commits of its tests anew and stopped goes to the owner, who can drop it", async (t) => {
+  const s = stand(t);
+  s.loops = { "e2e-write-1": () => (s.commit("tests.js", "one"), true), "e2e-fix-1-1": () => (s.git("commit", "-q", "--amend", "-m", "test: another one"), false) };
+  const at = s.milestone(1, all, { ...UP, "stack-e2e": "false" });
+  const end = await s.check(at);
+  assert.deepEqual([end.stored.disposition, end.stored.repos[0].head], ["stopped", s.git("rev-parse", "HEAD")]);
+  assert.equal((await s.settle(at, end, (spec) => (assert.ok(choices(spec).includes("drop")), "drop"))).choice, "drop");
+  assert.deepEqual([s.git("branch", "--show-current"), s.git("log", "-1", "--format=%s", at.stored.branch)], [PROGRAM, "test: another one"]);
+});
+
 // A milestone whose `script` ends with 75 until the file `ready` is there. `ask` settles it, and checks what the owner
 // is asked meanwhile. `retry` goes on after their answer.
 const lacking = (t, script, plan = all) => {

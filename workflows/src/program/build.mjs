@@ -39,7 +39,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from)) }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
+    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from, true)) }, path, path, "switch", "--no-overwrite-ignore", "--recurse-submodules", ...(exists ? [name] : ["-c", name, from]));
     const seen = yield* onBranch({ worktree: path, branch: name, clean: true });
     if (exists) yield* gitAfter({ seen, id: parent, check: () => beforeMerge(path, from) }, path, "merge", "--no-overwrite-ignore", "--no-edit", from);
     const commits = yield* git(path, "rev-list", "--count", `${from}..${name}`);
@@ -108,10 +108,10 @@ export const buildOf = (c) => (suffix, more, before) =>
       // The loop can have ended on another branch.
       if (at) {
         const { head } = yield* stillAsLeft(run.id, { project: input.project, worktree: setup.worktree, branch: result.branch }, at);
-        // It can also have ended before it worked, such as without the hooks of a client. The build that it goes on from still stands then.
-        if (!result.repos.length && before) result.repos.push(...before.stored.repos);
         result.repos = result.repos.map((r) => ({ ...r, head }));
       }
+      // It can have ended before it worked, such as without the hooks of a client or without GitHub. The build that it goes on from still stands then.
+      if (!result.repos.length && before) Object.assign(result, { branch: before.stored.branch, repos: before.stored.repos });
       for (const { repo, path, worktree, head } of result.repos) {
         const project = repo === PLATFORM ? input.project : setup.repos[repo];
         if (!project || project !== path || setup.places[repo] !== worktree)

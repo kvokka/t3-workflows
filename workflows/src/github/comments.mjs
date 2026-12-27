@@ -70,14 +70,15 @@ export const Said = S.Struct({
 export const revision = ({ id, digest }) => `${id}/${digest}`;
 const receipt = (id) => T3.store.entry(`comment-reads/${id}`, S.String);
 const eyes = (c) => c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted);
-// `read`: by the id of a comment, the digest a run has acknowledged. `shown`: the revisions this run has given out. `own`:
+// `read`: by the id of a comment, the digest a run has acknowledged. `shown`: the same for the text that this run gave out last, which counts before
+// that. A person can come back to an earlier text. `own`:
 // the ids of those that runs are known to have written. After a change of account, no other sign tells them from a person's.
-export const fresh = (comments, trusted, read = new Map(), shown = new Set(), own = new Set()) => {
+export const fresh = (comments, trusted, read = new Map(), shown = new Map(), own = new Set()) => {
   const next = comments.map((c) => ({ ...c, digest: digestOf(c.body) })).filter((c) =>
-    !shown.has(revision(c)) && read.get(c.id) !== c.digest && !own.has(c.id) && !(c.viewerDidAuthor && markerLine(c.body)) && !isCommand(c.body) &&
+    (shown.get(c.id) ?? read.get(c.id)) !== c.digest && !own.has(c.id) && !(c.viewerDidAuthor && markerLine(c.body)) && !isCommand(c.body) &&
     strangerIn(trusted, c) === null &&
     // A T3 without the receipt takes the reaction for it. That survives an edit, so an edited comment is read again.
-    (read.has(c.id) || c.lastEditedAt || !eyes(c)));
+    (read.has(c.id) || shown.has(c.id) || c.lastEditedAt || !eyes(c)));
   const batch = next.slice(0, COMMENT_BATCH);
   return {
     comments: batch.map((c) => ({

@@ -304,6 +304,30 @@ test("a loop takes the CI command and the budgets from behind the links that a p
   assert.match(JSON.stringify(h.journal.get("budgets")), /ci: 123\b/);
 });
 
+test("the next loop of an epic goes on with an edit of `t3.json` that the one before had left without a commit", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { keepSettings } = await import("../support/records.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  keepSettings("epic");
+  commands.runs.epic = { run: { endedAt: null }, steps: [] };
+  const parent = { run: "epic", tag: "epic/one", key: "epic/build/app", branch: "main", epic: { id: "one", repo: "app", working: ["app"], platform: project, gaps: [] } };
+  T3.runs = () => Effect.succeed([]);
+  const another = JSON.stringify({ scripts: [{ name: "ci", command: "echo another" }] });
+  const play = (id, more, coder) => {
+    code = coder;
+    calls.length = 0;
+    records.set(`children/review-loop/${parent.key}`, { parent: "epic", id, workflow: "review-loop", key: parent.key });
+    records.set(`worktrees${project}`, ["epic"]);
+    return replay().run(loop.body({ project, ciCycles: 1, parent, ...more }, { id }));
+  };
+  await assert.rejects(play("left", { task: "Change the check" }, () => (write(project, "t3.json", another), { requests: [] })), /CI limit|uncommitted/);
+  assert.equal(git(project, "status", "--porcelain"), "M t3.json");
+  commands.runs.left = { run: { runId: "left", workflow: "review-loop", status: "stopped", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
+  assert.equal((await play("next", { continue: "left" }, () => (commit(project), { requests: [] }))).disposition, "passed");
+  assert.deepEqual(calls.slice(0, 1), ["coder-2"]);
+});
+
 test("a loop keeps nothing of an edit or a commit that somebody takes back while it reads the CI command and the budgets", async (t) => {
   const { step } = T3;
   t.after(() => { T3.step = step; commands.on = null; });

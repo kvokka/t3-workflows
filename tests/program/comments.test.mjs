@@ -253,7 +253,7 @@ test("a comment gets a receipt only where a session of the architect got it, als
   await go();
   endExecution("planning");
   assert.deepEqual(receipts, []);
-  assert.equal((await unread(project, issue, "planning", new Set()).run()).comments.length, 1);
+  assert.equal((await unread(project, issue, "planning", new Map()).run()).comments.length, 1);
 });
 
 test("a replay keeps what each session got, also that of a reviewer, whatever the list says by then", async () => {
@@ -382,6 +382,45 @@ test("a long comment is kept as it was read, and a stranger's later edit takes i
   }
 });
 
+test("an instruction that arrives while the end can't be told reaches a planning turn before the goal passes", async () => {
+  talk([]);
+  let down = true;
+  hub.on = (args, go) => down && args[1] === "comment" ? refused("HTTP 503") : go();
+  const history = replay();
+  T3.step = checking(T3.step);
+  T3.agent = history.agent((name, { brief }) => {
+    briefs.set(name, brief);
+    return { outcome: "done", value: name === "milestone-1" ? done : name === "milestone-2" ? build : { gaps: [] } };
+  });
+  const c = context({ n: 1 });
+  const finish = () => history.run(architect({ ...c, ...reporting(c) }));
+  await assert.rejects(finish(), /HTTP 503/);
+  down = false;
+  say("Also export VAT.");
+  assert.equal((await finish()).done, false);
+  assert.match(briefs.get("milestone-2"), /Reconsider completion[^]*Also export VAT/);
+  assert.ok(!hub.issues.get(issue).comments.some(({ body }) => body.includes("the goal is reached")));
+});
+
+test("a comment that a person puts back to an earlier text is read again, whichever text the run had read before", async () => {
+  for (const receipt of [true, false]) {
+    talk(["Keep the export."]);
+    const write = (body) => Object.assign(hub.written[0], { body, lastEditedAt: "later", edits: ["owner"] });
+    if (receipt) await acknowledge(project, (await unread(project, issue, "run", new Map()).run()).comments).run();
+    else await Promise.resolve();
+    const { step } = T3;
+    // Without a receipt the program itself has read the first text.
+    const at = receipt ? null : "goal-ci-1";
+    if (receipt) write("Remove the export.");
+    const watched = (go) => (name, ...rest) => { if (name === at) write("Remove the export."); return go(name, ...rest); };
+    T3.step = Object.assign(watched(step), { try: watched(step.try) });
+    const turns = receipt ? [done, () => { write("Keep the export."); return { gaps: [] }; }, build]
+      : [done, { gaps: [] }, done, () => { write("Keep the export."); return { gaps: [] }; }, build];
+    assert.equal((await plan(turns)).done, false);
+    assert.match([...briefs.values()].at(-1), /Reconsider completion[^]*Keep the export/);
+  }
+});
+
 test("with no starting thread the reviewed result is told once on the issue, through an outage and a lost reply", async () => {
   talk([]);
   let attempts = 0;
@@ -400,10 +439,10 @@ test("with no starting thread the reviewed result is told once on the issue, thr
   const c = context({ n: 1 });
   const finish = () => history.run(architect({ ...c, ...reporting(c) }));
   await assert.rejects(finish(), /HTTP 503/);
-  assert.ok(!history.journal.has("gh-end"));
+  assert.ok(!history.journal.has("gh-end-1"));
   await assert.rejects(finish(), /reply lost/);
   assert.ok((await finish()).done);
-  assert.equal(history.journal.get("gh-end"), hub.written[0].url);
+  assert.ok(history.journal.has("gh-end-1"));
   assert.match(hub.written[0].body, /Export complete.*<!-- t3 program p end planning -->$/s);
   assert.deepEqual([attempts, hub.written.length, sessions], [2, 1, ["milestone-1", "completion-1"]]);
 });

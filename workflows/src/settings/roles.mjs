@@ -36,7 +36,7 @@ export const presetOf = (role) => REPORTING.has(role) ? "utility" : "coder";
 // What is wrong with the client, model and effort of a role as a text; `key` names it in the errors. Whether the client
 // has that model with that effort is for the catalog of its instance to say (instances.mjs).
 export const roleErrors = (key, { client, model, effort }) => [
-  !Object.hasOwn(CLIENTS, client) && `${key}.client must be ${Object.keys(CLIENTS).join(" or ")}`,
+  !(typeof client === "string" && Object.hasOwn(CLIENTS, client)) && `${key}.client must be ${Object.keys(CLIENTS).join(" or ")}`,
   !(typeof model === "string" && model.trim()) && `${key}.model must name a model`,
   !(typeof effort === "string" && effort.trim()) && `${key}.effort must name an effort`,
 ].filter(Boolean);

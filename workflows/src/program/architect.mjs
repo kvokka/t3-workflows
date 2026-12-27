@@ -37,15 +37,15 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
-    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking } = c;
+    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept } = c;
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
-    const shown = new Set();
+    const shown = new Map();
     const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.project, issue, run.id, shown));
     const messages = [];
     const hear = ({ comments }) => {
       messages.push(...comments);
-      for (const message of comments) shown.add(revision(message));
+      for (const { id, digest } of comments) shown.set(id, digest);
     };
     const initial = yield* read("heard");
     hear(initial);
@@ -83,7 +83,7 @@ export const architect = (c) =>
       const got = messages.filter((message) => turn.told().some((text) => text.includes(commentText([message]))));
       messages.splice(0, Infinity, ...got);
       shown.clear();
-      for (const message of got) shown.add(revision(message));
+      for (const { id, digest } of got) shown.set(id, digest);
     };
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
@@ -129,6 +129,8 @@ export const architect = (c) =>
         forgetWithheld();
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
           programChanges(setup, branch, turn.left(), prd, draft.done, run.id));
+        // Nothing else of the branch goes to origin, such as what this refuses or somebody commits meanwhile.
+        if (!files.refused) accept?.(files.heads);
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {

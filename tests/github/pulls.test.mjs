@@ -14,7 +14,6 @@ const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
 const { folderFor, inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
 const { publishComparisons } = await import("../../workflows/src/evidence/publish.mjs");
 const { setPulls } = await import("../../workflows/src/github/pulls.mjs");
-const { revision } = await import("../../workflows/src/github/comments.mjs");
 const { digestOf } = await import("../../workflows/src/github/proven.mjs");
 const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
@@ -170,7 +169,7 @@ const accepted = async (t, type) => {
   const comparison = await inspectPair(folder, pair, pair.base, pair.head).run();
   const { platform: project, ...repos } = paths;
   const ctx = { input: { project, goal: "Export", base: "main", worktrees: paths }, settings, refs: {}, id: "demo", run: { id: type }, issue, branch };
-  const program = { ...ctx, n: 3, headline: "Export", named: "Build", setup: { bases, places: paths, repos, worktree: project } };
+  const program = { ...ctx, n: 3, headline: "Export", named: "Build", accepted: heads, setup: { bases, places: paths, repos, worktree: project } };
   let goal;
   if (type === "program") {
     const merged = ["platform", "api"].map((repo) => ({ repo, path: paths[repo], head: heads[repo], ...(repo === "api" && { comparison }) }));
@@ -187,7 +186,7 @@ const accepted = async (t, type) => {
   const epic = { ...ctx, planned: bases.platform, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
     repos: places, plan: { title: "build", seams: [], repos: Object.keys(paths).map((repo) => ({ repo, task: "build", done: "built" })) } };
   hub.pulls.shop = hub.request("shop", heads.platform);
-  const land = (round, shown = [], read = []) => run(reporting(program).land(goal, "Built", round, new Set(shown.map((c) => revision(message(c)))), read.map(message)));
+  const land = (round, shown = [], read = []) => run(reporting(program).land(goal, "Built", round, new Map(shown.map((c) => [message(c).id, message(c).digest])), read.map(message)));
   return {
     ...at, branch, heads, pair, goal, program, land, later: git(project, "commit-tree", `${heads.platform}^{tree}`, "-p", heads.platform, "-m", "later"),
     finish: () => type === "program" ? land(1) : run(finishOf(epic, "passed", "reviewed")),
@@ -312,7 +311,7 @@ test("program: a new comment of the owner takes every pull request back to draft
 test("program: a single pull request that is ready and closes the shared issue goes back to draft when an instruction arrives late", async (t) => {
   const { goal, hub, paths, program, run } = await accepted(t, "program");
   const single = { ...program, own: true, setup: { ...program.setup, repos: {}, places: { platform: paths.platform } } };
-  const land = (round, shown = [], read = []) => run(reporting(single).land(goal, "Done", round, new Set(shown.map((c) => revision(message(c)))), read.map(message)));
+  const land = (round, shown = [], read = []) => run(reporting(single).land(goal, "Done", round, new Map(shown.map((c) => [message(c).id, message(c).digest])), read.map(message)));
   hub.wrote = () => { if (!hub.pulls.shop.isDraft) hub.comments = [said("late", "More work")]; };
   hub.fail = "rollback";
   await assert.rejects(land(3), /rollback interrupted/);

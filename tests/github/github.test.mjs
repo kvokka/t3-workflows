@@ -56,7 +56,7 @@ test("of an issue's comments a run reads the trusted people's new ones: none it 
     c(7, "not what the owner wrote", edited("stranger", "owner")),
     c(8, "in this run's brief already"),
     c(9, "edited since it was read", { ...edited("owner"), reactionGroups: seen }),
-  ], trusted, new Map([[1, digestOf("read by an earlier run")]]), new Set([`8/${digestOf("in this run's brief already")}`]));
+  ], trusted, new Map([[1, digestOf("read by an earlier run")]]), new Map([[8, digestOf("in this run's brief already")]]));
   assert.deepEqual(read.map((r) => r.id), [4, 5, 9]);
   assert.equal(read[0].body, "new, from the owner");
   assert.equal(remaining, 0);
@@ -187,7 +187,7 @@ test("of two edits in the same second the second is read too, also when it lies 
   assert.equal(first.comments[0].body.length, 4000);
   direction.body += " Leave out the prices.";
   assert.equal(await acknowledge(cwd, first.comments).run(), 0);
-  const second = await unread(cwd, url, "run", new Set(first.comments.map((c) => `${c.id}/${c.digest}`))).run();
+  const second = await unread(cwd, url, "run", new Map(first.comments.map((c) => [c.id, c.digest]))).run();
   assert.match(readFileSync(second.comments[0].whole, "utf8"), /Leave out the prices\.$/);
   // An edit between the look and the reaction is told by the text the reaction returns.
   hub.on = (args, go) => {

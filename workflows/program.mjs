@@ -232,7 +232,7 @@ export default workflow(
         `The program's work is on the branch ${branch} of every repository; the roadmap is ` +
         `${ROADMAP} in ${setup.worktree}. The program on GitHub: ${issue}`;
 
-      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking });
+      const milestone = yield* architect({ input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking, accept: (heads) => { ctx.accepted = heads; } });
       if (milestone.done) {
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
@@ -345,6 +345,7 @@ export default workflow(
       }
       const { stored } = checked;
       const { choice } = settled;
+      if (choice === "merge") ctx.accepted = Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, head]));
 
       // For the owner, on the program's issue and in T3: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
@@ -352,7 +353,7 @@ export default workflow(
       const pulls = choice === "merge" ? yield* publish(`m${n}`, { published: stored.repos }) : "";
       const short =
         [
-          `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
+          `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner${stored.repos.length ? `: its work stays on \`${stored.branch}\`` : ""}`}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${bullets(heads)}` : "",
           settled.missed.length ? `⚠️ **Comparison left out**\n\n${bullets(settled.missed)}` : "",

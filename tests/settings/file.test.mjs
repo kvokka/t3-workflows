@@ -113,6 +113,7 @@ test("one error lists the unknown keys of every level, and says where a known ke
 test("a role without a known client, a model or an effort is refused by its key", () => {
   for (const [lines, error] of [
     [['client = "gemini"'], /roles\.coder\.client must be claude or codex/],
+    [['client = ["codex"]'], /roles\.coder\.client must be claude or codex/],
     [["model = 5"], /roles\.coder\.model must name a model/],
     [['model = " "'], /roles\.coder\.model must name a model/],
     [["effort = 3"], /roles\.coder\.effort must name an effort/],

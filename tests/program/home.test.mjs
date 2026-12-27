@@ -146,6 +146,67 @@ for (const recorded of [true, false]) test(`a file that Git ignored by a commit 
   assert.equal(s.git("stash", "list"), "");
 });
 
+for (const recorded of [true, false]) test(`a file that Git ignored by a commit of a cherry-pick that stopped at an empty one goes to no stash${recorded ? "" : ", also without a word of the run before"}`, async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.write(".gitignore", ".env\n");
+  s.git("add", ".gitignore");
+  s.git("commit", "-qm", "chore: ignore the settings");
+  s.write("f", "one");
+  s.git("commit", "-qam", "the same");
+  s.git("switch", "-q", "epic/11111111");
+  assert.throws(() => s.git("cherry-pick", `${program}~`, program));
+  s.write(".env", "local");
+  assert.equal(s.git("status", "--porcelain"), "");
+  if (recorded) records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  await assert.rejects(going(), /Nobody has ended the cherry-pick/);
+  s.git("cherry-pick", "--abort");
+  await assert.rejects(going(), /Git ignored \.env in /);
+  rmSync(join(s.path, ".env"));
+  await going();
+  assert.equal(s.git("stash", "list"), "");
+});
+
+test("a file whose name has a credential goes to no stash either once the rule that ignored it has gone, and the store never has that name", async (t) => {
+  const s = store();
+  process.env.NPM_TOKEN = "sample-stub-123";
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", "epic/11111111");
+  s.git("rm", "-q", "f");
+  s.git("commit", "-qm", "feat: remove the sample");
+  s.write(".gitignore", "f\n.cache-*\n");
+  for (const file of ["f", ".cache-sample-stub-123"]) s.write(file, "local");
+  const going = () => home(s.path, program, ["epic/11111111"], "next").run();
+  await assert.rejects(going(), /Git would write over f/);
+  rmSync(join(s.path, "f"));
+  await assert.rejects(going(), /Git ignored \.cache-\[secret\] in /);
+  assert.equal(s.git("stash", "list").split("\n").length, 1);
+  assert.doesNotMatch(JSON.stringify([...records]), /sample-stub/);
+});
+
+test("the error of a merge that nobody has ended names what its end the other way would delete beside that", async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.write("f", "roadmap");
+  s.write("beside", "of the program");
+  s.git("add", ".");
+  s.git("commit", "-qm", "roadmap");
+  s.git("switch", "-q", "epic/11111111");
+  assert.throws(() => s.git("merge", program));
+  s.write("manual", "of a person");
+  s.git("add", "manual");
+  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  const going = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  const { advice } = await going().then(assert.fail, (cause) => cause);
+  assert.match(advice, /, or move manual away and run git -C \S+ merge --abort to take it back$/);
+  moveAway("manual")(s, "Move it away");
+  s.git("merge", "--abort");
+  await going();
+  assert.equal(readFileSync(join(s.dir, "away-manual"), "utf8"), "of a person");
+});
+
 test("a file that the index only meant to have before a rule ignored it goes to no stash", async () => {
   const s = store();
   s.branch("epic/11111111", "one");
