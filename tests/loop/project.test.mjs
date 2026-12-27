@@ -79,10 +79,12 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("named", { ci: named + store, ciCycles: 5 }), /no progress.*3\/5/);
   // Jest marks what a file printed, which is no failed test.
   await assert.rejects(run("printed", { ci: 'echo "  ● Console"; ' + store.replaceAll("named", "printed"), ciCycles: 5 }), /no progress.*3\/5/);
+});
+
+test("the names of the failed tests tell one failure from another, whatever their runner puts around them", async () => {
   // What pytest says after the name of a test changes, and a time in the name of a test is no time it took.
   await assert.rejects(run("detail", { ci: 'echo "FAILED test_jobs.py::test_job - AssertionError: assert $(date +%N)"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
-  const times = 'test -f "$HOME/late" && echo "✖ expires after 2s (0.3ms)" || echo "✖ expires after 1s (0.2ms)"; touch "$HOME/late"; exit 1';
-  await assert.rejects(run("times", { ci: times, ciCycles: 5 }), /no progress.*3\/5/);
+  await assert.rejects(run("times", { ci: 'test -f "$HOME/late" && echo "✖ expires after 2s (0.3ms)" || echo "✖ expires after 1s (0.2ms)"; touch "$HOME/late"; exit 1', ciCycles: 5 }), /no progress.*3\/5/);
   // Tests of two files can have the same name, and unittest of Python counts below the names.
   for (const name of ["csv", "xml"]) writeFileSync(join(tmp, `${name}.test.mjs`), `import { existsSync } from "node:fs"; import { test } from "node:test";
     test("rejects invalid input", () => { if (existsSync(new URL("other", import.meta.url)) === ${name === "xml"}) throw new Error("accepted"); });`);
@@ -90,18 +92,17 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("place", { ci: 'echo "✖ tax (0.4ms)"; echo "test at ../../scratch/$(mktemp -u tmp.XXXXXXXXXX)/same.test.mjs:1:32"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
   // The parameters of a test can have spaces, and tell one from another.
   const pytest = (name, word = "FAILED") => `echo "${word} a folder/test_jobs.py::Jobs::test_job[${name}] - AssertionError: assert $(date +%N) == a[0] - 1"; exit 1`;
-  await assert.rejects(run("spaces", { ci: pytest("CSV file - new"), ciCycles: 5 }), /no progress.*2\/5/);
-  await assert.rejects(run("errors", { ci: pytest("CSV", "ERROR"), ciCycles: 5 }), /no progress.*2\/5/);
+  for (const [id, ci] of [["spaces", pytest("CSV file - new")], ["errors", pytest("CSV", "ERROR")]]) await assert.rejects(run(id, { ci, ciCycles: 5 }), /no progress.*2\/5/);
   await assert.rejects(run("names", { ci: 'test -f "$HOME/first" && t=second || t=first; touch "$HOME/first"; ' + pytest("CSV - $t"), ciCycles: 5 }), /no progress.*3\/5/);
   // A log can name a program, and a folder can have a number, where one failure differs from another by that alone.
   for (const [id, line] of [["log", "ERROR checkout.py - No stock of $t"], ["folder", "✖ tax (1ms)\\ntest at billing-$t/tax.test.mjs:1:33"], ["task", "[test] ✖ tax of $t (1ms)\\n[test] Error: wrong"],
-    ["tasks", "[api-$t] FAIL: test_health (test_health.Smoke.test_health)"]])
+    ["tasks", "[api-$t] FAIL: test_health (test_health.Smoke.test_health)"], ["python", "ERROR: test_$t (test_price.Price.test_$t)\\nFAILED (errors=1)"]])
     await assert.rejects(run(id, { ci: `test -f "$HOME/${id}" && t=202502 || t=202501; touch "$HOME/${id}"; printf "${line}\\n"; exit 1`, ciCycles: 5 }), /no progress.*3\/5/, id);
-  const python = 'test -f "$HOME/rate" && t=shipping || t=rate; touch "$HOME/rate"; echo "ERROR: test_$t (test_price.Price.test_$t)"; echo "FAILED (errors=1)"; exit 1';
-  await assert.rejects(run("python", { ci: python, ciCycles: 5 }), /no progress.*3\/5/);
+});
+
+test("a repeated failure in another order, with another seed, or from another folder costs one retry too", async () => {
   // Two suites side by side fail in another order the second time.
-  const beside = 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8';
-  await assert.rejects(run("beside", { ci: beside, ciCycles: 5 }), /no progress.*2\/5/);
+  await assert.rejects(run("beside", { ci: 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8', ciCycles: 5 }), /no progress.*2\/5/);
   // The reporter of Node marks the test that failed, and counts at the end.
   const node = `env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${join(tmp, "flaky.test.mjs")}'`;
   const handles = `for (const n of [400, 401, 403, 404, 410, 429]) test("handles errors for HTTP " + n, () => {});`;

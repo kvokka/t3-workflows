@@ -4,7 +4,7 @@ Runs of the workflows on a real T3 server with real agents. They all used the co
 0.1.17, Claude Code 2.1.358, and Codex 0.180.0, on Linux, on 2026-12-27. Times use Coordinated Universal Time (UTC). The
 server loaded a clone of that commit, so an edit here couldn't affect a run.
 
-The commits after it change the documentation alone.
+The commits after it change a test and the documentation alone.
 
 The server had its own data directory, its own `XDG_CONFIG_HOME`, and a home of its own for Codex. Both clients had
 Engineering Principles, and Codex had the hook for reviews. Trials with a workflow of their own ran on a second server
