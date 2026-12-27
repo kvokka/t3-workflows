@@ -264,8 +264,8 @@ hints. `whileThere` looks at the checkout after such a read. If it finds another
 The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
 touched after that state. A hint of a session belongs to the commit that the session left or reviewed. If `HEAD` has moved since, the run
 stores none. A session can also wait between the search and its start, while a hint ends or a person changes the cited file. The step
-`<session>/hints` right before the start repeats the checks (`now` in `hints/hints.mjs`). `attempt` puts the hints that pass them into the
-brief, and the report of a milestone counts these.
+`<session>/hints` right before the start repeats the checks. `attempt` puts the hints that pass them into the brief, and the report of a
+milestone counts these. The words of a person in a brief go the same way, as `<session>/words` (`leads` of `attempt`).
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -354,7 +354,8 @@ doubt for each request without an address. The run then ignores later comments f
 take a doubt for a proof of anything.
 
 The architect of a program can wait for days after the step that read the comments. In a later execution, `withdrawnFrom` in
-`github/comments.mjs` asks GitHub again. The words of a person who has left the list, or of a deleted comment, then stay out of the brief.
+`github/comments.mjs` asks GitHub again right before a session starts. The words of a person who has left the list, or of a deleted comment, then
+stay out of the brief. A comment doesn't get a receipt before a brief of the architect has had it.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.
@@ -461,6 +462,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt. Also the checkout as the last attempt found it or left it | Until the clean-up of the run |
+| `looks/<run>/<session>/<part>` | `runs` | What the brief of this session had of the hints and of the words of people | Until the clean-up of the run |
 | `left/<run>/<session>` | `runs` | The checkout as the run saw it after this session | Until the clean-up of the run |
 | `setup/<run>/began` | `runs` | The commits and the map that the setup of a program began with | Until the clean-up of the run |
 | `accepted/<run>/<state>` | `runs` | With `true`, a person says that this state of a checkout belongs to the run | Until the clean-up of the run |

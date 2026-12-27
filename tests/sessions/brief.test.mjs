@@ -50,7 +50,7 @@ test("a session gets the hints of its brief as they hold at its start, also in t
   const worktree = repo("hinted"), at = { head: git(worktree, "rev-parse", "HEAD"), dirty: 0 };
   const block = (text) => `<hints>\n${text}\n</hints>`;
   let holds = "a lead";
-  const hinted = { text: "a lead", now: () => Effect.succeed(holds) };
+  const leads = [undefined, { what: "hints", text: block("a lead"), now: () => Effect.succeed(block(holds)) }, { what: "words", text: "not in the brief", now: () => assert.fail() }];
   for (const more of [{ preset: "coder" }, { thread: { threadId: "writer" } }]) for (const long of [false, true]) for (const stop of [false, true]) {
     holds = "a lead";
     const id = `hinted-${++runs}`, history = replay(), sent = [];
@@ -62,7 +62,7 @@ test("a session gets the hints of its brief as they hold at its start, also in t
     commands.runs[id] = { run: { runId: id, status: "running", endedAt: null }, steps: [] };
     const brief = `Paint it.\n${block("a lead")}${long ? "x".repeat(MOST) : ""}`;
     beginExecution(id);
-    const go = () => history.run(attempt(id, "coder-1", { client: "codex", ...more, project: worktree, checkout: { worktree, branch: "main", at }, brief, hinted }));
+    const go = () => history.run(attempt(id, "coder-1", { client: "codex", ...more, project: worktree, checkout: { worktree, branch: "main", at }, brief, leads }));
     if (stop && long) {
       // The run stops after it has saved the brief, and the hint ends before it goes on.
       const { agent } = T3;

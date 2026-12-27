@@ -46,6 +46,8 @@ const empty = (t) => {
   return {
     db, projects, journal,
     count: (id) => usage(db, id, projects),
+    // A session of a loop whose tokens count for nothing here.
+    began: (id, name) => insert("workflow_steps (run_id, name, kind, thread_id) VALUES (?, ?, 'agent', 'began')")(id, name),
     // A child names the run that waits for it in its input.
     run: (id, workflow, key, parent) => insert("workflow_runs VALUES (?, ?, ?, ?)")(id, workflow, key,
       JSON.stringify(parent ? { parent: { run: parent, tag: "m1", key } } : {})),
@@ -226,7 +228,7 @@ test("the subagents of Claude Code count with the step of the program that start
 // Hints offered, shown and used in the program's loops, those of its stand work among them.
 const hinted = (t) => {
   const s = helped(t);
-  const { count, counts, journal, run } = s;
+  const { began, count, counts, journal, run } = s;
   assert.equal(count("p").til, "");
   run("stand", "review-loop", "p/e2e-write-1", "p");
   counts("other", "lessons-coder-1", offers);
@@ -237,6 +239,8 @@ const hinted = (t) => {
   journal("l", "hints-reviewer-1-again", toText({ outcome: "done", value: { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] } }));
   counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
   counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
+  began("l", "reviewer-1-again");
+  began("stand", "coder-2-again-2");
   return s;
 };
 
@@ -259,7 +263,7 @@ test("a program's TIL counts the hints of its epic's loops and of its own stand 
 });
 
 test("the report reads what the steps of a loop store, whether or not one can ask a person", async (t) => {
-  const { count, journal } = program(t);
+  const { began, count, journal } = program(t);
   const said = new Map();
   const { ask, step: own } = T3;
   t.after(() => Object.assign(T3, { ask, step: own }));
@@ -268,6 +272,7 @@ test("the report reads what the steps of a loop store, whether or not one can as
   for (const asks of [true, false])
     await step.try(`hints-coder-${asks ? 1 : 2}`, { returns: Schema.Struct({ shown: Schema.Number, invalidated: Schema.Number }), asks }, Effect.succeed({ shown: 1, invalidated: 0 })).run();
   for (const [name, value] of said) journal("l", name, value);
+  began("l", "coder-2");
   assert.match(count("p").til, /TIL · 0 reused in other runs · 2 shown<\/summary>/);
 });
 

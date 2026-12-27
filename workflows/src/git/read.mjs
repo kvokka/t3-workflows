@@ -1,6 +1,6 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
-import { lstat, realpath, stat } from "node:fs/promises";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
@@ -110,6 +110,8 @@ export const isCommitted = async (cwd, commit, file) => {
   const blobs = [await line(cwd, ["rev-parse", `${commit}:${file}`])];
   if (mode === "120000") blobs.push((await bytesOf(cwd, ["cat-file", "--batch-check=%(objectname)", "--follow-symlinks"], { input: `${commit}:${file}\n` })).trim());
   // Git keeps the ends of lines that a commit already has, though a later rule wants others.
+  const written = (mode !== "120000" || files.length > 1) && await bytesOf(cwd, ["cat-file", "--filters", `${commit}:${files.at(-1)}`]).catch(() => null);
+  if (typeof written === "string" && written === await readFile(there, "latin1")) return true;
   for (const how of ["--no-filters", `--path=${relative(root, there)}`]) if (blobs.includes(await line(cwd, ["hash-object", how, "--", there]))) return true;
   return false;
 };

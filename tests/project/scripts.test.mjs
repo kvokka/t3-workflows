@@ -76,6 +76,11 @@ test("a gate is the committed one in each form that Git gives its file in a chec
       git(path, "worktree", "add", "-q", "--detach", fresh);
       assert.equal(git(fresh, "status", "--porcelain"), "");
       assert.equal(await gateIn(fresh, "HEAD", true), "make check");
+      // Nobody may trust the status of a file that Git was told not to look at.
+      git(fresh, "update-index", "--assume-unchanged", "t3.json");
+      assert.equal(await gateIn(fresh, "HEAD", true), "make check");
+      writeFileSync(join(fresh, "t3.json"), `${JSON.stringify({ scripts: [ci] })}\r\n`);
+      await assert.rejects(gateIn(fresh, "HEAD", true), /Working files differ/);
     }
     if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
   }

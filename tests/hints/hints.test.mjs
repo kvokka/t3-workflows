@@ -233,6 +233,15 @@ test("a hint made in an epic reaches a run that works alone unconfirmed, until t
   assert.match(await recall(session("unpublished")), /in-epic/);
   publish();
   assert.equal(await recall(session("published")), "(none)");
+  // The presets of the platform are for the sessions of a member as well.
+  assert.equal((await learn(session("under-presets"), [{ ...report, symptom: "Another omission" }])).accepted, 1);
+  assert.match(await recall(session("same-presets")), /under-presets/);
+  const known = await session("waiting").recall("reviewer-1").run();
+  write("engineering/platform-presets.toml", '[coder]\nwithin = ["../src"]\n', platform);
+  commit("chore: add presets", platform);
+  publish();
+  assert.equal(await recall(session("new-presets")), "(none)");
+  assert.match(await known.lead.now({ head: git(project, "rev-parse", "HEAD") }, Infinity).run(), /\(none\)/);
 });
 
 test("a hint withdrawn after its file changed stays withdrawn when the file is restored", async () => {

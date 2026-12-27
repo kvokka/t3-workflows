@@ -259,6 +259,10 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
 const lefts = (id) => `left/${id}/`;
 export const leftAfter = (id, name, schema) => T3.store.entry(lefts(id) + name, schema);
 
+// What the last look right before the start of a session gave it, by the session and the subject (sessions/brief.mjs).
+const looks = (id) => `looks/${id}/`;
+export const lookOf = (id, name) => T3.store.entry(looks(id) + name, S.String);
+
 // What the setup of a program found when it began to make its branches: their commits and the map of the repositories. An attempt
 // after a pause compares with it.
 const setups = (id) => `setup/${id}/`;
@@ -281,7 +285,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const [prefix, schema] of [[scripts(id), S.Unknown], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
+  for (const [prefix, schema] of [[scripts(id), S.Unknown], [lefts(id), S.Unknown], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean], [looks(id), S.Unknown]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);

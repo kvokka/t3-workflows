@@ -204,7 +204,7 @@ test("the plan of an architect that has begun with a selection gets the hints th
   const checkout = { worktree: project, branch, at: { head: git(project, "rev-parse", "HEAD"), dirty: 0 } };
   const turn = architectOf({ runId: "selecting", cwd: project, where: "" }, "the architect", { project, client: "codex", preset: "architect", checkout, next: [] });
   await turn("select-1", Schema.String, "Select.").run();
-  turn.hinted({ text: "a lead", now: () => Effect.succeed("(none)") });
+  turn.lead({ what: "hints", text: "<hints>\na lead\n</hints>", now: () => Effect.succeed("<hints>\n(none)\n</hints>") });
   await turn("plan-1", Schema.String, "Plan.\n<hints>\na lead\n</hints>").run();
   assert.deepEqual(sent[1], ["plan-1", "architect", "Plan.\n<hints>\n(none)\n</hints>"]);
 });

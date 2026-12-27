@@ -347,11 +347,12 @@ const countsOf = ({ status, result_json }, keys) => {
 const sentIn = (steps, session) => {
   const last = steps.filter(({ name, status }) => status === "completed" && (name === `${session}/hints` || name.startsWith(`${session}/hints/`))).at(-1);
   const seen = last && fromText(JSON.parse(last.result_json)).seen;
-  return typeof seen !== "string" ? null : seen === "(none)" ? 0 : seen.split("\n").length;
+  return typeof seen !== "string" ? null : (seen.match(/^\{/gm) ?? []).length;
 };
 const tilMarkdown = (db, runs) => {
   const steps = db.prepare(`SELECT name, status, result_json FROM workflow_steps
     WHERE run_id = ? AND kind = 'step' AND (name GLOB 'hints-*' OR name GLOB 'lessons-*' OR name GLOB '*/hints*') ORDER BY rowid`);
+  const begun = db.prepare("SELECT 1 FROM workflow_steps WHERE run_id = ? AND kind = 'agent' AND name = ? AND thread_id IS NOT NULL");
   const roles = { coder: empty(), reviewer: empty() };
   const total = empty();
   let missing = 0;
@@ -370,7 +371,8 @@ const tilMarkdown = (db, runs) => {
         missing++;
         continue;
       }
-      if (kind === "hints") counts.shown = sentIn(all, name) ?? counts.shown;
+      // A session that failed to start got nothing.
+      if (kind === "hints") counts.shown = begun.get(run.id, name) ? sentIn(all, name) ?? counts.shown : 0;
       for (const k of keys) {
         roles[role][k] += counts[k];
         total[k] += counts[k];

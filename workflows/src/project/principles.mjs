@@ -32,15 +32,16 @@ export const connectedTo = async (path, commit, platform) => {
   if (!connected) return false;
   return connected.platform.toLowerCase() === (await originOf(platform)).toLowerCase();
 };
-// The laws a repository takes from its platform, as the Git tree that holds them; "" without any. `checkout` is the
+// The laws and the presets a repository takes from its platform, as the Git objects that hold them; "" without any. `checkout` is the
 // platform's worktree in an epic. Otherwise its default branch counts, as for a session that names no revision.
 export const sharedLaws = async (project, commit, checkout) => {
   const connected = await connection(project, commit);
   if (!connected) return "";
   const cwd = checkout ?? resolve(project, connected.platformPath);
   if (!await stat(cwd).catch(optional)) return "";
-  const tree = async (ref) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:engineering/laws`], 1))?.trim();
-  return (checkout ? undefined : await tree("refs/remotes/origin/HEAD")) ?? await tree("HEAD") ?? "";
+  const at = async (ref, path) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], 1))?.trim() ?? "";
+  const [ref] = checkout ? ["HEAD"] : await git(cwd, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"], 1) ? ["refs/remotes/origin/HEAD"] : ["HEAD"];
+  return (await Promise.all(["engineering/laws", "engineering/platform-presets.toml"].map((path) => at(ref, path)))).join(" ").trim();
 };
 
 // The sessions a workflow starts in one repository, each as the client, the instance and the preset it runs with. The

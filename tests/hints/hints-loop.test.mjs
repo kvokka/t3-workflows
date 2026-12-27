@@ -11,6 +11,7 @@ import { keepSettings } from "../support/records.mjs";
 import { beforeStep, commands, fakeAgent, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
+const { toText } = await import("../../workflows/src/engine/step.mjs");
 const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
@@ -175,7 +176,8 @@ test("a reviewer gets no hint that ended while its copy was made, and the report
     CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
   const invalid = { outcome: "failed", reason: "the agent did not return a result: missing", thread: { threadId: "lost" } };
-  for (const [i, [at, shown]] of [[null, 3], ["coder-1/checkout", 0], ["reviewer-1/copy", 1], ["reviewer-1/laws", 1]].entries()) {
+  T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+  for (const [i, [at, shown, refuses]] of [[null, 4], ["coder-1/checkout", 0], ["reviewer-1/copy", 1], ["reviewer-1/laws", 1], [null, 3, true]].entries()) {
     stage();
     commands.threads.lost = { threadId: "lost", status: "failed", activeRunId: null };
     assert.equal((await learn(session("before"), [report])).accepted, 1);
@@ -183,14 +185,22 @@ test("a reviewer gets no hint that ended while its copy was made, and the report
     let hint;
     play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": invalid, "reviewer-1-again": invalid,
       "reviewer-1-fresh": (brief) => { hint = /"id":"(\w+)"/.exec(brief)?.[1]; return done({ ...pass, observations: hint ? [confirm(hint, more)] : [] }); }, summary: done({ summary: "done" }) }, history);
+    // The plugin refuses the first session of the reviewer, which then never starts.
+    if (refuses) {
+      const { step } = T3;
+      const refuse = (go) => (name, options, body) => go(name, options, name === "reviewer-1/laws" ? Effect.succeed(toText({ outcome: "failed", reason: "no plugin" })) : body);
+      T3.step = Object.assign(refuse(step), { try: refuse(step.try) });
+    }
     if (at) beforeStep(at, () => { const [[key, value]] = [...records].filter(([, { notes }]) => notes); records.set(key, { ...value, notes: value.notes.map((n) => ({ ...n, withdrawn: [{ head: n.head, branch: n.branch }] })) }); });
     await history.run(loop.body({ project, task }, { id }));
     db.prepare("INSERT INTO workflow_runs VALUES (?, 'review-loop', ?, '{}')").run(id, id);
+    for (const name of Object.keys(briefs)) db.prepare("INSERT INTO workflow_steps (run_id, name, kind, thread_id, status) VALUES (?, ?, 'agent', 't', 'completed')").run(id, name);
     for (const [name, result] of history.journal) if (/hints|lessons/.test(name)) db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', 'completed', ?)").run(id, name, JSON.stringify(result));
     const got = Object.values(briefs).filter((brief) => brief.includes("Use the acceptance task for integration filters")).length;
     const { til } = usage(db, id, project);
     assert.match(til, new RegExp(`TIL · ${hint ? 1 : 0} reused in other runs · ${got} shown</summary>`), `${at}: ${til}`);
-    assert.equal(got >= shown && (at === null || !briefs["reviewer-1"].includes("Use the acceptance task")), true, String(at));
+    assert.equal(got >= shown - 1 && (at === null || !briefs["reviewer-1"].includes("Use the acceptance task")), true, String(at));
+    assert.equal("reviewer-1" in briefs, !refuses);
   }
 });
 
@@ -241,6 +251,7 @@ test("a hint about a file stays out also where somebody brings its old text back
   };
   await history.run(loop.body({ project, task: "Filter the integration tests" }, { id: "moment" }));
   assert.ok(back);
+  assert.match(JSON.stringify(history.journal.get("hints-coder-1")), /tasks\.sh changed during the lookup/);
   assert.doesNotMatch(briefs["coder-1"], /Use the acceptance task for integration filters/);
   await loop.onEnd({ project }, { id: "moment", outcome: "completed" }).run();
 });

@@ -229,7 +229,7 @@ export default workflow(
             timeout,
             quiet: LOOP_QUIET,
             returns,
-            brief: full, hinted,
+            brief: full, leads: [hinted?.lead],
             ...(!correction && !reviewer && ci.tested && { compact: () => render(ci.feedback) }),
           });
           const result = yield* loopSlot(action);

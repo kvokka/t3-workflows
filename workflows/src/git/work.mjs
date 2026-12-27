@@ -36,24 +36,27 @@ const filesAt = async (cwd, commit) => {
   const files = new Map([...(await bytesOf(cwd, ["ls-tree", "-r", "-z", commit])).matchAll(/(\d+) \w+ (\w+)\t([^\0]+)\0/g)].map(([, mode, blob, path]) => [path, { mode, blob }]));
   return (path) => files.get(path) ?? { mode: NONE, blob: "0".repeat(commit.length) };
 };
-// The rows with which Git could have told of a path in this state, by the versions of its file: before the work, `before`, in the index, and in the folder.
-function* rowsOf({ letters, staged, apart, path }, before, inIndex, inFolder) {
-  if (letters === "??") return yield* inFolder.map((folder) => ({ row: `? ${path}`, path, folder }));
-  for (const index of staged ? inIndex : [before])
-    for (const folder of apart ? [...inFolder, { mode: NONE }] : staged ? [index] : inFolder)
+// The rows with which Git could have told of a path in this state, by the version of its file before the work, by all that there are, and by that in the
+// folder, `now`.
+function* rowsOf({ letters, staged, apart, path }, before, versions, now) {
+  if (letters === "??") return yield* versions.map((folder) => ({ row: `? ${path}`, path, folder }));
+  for (const index of staged ? versions : [before])
+    for (const folder of apart ? [...(now ? [now] : []), ...versions, { mode: NONE }] : staged ? [index] : versions)
       yield { row: `1 ${letters} N... ${before.mode} ${index.mode} ${folder.mode} ${before.blob} ${index.blob} ${path}`, path, folder };
 }
 const versionsOf = (all) => [...new Map(all.filter(({ mode }) => mode !== NONE).map((version) => [`${version.mode} ${version.blob}`, version])).values()];
 // Which of these parts of the uncommitted work at the commit `from` the commits up to `to` or these stashes have, also where a later commit took it back.
 // Each comes with `rest`: whether the folder still has a text of its own, which Git then shows as the change of a committed file. The text of the
-// index and that of the folder count each on its own. A commit of one of them, of the mode, or of another edit lacks the rest. `nowAt(path)`: what the
-// folder has there, `{ mode, content }`. `stashes`: each a `commit` with its `parents`: the commit below it, its index, and its new files, if any.
+// index and that of the folder count each on its own, and a person can have moved one to the place of the other. A commit of one of them, of the mode,
+// or of another edit lacks the rest. `nowAt(path)`: what the folder has there, `{ mode, content }`, in the checkout of the work. `stashes`: each a
+// `commit` with its `parents`: the commit below it, its index, and its new files, if any.
 export const keptWork = async (cwd, parts, from, to, { nowAt, stashes = [] }) => {
   const found = new Map();
-  if (!parts.length || (from === to && !stashes.length) || !await bytesOf(cwd, ["cat-file", "-e", from]).then(() => true, () => false)) return found;
+  if (!parts.length || !await bytesOf(cwd, ["cat-file", "-e", from]).then(() => true, () => false)) return found;
   const changes = await changesIn(cwd, from, to, parts.map(({ path }) => path));
   const [first, last] = [await filesAt(cwd, from), await filesAt(cwd, to)];
   const stashed = await Promise.all(stashes.map(({ commit, parents: [, index, news] }) => Promise.all([index, commit, news].filter(Boolean).map((one) => filesAt(cwd, one)))));
+  const index = new Map(!nowAt ? [] : [...(await bytesOf(cwd, ["ls-files", "--stage", "-z"])).matchAll(/(\d+) (\w+) \d\t([^\0]+)\0/g)].map(([, mode, blob, path]) => [path, { mode, blob }]));
   // The index can have the text of a file that went under another name.
   const renamed = versionsOf(changes.filter(({ versions: [is] }) => is.mode === NONE).map(({ path }) => first(path)));
   for (const part of parts) {
@@ -62,7 +65,7 @@ export const keptWork = async (cwd, parts, from, to, { nowAt, stashes = [] }) =>
     const before = first(path);
     const same = ({ mode, blob }) => mode === before.mode && blob === before.blob;
     const kept = stashed.map(([index, folder, news]) => ({ index: index(path), folder: [folder, news].map((at) => at?.(path)).find((version) => version && version.mode !== NONE) ?? { mode: NONE, blob: before.blob } }));
-    if (!its.length && same(last(path)) && kept.every(({ index, folder }) => same(index) && same(folder))) continue;
+    if (!(apart && nowAt) && !its.length && same(last(path)) && kept.every(({ index, folder }) => same(index) && same(folder))) continue;
     const committed = [last(path), ...its.flatMap(({ versions }) => versions), before];
     // Whoever resolves a conflict writes another text. Nothing shows the state of a submodule, and a deletion has no work. An earlier version of the
     // workflows kept a renamed file in another form.
@@ -78,9 +81,8 @@ export const keptWork = async (cwd, parts, from, to, { nowAt, stashes = [] }) =>
       if (!contents.has(key)) contents.set(key, await contentsOf(cwd, path, version));
       return contents.get(key);
     };
-    const inIndex = versionsOf([...committed, ...renamed, ...kept.map(({ index }) => index)]);
-    const inFolder = [...(now ? [now] : []), ...versionsOf([...committed, ...kept.map(({ folder }) => folder)])];
-    for (const { folder, ...said } of rowsOf(part, before, inIndex, inFolder))
+    const versions = versionsOf([...committed, ...renamed, ...kept.flatMap(({ index, folder }) => [index, folder]), ...(apart && index.has(path) ? [index.get(path)] : [])]);
+    for (const { folder, ...said } of rowsOf(part, before, versions, now))
       if ((await read(folder)).some((content) => keptAs(said, content) === one)) {
         found.set(one, { rest: !!now && folder === now });
         break;

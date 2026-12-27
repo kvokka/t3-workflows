@@ -313,6 +313,17 @@ test("a stash with the name of the work has only what lay in the checkout then, 
   assert.deepEqual(await gone(), ["price"]);
   git(worktree, "reset", "-q", "--hard", start.head);
   await noted("one", place(), first).run();
+  // A person can take a file out of the index before the stash, or put it in.
+  for (const [before, after] of [[() => git(worktree, "add", "moved", "f"), () => git(worktree, "reset", "-q")], [() => {}, () => git(worktree, "add", "moved", "f")]]) {
+    git(worktree, "stash", "clear");
+    put("moved");
+    put("f", "edited\n");
+    before();
+    await noted("one", place(), await now()).run();
+    after();
+    stash();
+    assert.equal(await gone(), null);
+  }
   // One of the mode, of another text, or of an unrelated file has nothing of it.
   git(worktree, "stash", "clear");
   put("f", "edited\n");

@@ -144,6 +144,52 @@ test("a comment reaches nobody once its writer has left the list while the run w
   }
 });
 
+test("a comment that the end of a program finds reaches no session either, once its writer has left the list", async () => {
+  for (const change of [() => { hub.trusted = []; }, () => { hub.issues.get(issue).comments.shift(); }]) {
+    talk([]);
+    say("PRIVATE late direction");
+    const late = { comments: fresh(hub.issues.get(issue).comments.map((c) => ({ ...c, userContentEdits: { nodes: [], pageInfo: {} } })), () => true).comments, remaining: 0, execution: "before" };
+    const c = context({ land: () => Effect.succeed({ pending: late }), end: (reason) => Effect.fail(new Error(reason)) });
+    change();
+    const turns = [done, { gaps: [] }, build, { findings: [] }];
+    T3.agent = fakeAgent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: turns.shift() }; });
+    forgetLooks();
+    await architect({ ...c, setup: { ...c.setup, loop: true } }).run();
+    assert.deepEqual([...briefs.keys()], ["milestone-1", "completion-1", "milestone-2", "milestone-2-review-1"]);
+    for (const brief of briefs.values()) assert.doesNotMatch(brief, /PRIVATE/);
+    assert.deepEqual(receipts, []);
+  }
+});
+
+test("a comment gets a receipt only where a session of the architect got it, also once its writer is back on the list", async () => {
+  talk([]);
+  say("Paint it.");
+  const history = replay();
+  const step = checking(history.step);
+  T3.step = step;
+  T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: name.includes("review") ? { findings: [] } : build }; });
+  const c = context({ land: () => assert.fail("no goal"), end: (reason) => Effect.fail(new Error(reason)) });
+  const go = () => { beginExecution("planning"); return history.run(architect({ ...c, setup: { ...c.setup, loop: true } })); };
+  const stopAt = (at) => { const stop = (name, ...rest) => name === at ? Effect.fail(new Error("the server stopped")) : step(name, ...rest); T3.step = Object.assign(stop, { try: stop }); };
+  // The first attempt has looked at the list, and the session doesn't start.
+  const { agent } = T3;
+  T3.agent = Object.assign(() => Effect.fail(new Error("the server stopped")), { try: () => Effect.fail(new Error("the server stopped")) });
+  await assert.rejects(go(), /the server stopped/);
+  assert.match(JSON.stringify(history.journal.get("milestone-1/words")), /Paint it/);
+  T3.agent = agent;
+  hub.trusted = [];
+  stopAt("accept-plan");
+  await assert.rejects(go(), /the server stopped/);
+  assert.doesNotMatch(briefs.get("milestone-1"), /Paint it/);
+  hub.trusted = ["owner"];
+  T3.step = step;
+  endExecution("planning"); // a new process
+  await go();
+  endExecution("planning");
+  assert.deepEqual(receipts, []);
+  assert.equal((await unread(project, issue, "planning", new Set()).run()).comments.length, 1);
+});
+
 test("the goal passes only once the last comment reached a planning turn, and all are read and marked in batches", async () => {
   talk(numbered(21));
   assert.ok((await plan([done, done, { gaps: [] }])).done);

@@ -41,21 +41,28 @@ export const architect = (c) =>
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Set();
-    const { id: present } = executionOf(run.id);
-    const withdrawn = new Set(); // comments that an earlier execution had read, and whose text may reach nobody any more
-    const read = (name) => Effect.gen(function* () {
-      const said = yield* step(name, { returns: S.Struct({ ...Said.fields, execution: S.optional(S.String) }), retry: READ_RETRY },
-        Effect.map(unread(input.project, issue, run.id, shown), (found) => ({ ...found, execution: present })));
-      if (said.comments.length && said.execution !== present)
-        for (const one of yield* step(`${name}/${present}`, { returns: S.Array(S.String), retry: READ_RETRY }, withdrawnFrom(input.project, issue, said.comments))) withdrawn.add(one);
-      return said;
-    });
-    const allowed = (comments) => comments.filter((message) => !withdrawn.has(revision(message)));
+    const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.project, issue, run.id, shown));
+    const messages = [], readBy = new Map(); // by the text of a comment, the execution that read it
+    const hear = ({ comments, execution }) => {
+      for (const message of comments) {
+        messages.push(message);
+        shown.add(revision(message));
+        readBy.set(revision(message), execution);
+      }
+    };
     const initial = yield* read("heard");
-    const messages = [...initial.comments];
-    for (const message of messages) shown.add(revision(message));
-    const comments = () =>
-      commentText(allowed(messages)) || "(nothing new: what they said before is in the roadmap and the recorded decisions)";
+    hear(initial);
+    const NOTHING = "(nothing new: what they said before is in the roadmap and the recorded decisions)";
+    const comments = () => commentText(messages) || NOTHING;
+    // These comments in a brief. An earlier execution can have read them, and since then somebody can have lost the trust or deleted one.
+    const wordsOf = (some) => some.length ? {
+      what: "words", text: commentText(some),
+      now: () => Effect.gen(function* () {
+        const { id } = executionOf(run.id);
+        const gone = some.every((message) => readBy.get(revision(message)) === id) ? [] : yield* withdrawnFrom(input.project, issue, some);
+        return commentText(some.filter((message) => !gone.includes(revision(message)))) || NOTHING;
+      }),
+    } : undefined;
 
     const start = { branch, head: setup.heads[PLATFORM], dirty: 0 };
     // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
@@ -74,13 +81,16 @@ export const architect = (c) =>
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
-    turn.hinted(hints);
+    turn.lead(hints.lead);
+    turn.lead(wordsOf(messages));
+    // Those that a session of the architect got.
+    const delivered = () => messages.filter((message) => turn.told().some((text) => text.includes(commentText([message]))));
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;
-      for (const message of batch.comments) shown.add(revision(message));
-      messages.push(...batch.comments);
-      return { said: `Reconsider completion in light of these issue comments.${restore}\n\n${commentText(allowed(batch.comments))}` };
+      hear(batch);
+      turn.lead(wordsOf(batch.comments));
+      return { said: `Reconsider completion in light of these issue comments.${restore}\n\n${commentText(batch.comments)}` };
     };
     // What the workflow refuses goes back to the architect, and ends the program where it has no turn left.
     const back = (last, said, notice) => last ? { stop: said, notice } : { said };
@@ -165,6 +175,7 @@ export const architect = (c) =>
             note: draft.note,
             coverage: reached.coverage,
           }),
+          leads: [wordsOf(messages)],
         });
         if (review.outcome !== "done") return { stop: `Completion review failed: ${review.notice}` };
         if (review.value.gaps.length)
@@ -173,7 +184,7 @@ export const architect = (c) =>
         heard = reconsider(yield* read(`heard-review-${k}`));
         if (heard) return heard;
         const note = [draft.note.trim(), reached.coverage, ...found.missing].join("\n\n");
-        const delivery = yield* land(reached, note, k, shown, allowed(messages));
+        const delivery = yield* land(reached, note, k, shown, delivered());
         return reconsider(delivery.pending) ?? { plan: { ...draft, pulls: delivery.pulls, note } };
       }),
       review: ({ n: k, draft, reviewed, earlier }) => ({
@@ -200,6 +211,7 @@ export const architect = (c) =>
           earlier,
           quiet: QUIET,
         }),
+        leads: [wordsOf(messages)],
       }),
       // The architect's question; or its dispute with its reviewers, or `approvePlan`, where there is only one
       // repository. No epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.
@@ -241,7 +253,7 @@ export const architect = (c) =>
     yield* step("accept-plan", { returns: S.Void }, Effect.andThen(verifyGoal(c, { heads }),
       milestone.done || milestone.stop?.trim() ? planningOf(branch).delete : Effect.void));
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
-    if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.project, allowed(messages)));
+    if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.project, delivered()));
     if (milestone.stop?.trim()) return yield* end(`the owner directed the program to stop: ${milestone.stop.trim()}\n\n${milestone.note}\n\n${where}`);
     return { ...milestone, heads };
   });

@@ -78,7 +78,7 @@ export const remarksOf = ({ findings }) => {
 
 // Reviewers run together. One valid result, even an empty findings list, is enough.
 // When all fail, recover the first configured reviewer without repeating the whole round.
-const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, reads, brief, revise }) =>
+const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, reads, brief, leads, revise }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
       attempt(tell.runId, step, {
@@ -87,7 +87,7 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
         quiet: QUIET,
         returns: PlanReview,
         reads,
-        brief: correction ? more : brief + more,
+        brief: correction ? more : brief + more, leads,
       });
     const key = (i) => `${name}-review-${i + 1}`;
     const reviews = yield* Effect.all(reviewers.map((_, i) => start(key(i), i)), { concurrency: FAN_OUT });
@@ -131,29 +131,33 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
 // The architect's thread: `opening` starts its first session, with `first` at the end of that brief, and each later
 // one goes on in it. `next`: the sessions that can start on its commit. `checkout`: its worktree, checked before each
 // session. A session gives its result, or null when it gave none and the owner ended the run. `turn.left()`: the worktree as
-// the last one left it. `turn.hinted(hints)`: those that the brief of its plan has (`planningHints`). `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
+// the last one left it. `turn.lead(lead)`: a part that a later brief of it has (`leads`
+// of `attempt`). `turn.told()`: what the sessions with a result got in the place of such parts. `turn.found(left, beside)`: something else of the run has changed it since, or another one beside it.
 export const architectOf = (tell, who, { next, checkout, ...opening }, first = "") => {
-  let thread = null, hinted;
+  let thread = null;
+  const leads = [], told = [];
   let { at } = checkout;
   const turn = (tag, returns, brief) => Effect.gen(function* () {
+    let sent = [];
     const session = yield* persist(
       tag,
-      (name, more, correction, since) => attempt(tell.runId, name, {
+      (name, more, correction, since) => Effect.tap(attempt(tell.runId, name, {
         next, checkout: { ...checkout, at, since },
         ...(correction || thread ? { thread: correction ?? thread } : opening),
         timeout: SESSION_TIMEOUT,
         quiet: QUIET,
         returns,
-        brief: correction ? more : brief + (thread ? "" : first) + more, hinted,
-      }),
+        brief: correction ? more : brief + (thread ? "" : first) + more, leads,
+      }), (result) => Effect.sync(() => { if (!correction) sent = Object.values(result.told ?? {}); })),
       { ...tell, who },
     );
     if (!session) return null;
+    told.push(...sent);
     thread = session.thread;
     at = session.left;
     return session.value;
   });
-  return Object.assign(turn, { left: () => at, hinted: (hints) => { hinted = hints; }, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
+  return Object.assign(turn, { left: () => at, lead: (lead) => { leads.push(lead); }, told: () => told, found: (left, beside) => { at = { ...(left ?? at), beside: { ...at.beside, ...beside } }; } });
 };
 
 // A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the
