@@ -42,7 +42,8 @@ This page had called some of these cases rare and left them as minor. The fixes 
    that instance stops with this reason. On 2026-12-27 the hooks of `codex-coder` had trust again, though the ledger of its program
    `codex-trusted` still names an earlier revision. That program can't renew this trust itself. The plugin has a link at
    `.claude/skills/port-from-jdx`, Codex leaves links out of an installed plugin, and the program then reports `missing signed files`.
-   Before the next update, the owner has to replace that link in the plugin with a file.
+   The [pull request](https://github.com/kvokka-agent/engineering-principles/pull/40) replaces that link with a file, and a bundle from its branch passes that
+   check. The owner has to merge it and then update the plugin of this instance.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
 10. In cycle 10 the owner gave `mise run check` 600 seconds. A runner of GitHub took 142 to 404 of them. On this machine it depends on what
