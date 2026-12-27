@@ -158,3 +158,32 @@ test("the guide lists each program with the version that a failure names", () =>
     assert.ok(row[2].split(/[ ,]+/).includes(version), `${name} ${version}: ${row[0]}`);
   }
 });
+
+test("an origin that fails for a moment is asked again, and one that refuses is not", async (t) => {
+  const { tipOf } = await import("../../workflows/src/git/source.mjs");
+  const { dir, project, play } = machine(t);
+  const head = git(project, "rev-parse", "HEAD");
+  const real = REAL.map((folder) => join(folder, "git")).find((file) => existsSync(file));
+  const [calls, faults, why] = ["calls", "faults", "why"].map((name) => join(dir, name));
+  play("git", `case " $* " in *" ls-remote "*|*" push "*)
+    echo >>'${calls}'
+    if test "$(grep -c '' '${calls}')" -le "$(cat '${faults}')"; then cat '${why}' >&2; exit 128; fi ;;
+  esac
+  exec '${real}' "$@"`);
+  symlinkSync(REAL.map((folder) => join(folder, "grep")).find((file) => existsSync(file)), join(dir, "bin/grep"));
+  const tries = async (look, count, code) => {
+    writeFileSync(calls, "");
+    writeFileSync(faults, `${count}`);
+    writeFileSync(why, `fatal: unable to access 'https://github.com/o/shop.git/': The requested URL returned error: ${code}\n`);
+    const said = await look().catch(({ message }) => message);
+    return [said, readFileSync(calls, "utf8").length];
+  };
+  for (const [look, answer] of [[() => tipOf(project, "main"), head], [() => hostOf([project], { pushes: true }).run(), "commits by t <t@example.org>"]]) {
+    assert.deepEqual(await tries(look, 2, 503), [answer, 3]);
+    const [down, all] = await tries(look, 9, 503);
+    assert.match(down, /returned error: 503 \(after 3 attempts\)/);
+    const [refusal, once] = await tries(look, 9, 403);
+    assert.match(refusal, /returned error: 403(?!.*attempts)/);
+    assert.deepEqual([all, once], [3, 1]);
+  }
+});

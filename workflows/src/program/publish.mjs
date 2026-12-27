@@ -1,12 +1,13 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { git as look } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, claim, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { ancestor, asLeft, claim, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { forward, worktreePath } from "../runs/worktrees.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
@@ -19,11 +20,9 @@ export const recover = (path, names) =>
     const refs = new Map(names.map((name) => [`refs/remotes/origin/${name}`, name]));
     // The owner may have rewritten a branch and pushed it by force. "+" takes its new tip into the tracking ref alone.
     const specs = [...refs].map(([ref, name]) => `+refs/heads/${name}*:${ref}*`);
-    const [flock, ...lock] = registering(yield* tryPromise(() => commonOf(path)), { reads: true, hooks: true });
-    const fetched = yield* exec(flock, [...lock, "git", "fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune", "--no-auto-maintenance",
-      "--no-write-fetch-head", "--refmap=", "origin", ...specs], path);
-    if (fetched.code) return yield* Effect.fail(new Error(`git fetch origin in ${path}: ${fetched.out.trim()}`));
-    for (const line of fetched.stdout.trimEnd().split("\n")) {
+    const fetched = yield* tryPromise(async () => look(path, ["fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune", "--no-auto-maintenance",
+      "--no-write-fetch-head", "--refmap=", "origin", ...specs], undefined, registering(await commonOf(path), { reads: true, hooks: true })));
+    for (const line of fetched.trimEnd().split("\n")) {
       const [, sha, ref] = line.slice(2).split(" ");
       if (refs.has(ref)) tips.set(refs.get(ref), sha);
     }
@@ -73,7 +72,7 @@ const advance = (path, branch, self, tip, local) =>
       yield* claim(cwd, { id: self });
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
-      const seen = yield* onBranch({ worktree: cwd, branch, clean: true }, local);
+      const seen = yield* asLeft(self, onBranch({ worktree: cwd, branch, clean: true }, local));
       yield* forward(cwd, tip, { seen, id: self });
     }
   });

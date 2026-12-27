@@ -453,6 +453,9 @@ globalThis.T3 = {
   },
 };
 
+const { patience } = await import("../../workflows/src/engine/network.mjs");
+patience.pauses = [1, 1];
+
 let runs;
 Object.defineProperty(T3, "runs", { configurable: true, enumerable: true, get: () => runs, set: (value) => { runs = value && runsUnder(value); } });
 

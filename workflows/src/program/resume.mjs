@@ -170,7 +170,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
     const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, self, project), () => null) : null;
     const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
-      ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
+      ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}.${epic.repos.length ? ` Its work stays on ${epic.branch}` : " It left no work"}`
       : last && !last.id ? `the program reserved ${last.key} but no loop was recorded`
       : known[0]
         ? `its ${by} ${last.id} ended ${last.status} without an accepted result`

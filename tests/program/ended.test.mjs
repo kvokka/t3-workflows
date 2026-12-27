@@ -5,7 +5,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { branch, cleanup, placeOf, product, run } from "../support/program.mjs";
-import { git, refused } from "../support/runtime.mjs";
+import { commands, fakeStart, git, records, refused } from "../support/runtime.mjs";
 
 after(cleanup);
 const { default: program } = await import("../../workflows/program.mjs");
@@ -36,6 +36,7 @@ const reached = async () => {
     if (name.startsWith("completion")) return { outcome: "done", value: { gaps: [] } };
     p.reads.push(brief);
     if (name === "milestone-1") p.head = commit(placeOf(p), "ROADMAP.md");
+    else p.more?.();
     return { outcome: "done", value: { done: true, note: "Export complete", coverage: [{ criterion: "Export", repo: "platform", file: "ROADMAP.md", line: 1 }] } };
   });
   p.go = () => p.play().then(({ note }) => note.split("\n")[0], ({ message }) => message);
@@ -58,6 +59,7 @@ test("an instruction after an outage has the goal looked at again, and the progr
 
 for (const [what, change, says, undo] of [
   ["its pull request has another commit", (p) => { p.pull.headRefOid = "b".repeat(40); }, /must be ready or merged from this repository's program\/abcd1234 at/, (p) => { p.pull.headRefOid = p.head; }],
+  ["somebody merged its pull request into another branch", (p) => Object.assign(p.pull, { state: "MERGED", baseRefName: "release" }), /must be ready or merged .* into its default branch/, (p) => Object.assign(p.pull, { state: "OPEN", baseRefName: "main" })],
   ["somebody took its pull request back to draft", (p) => { p.pull.isDraft = true; }, /must be ready or merged/, (p) => { p.pull.isDraft = false; }],
   ["its branch has another commit", (p) => commit(placeOf(p), "later"), /reviewed \w+, but program\/abcd1234 now points at \w+\. Move that branch back, then resume the run/, (p) => git(placeOf(p), "reset", "-q", "--hard", p.head)],
   ["its history has another milestone", (p) => p.hub.issue(`${p.hub.url}/issues/90`, { parent: p.issue, viewerDidAuthor: true, title: "Milestone 1", body: "Task\n\n<!-- t3 program abcd1234 m1 -->" }), /Incomplete milestone history/, (p) => p.hub.issues.delete(`${p.hub.url}/issues/90`)],
@@ -78,6 +80,31 @@ test("a program that could not tell its end tells it once a person has merged th
   p.heal();
   assert.equal(await p.go(), "Export complete");
   assert.equal(p.told(), 1);
+});
+
+test("an instruction beside a pull request that a person has merged gets another planning turn, and its work a new pull request", async () => {
+  const p = await reached();
+  p.pull.state = "MERGED";
+  p.more = () => commit(placeOf(p), "ROADMAP.md", "csv");
+  p.hub.comment(p.issue, "Add CSV to the roadmap.", { author: { login: "owner" }, viewerDidAuthor: false });
+  p.heal();
+  assert.equal(await p.go(), "Export complete");
+  assert.match(p.reads[1], /Add CSV/);
+  assert.deepEqual(p.hub.pulls.map(({ state, isDraft }) => [state, isDraft]), [["MERGED", false], ["OPEN", false]]);
+  assert.equal(p.told(), 1);
+});
+
+test("a claim that the goal is reached publishes nothing where its evidence or the reviewer of the goal says no", async () => {
+  for (const line of [4, 1]) {
+    const p = product();
+    T3.agent = p.history.agent((name) => {
+      if (name.startsWith("completion")) return { outcome: "done", value: { gaps: ["CSV"] } };
+      commit(placeOf(p), "ROADMAP.md", name);
+      return { outcome: "done", value: { done: true, note: "Export complete", coverage: [{ criterion: "Export", repo: "platform", file: "ROADMAP.md", line }] } };
+    });
+    await assert.rejects(p.play(), line === 4 ? /The workflow refused this plan\. No evidence at platform\/ROADMAP\.md:4/ : /completion review found unfinished work/);
+    assert.equal(git(p.origin, "branch", "--list", branch), "");
+  }
 });
 
 test("a run that goes on publishes no commit that the run before refused, and leaves on origin what that one had accepted", async () => {
@@ -101,13 +128,13 @@ test("a run that goes on publishes no commit that the run before refused, and le
   }
 });
 
-test("a run that goes on waits for a person who has a file in the way of the program's branch on origin, by the advice of its error", async () => {
+for (const ignored of [true, false]) test(`a run that goes on waits for a person who has a file in the way of the program's branch on origin, by the advice of its error (${ignored ? "ignored" : "visible"})`, async () => {
   const p = product();
   T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
   await assert.rejects(p.play({ milestones: 1, approvePlan: true }), /the owner ended the program at the plan of milestone 1/);
   const at = placeOf(p), elsewhere = join(at, "../../../../elsewhere");
   rmSync(elsewhere, { recursive: true, force: true });
-  writeFileSync(join(p.project, ".git/info/exclude"), "notes\n");
+  writeFileSync(join(p.project, ".git/info/exclude"), ignored ? "notes\n" : "");
   writeFileSync(join(at, "notes"), "mine");
   git(p.project, "push", "-q", "origin", branch);
   git(p.project, "clone", "-q", "-b", branch, p.origin, elsewhere);
@@ -115,9 +142,26 @@ test("a run that goes on waits for a person who has a file in the way of the pro
   git(elsewhere, "push", "-q", "origin", branch);
   const asked = [];
   T3.ask = (name) => Effect.sync(() => { asked.push(name); return { value: { choice: "stop" } }; });
-  for (let i = 0; i < 2; i++) await assert.rejects(next(p), /Git would write over notes in \S+, and has no copy of it\. Move it away, then resume the run/);
+  for (let i = 0; i < 2; i++) await assert.rejects(next(p), ignored ? /Git would write over notes in \S+, and has no copy of it\. Move it away, then resume the run/
+    : /found program\/abcd1234 at \w+ with 1 uncommitted paths\. Move your work away, then run t3 workflow resume next5678/);
   assert.ok(!p.said().some((body) => body.includes("The program cannot go on")));
   rmSync(join(at, "notes"));
   await assert.rejects(next(p), /./);
   assert.equal(git(at, "rev-parse", "HEAD"), tip);
+});
+
+test("a milestone planned again says of a build that left no work that it did, and names no branch", async () => {
+  const p = product();
+  T3.start = fakeStart(({ name: workflow }, _, { key }) => {
+    p.runs.push({ id: "build", title: "Built", workflow, key, status: "stopped", endedAt: "now" });
+    records.set("run-results/build", { disposition: "stopped", outcome: "no access to GitHub", worktree: null, branch: null, head: null, score: null, summary: null });
+    commands.runs.build = { run: { runId: "build", workflow, status: "stopped", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
+    return { runId: "build" };
+  });
+  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+  await assert.rejects(p.play({ milestones: 1 }), /Export: stopped: .*Not merged\. /);
+  await assert.rejects(next(p), /./);
+  const again = [...p.hub.issues.values()].flatMap(({ comments }) => comments.map(({ body }) => body)).find((body) => body.includes("is planned again"));
+  assert.match(again, /ended stopped: .*\. It left no work\./);
+  assert.doesNotMatch(again, /stays on/);
 });

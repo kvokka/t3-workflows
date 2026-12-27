@@ -179,8 +179,10 @@ const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
   // A member of a platform works under its laws too: in an epic those of the epic's branch.
-  const shared = yield* tryPromise(() => sharedLaws(input.project, head, input.parent?.epic?.platform));
-  const ci = input.ci ?? (yield* tryPromise(() => gateIn(cwd, head, true)));
+  // Where nobody can read one of these at the commit, no hint of another commit holds, and somebody can still withdraw one.
+  const orNone = (read) => Effect.catch(tryPromise(read), (cause) => cause.differs ? Effect.fail(cause) : Effect.succeed(null));
+  const shared = yield* orNone(() => sharedLaws(input.project, head, input.parent?.epic?.platform));
+  const ci = input.ci ?? (yield* orNone(() => gateIn(cwd, head, true)));
   // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
   const policy = digest(JSON.stringify([shared, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
@@ -228,10 +230,11 @@ const select = (ranked) => {
   return hints;
 };
 
-// Sibling branches can bring the same key together on a merge.
-const available = (matching) => {
-  const withdrawn = new Set(matching.filter((v) => v.withdrawn).map((v) => key(v.n)));
-  return matching.filter((v) => !withdrawn.has(key(v.n)));
+// Sibling branches can bring the same key together on a merge. A withdrawal counts for each offer of that hint, also for one from another state of its files or
+// of the rules.
+const available = ({ matching, withdrawn }) => {
+  const gone = new Set(withdrawn.map((v) => key(v.n)));
+  return matching.filter((v) => !gone.has(key(v.n)));
 };
 
 // A withdrawal for the same key can suppress a better match with a different action.
@@ -263,15 +266,15 @@ const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(fun
   const notes = relevant(before.notes, (n) => hits(n, query));
   if (!notes.length) return none;
   const visible = yield* scoped(ctx.setup, head, notes);
-  const { matching, changed } = yield* inspect(ctx, head, visible, [], since);
+  const found = yield* inspect(ctx, head, visible, [], since);
   if ((yield* read(entry)).revision !== before.revision)
     return yield* Effect.fail(new Error("Hints changed during lookup"));
-  const ranked = available(matching).map(({ n, confirmations, recent }) => {
+  const ranked = available(found).map(({ n, confirmations, recent }) => {
     const { id, when, symptom, action, files, source } = n;
     return { identity: key(n), hits: hits(n, query), count: confirmations.length, recent, row: { id, when, symptom, action, files, source } };
   });
   const hints = select(ranked.filter((r) => r.hits));
-  const invalidated = changed.filter((v) => hits(v.n, query)).length;
+  const invalidated = found.changed.filter((v) => hits(v.n, query)).length;
   return { shown: hints.length, invalidated, hints };
 });
 
@@ -289,7 +292,7 @@ const holding = (ctx, head, since, include) => Effect.gen(function* () {
   if (!some.length) return [];
   yield* headOf(ctx);
   const visible = yield* scoped(ctx.setup, head, some);
-  return available((yield* inspect(ctx, head, visible, [], since)).matching);
+  return available(yield* inspect(ctx, head, visible, [], since));
 });
 
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
@@ -311,9 +314,9 @@ const candidates = ({ projects, task, ...planned }, since) => Effect.gen(functio
     const ctx = contextOf(planned, one);
     yield* headOf(ctx);
     const visible = yield* scoped(ctx.setup, head, notes);
-    const { matching } = yield* inspect(ctx, head, visible, [], since);
+    const found = yield* inspect(ctx, head, visible, [], since);
     if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
-    for (const { n, confirmations, recent } of available(matching)) {
+    for (const { n, confirmations, recent } of available(found)) {
       const count = independent(n, confirmations);
       if (n.transient || count < STABLE) continue;
       const { symptom, when, files } = n;

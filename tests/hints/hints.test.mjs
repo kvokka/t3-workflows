@@ -234,9 +234,13 @@ test("a hint made in an epic reaches a run that works alone unconfirmed, until t
   assert.match(await recall(session("same-laws-by-link", { by })), /in-epic/);
   write(law, "Test all filters together.", platform);
   commit("change a law", platform);
-  assert.match(await recall(session("unpublished")), /in-epic/);
+  // The plugin takes the default branch as it is here, also where nobody has pushed or merged it.
+  assert.equal(await recall(session("unpublished")), "(none)");
   publish();
   assert.equal(await recall(session("published")), "(none)");
+  git(platform, "reset", "-q", "--hard", "HEAD~");
+  assert.match(await recall(session("behind")), /in-epic/);
+  git(platform, "reset", "-q", "--hard", "origin/main");
   assert.equal(await recall(session("published-by-link", { by })), "(none)");
   // The presets of the platform are for the sessions of a member as well.
   assert.equal((await learn(session("under-presets"), [{ ...report, symptom: "Another omission" }])).accepted, 1);
@@ -290,6 +294,41 @@ test("nobody offers a hint again that somebody withdrew beside or before a chang
     git(project, "rm", "-q", "AGENTS.md");
     commit("docs: the rules of before");
     assert.equal(await recall(session(`later-${i}`)), "(none)");
+  }
+});
+
+test("a withdrawn hint takes an older copy of it along, also one from other rules or another state of its file", async () => {
+  for (const file of ["AGENTS.md", "tasks.sh"]) {
+    stage();
+    const before = file === "tasks.sh" ? script : "Rules";
+    write(file, before);
+    if (file === "AGENTS.md") commit("docs: rules");
+    await share(`first-${file}`);
+    write(file, `${before}\n# more`);
+    commit("change");
+    await learn(session(`newer-${file}`));
+    const back = session(`back-${file}`);
+    await recall(back);
+    write(file, before);
+    commit("restore");
+    const newer = book().notes.find(({ source }) => source.startsWith(`newer-${file}/`)).id;
+    assert.equal((await learn(back, [withdraw(newer)], "reviewer-1")).withdrawn, 1);
+    assert.equal(await recall(session(`after-${file}`)), "(none)");
+  }
+});
+
+test("a withdrawal counts also at a commit whose CI command or connection nobody can read, where no hint holds", async () => {
+  for (const [file, text] of [["t3.json", '{"scripts":[]}'], [".engineering-principles.toml", "[platform"]]) {
+    stage();
+    const id = await share(`broken-${file}`);
+    const who = session(`who-${file}`);
+    await recall(who);
+    write(file, text);
+    commit("break it");
+    assert.equal(await recall(session(`meanwhile-${file}`)), "(none)");
+    assert.equal((await learn(who, [withdraw(id)], "reviewer-1")).withdrawn, 1);
+    git(project, "revert", "--no-edit", "HEAD");
+    assert.equal(await recall(session(`later-${file}`)), "(none)");
   }
 });
 

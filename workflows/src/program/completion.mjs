@@ -103,12 +103,12 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
       const project = { repo, worktree, head, creator: branch };
       const checking = Effect.gen(function* () {
         if (repo === PLATFORM) yield* checkMap(input, head, setup);
-        const ci = yield* ciOfProject(worktree, head);
+        const ci = yield* ciOfProject(worktree, head, true);
         const proof = checkedGate(worktree, branch);
         const checked = Option.getOrNull(yield* proof.get);
         if (checked?.head === head && checked.ci === ci) return { log: checked.log };
         yield* proof.delete;
-        const { code, log, excerpt, left, ...result } = yield* finalCI(project, branch, ci, run);
+        const { code, log, excerpt, left, ...result } = yield* finalCI(project, branch, stepName(repo), run);
         if (passedCI({ code, ...result }, head)) {
           yield* proof.set({ ci, head, log });
           return { log };
@@ -116,7 +116,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
         const rest = left.dirty ? `\nTake what CI left in ${worktree} out of it.` : "";
         return { log, red: { reason: `${repo} CI for ${head} failed (exit ${code}). See ${log}.${excerpt}${rest}`, left } };
       });
-      return Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, onceReady(run, project, branch, checking)),
+      return Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, onceReady(run, project, branch, stepName(repo), checking)),
         ({ outcome, reason, value }) => value?.red ? { outcome: "failed", ...value.red } : { outcome, reason, value: value?.log });
     };
     const first = yield* check(PLATFORM);

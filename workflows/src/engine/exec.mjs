@@ -1,7 +1,7 @@
 // A command run outside the engine: in a folder, under a limit, and with the locks that outlive this process.
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
@@ -61,15 +61,16 @@ const turnOf = (check) => {
   return turn;
 };
 
-// Makes the empty file whose path is the word `path` of a shell. Where it can't, the command is worth more than its trace.
-const mark = (path) => `(: >${path}) 2>/dev/null`;
+// Makes the file whose path is the word `path` of a shell, with what the command `says` prints. Where it can't, the command is worth more than its trace.
+const mark = (path, says = ":") => `(${says} >${path}) 2>/dev/null`;
 
 // The shell holds the checkout and CI locks until the process group stops. Capture
 // timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
 // Only the command gets the original streams. Close the locks before starting it. The shell itself would call a command
 // killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
-// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it. `before`
+// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it, with the exit code and the length
+// of what timeout said. `before`
 // and `behind`: lines that it runs around the command, the second one also after this process has gone. `shared`: another folder that the shell
 // locks after the checkout, `path`, for a command that `reads` alone or for one that changes something.
 const writer = (lock, seconds, script, args, options, { slots, asked, ended, shared, before = "", behind = "" } = {}) => execute("sh", [
@@ -85,7 +86,7 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended, sha
     exec 5>&1 6>&2 2>/dev/null
     status=0
     diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
-    ${ended ? `${mark('"$ended"')} || :` : ""}
+    ${ended ? `${mark('"$ended"', `printf '%s %s' "$status" "\${#diagnostic}"`)} || :` : ""}
     ${behind}
     printf '%s' "$diagnostic" >&6
     exit "$status"`,
@@ -152,10 +153,15 @@ const captureIn = async (keep) => {
 // the second one, also for a script that somebody killed or that reached its limit. It is missing where that shell went too.
 const BEGUN = ".begun", ENDED = ".ended";
 const timeOf = (path) => stat(path).then(({ mtimeMs }) => mtimeMs, (cause) => { if (cause.code !== "ENOENT") throw cause; });
-// `{ begun, ended }`: whether the script has, and the time in milliseconds or undefined.
+const limited = (code, diagnostic) => (code === 124 || code === 137) && diagnostic > 0;
+// `{ begun, ended, ran }`: whether the script has begun, the time of its end in milliseconds or undefined, and how it ended, where the shell could say that.
 export const traceOf = (trace) => tryPromise(async () => {
   const [begun, ended] = await Promise.all([BEGUN, ENDED].map((kind) => timeOf(trace + kind)));
-  return { begun: (begun ?? ended) !== undefined, ended };
+  const said = ended === undefined ? "" : await readFile(trace + ENDED, "utf8").catch(() => "");
+  const [code, diagnostic] = said.split(" ").map(Number);
+  const timedOut = limited(code, diagnostic);
+  // Another word of timeout is about its own start.
+  return { begun: (begun ?? ended) !== undefined, ended, ...(said && (timedOut || !diagnostic) && { ran: { code, timedOut, seconds: Math.round((ended - (begun ?? ended)) / 1000) } }) };
 });
 export const forgetTrace = async (trace) => {
   for (const kind of [BEGUN, ENDED]) await rm(trace + kind, { force: true });
@@ -188,7 +194,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked: turn?.asked, ended: trace && trace + ENDED, before, behind });
     if (turn?.refusal) throw Object.assign(turn.refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
-    const timedOut = (code === 124 || code === 137) && stderr.length > 0;
+    const timedOut = limited(code, stderr.length);
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
     if ((log || check) && unstarted) throw Object.assign(new Error(`Could not run the script in ${cwd}: ${unstarted}`), { unstarted: true });
     const lost = (what) => `The ${what} of the script could not be written without its credentials, so it is lost.`;

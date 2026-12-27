@@ -1,9 +1,10 @@
 // The place a review loop works in: found, claimed and verified before its first session.
 import { exec } from "../engine/exec.mjs";
 import { parsed } from "../engine/secrets.mjs";
+import { forPerson } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
-import { lastWord, takenOver } from "../runs/checkouts.mjs";
+import { lastWord, noted, takenOver } from "../runs/checkouts.mjs";
 import { ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
 
@@ -48,3 +49,13 @@ export const placeOf = (input, inherited, id, { again } = {}) =>
       return yield* refuse(`Review base ${base} does not descend from saved base ${inherited.base} in ${worktree}`);
     return { base, branch, worktree, common, project, ...(creator && { creator }), at };
   });
+
+// The loop before can have left a commit that keeps every session out, `lawful` fails for it, so no coder can repair that. The checkout once a person has,
+// with all they did on top of the commit of `taken`.
+export const repaired = (id, { base: _, at: __, ...place }, taken, lawful) => Effect.gen(function* () {
+  const found = yield* asLeft(id, onBranch({ ...place, base: taken.head }));
+  yield* Effect.catch(lawful, ({ message }) => Effect.fail(forPerson(new Error(
+    `${message}. No session can start in ${place.worktree} until somebody repairs that. Commit the repair there, then run t3 workflow resume ${id}`))));
+  yield* noted(id, place, found);
+  return found;
+});

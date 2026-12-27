@@ -102,12 +102,13 @@ export const persist = (name, start, tell, first) =>
       const correct = kind === "Result missing or invalid" && result.thread?.threadId;
       const automatic = n === 1 && dead && kind === "Session interrupted";
       const word = automatic ? "" : yield* stuck(`${name}/stuck-${n}`, tell, kind, details, correct);
-      if (!automatic) yield* checkTurn(`${name}/attempt-${n}`, result);
-      if (word === null) return null;
+      // That look at the session can pause the run, and somebody can cancel it there.
       if (word) {
         words.push(word);
         yield* tell.heard?.(`${name}/stuck-${n}`, word) ?? Effect.void;
       }
+      if (!automatic) yield* checkTurn(`${name}/attempt-${n}`, result);
+      if (word === null) return null;
       const more = correct
         ? `Do not redo the work. Submit only the corrected result of the work already done. ${result.reason}`
         : "\n\n## Previous attempt\n\nContinue from its work. Check the tree first and avoid repeating completed actions. " +

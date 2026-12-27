@@ -1,12 +1,13 @@
 // A milestone that changes a submodule: the folder of that goes along with each branch, on the way home and into a merge.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
 
 const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { home } = await import("../../workflows/src/program/places.mjs");
 const { forward, switchTo } = await import("../../workflows/src/runs/worktrees.mjs");
 const commit = (path, text) => {
   writeFileSync(join(path, "work"), text);
@@ -53,7 +54,7 @@ test("a milestone that adds a submodule goes into a merge without a question, an
     const go = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
     if (choice === "drop") {
       // Git leaves the folder where the other branch has nothing.
-      await assert.rejects(go(), /found program\/p .*with 1 uncommitted paths\. Move your work away, then resume the run/);
+      await assert.rejects(go(), /found program\/p .*with 1 uncommitted paths\. Move your work away, then run t3 workflow resume run1/);
       renameSync(join(s.root, "part"), join(s.dir, "part-away"));
     }
     assert.equal(await go(), choice);
@@ -61,7 +62,7 @@ test("a milestone that adds a submodule goes into a merge without a question, an
   }
 });
 
-for (const there of [true, false]) test(`in a linked worktree a submodule ${there ? "goes along with its branch and its own submodules" : "that nobody has fetched there stays empty"}`, async (t) => {
+for (const recurse of [false, true]) for (const there of [true, false]) test(`in a linked worktree a submodule ${there ? "goes along with its branch and its own submodules" : "that nobody has fetched there stays empty"}${recurse ? ", also where Git moves submodules by itself" : ""}`, async (t) => {
   const s = stand(t);
   const fetch = (path, ...args) => git(path, "-c", "protocol.file.allow=always", "submodule", ...args);
   const [part, deep, linked] = ["o/part", "o/deep", "linked"].map((name) => join(s.dir, name));
@@ -78,6 +79,7 @@ for (const there of [true, false]) test(`in a linked worktree a submodule ${ther
   s.git("commit", "-qam", "feat: move the part");
   s.git("branch", "ahead");
   if (there) git(join(linked, "part"), "fetch", "-q", join(s.root, "part"), "HEAD");
+  if (recurse) s.git("config", "submodule.recurse", "true");
   const text = () => existsSync(join(linked, "part/work")) ? readFileSync(join(linked, "part/work"), "utf8") : undefined;
   assert.equal((await switchTo(linked, "ahead", "other").run()).dirty, 0);
   assert.equal(text(), there ? "two" : undefined);
@@ -85,4 +87,65 @@ for (const there of [true, false]) test(`in a linked worktree a submodule ${ther
   assert.equal(text(), there ? "one" : undefined);
   await forward(linked, "ahead", { seen: await tree(linked).run(), id: "run" }).run();
   assert.deepEqual([text(), git(linked, "status", "--porcelain"), git(linked, "rev-parse", "other")], [there ? "two" : undefined, "", git(linked, "rev-parse", "ahead")]);
+});
+
+// A milestone with another commit of the submodule `part`, which `change` makes. `go(choice)`: the owner's choice about it.
+const parted = (t, change) => {
+  const s = stand(t);
+  const own = join(s.root, "part");
+  s.part = join(s.dir, "o/part");
+  git(s.dir, "init", "-q", s.part);
+  writeFileSync(join(s.part, "local"), "tracked");
+  commit(s.part, "one");
+  s.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", s.part, "part");
+  s.git("commit", "-qm", "feat: add the part");
+  const at = s.milestone(1, {}, UP);
+  change(own);
+  commit(own, "two");
+  s.git("commit", "-qam", "feat: move the part");
+  at.stored.repos[0].head = s.git("rev-parse", "HEAD");
+  at.stored.disposition = "failed";
+  return { s, own, at, go: async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice) };
+};
+
+test("a file that a submodule ignores stays where its earlier commit has one of that name, also after somebody has switched the checkout back", async (t) => {
+  for (const switched of [false, true]) {
+    const { s, own, at } = parted(t, (own) => { git(own, "rm", "-q", "local"); writeFileSync(join(own, ".gitignore"), "local\n"); });
+    writeFileSync(join(own, "local"), "mine");
+    if (switched) s.git("switch", "-q", PROGRAM);
+    const back = () => home(s.root, PROGRAM, [at.stored.branch], "next").run();
+    for (let i = 0; i < 2; i++) await assert.rejects(back(), /Git would write over local in \S+part, and has no copy of it/);
+    assert.equal(readFileSync(join(own, "local"), "utf8"), "mine");
+    renameSync(join(own, "local"), join(s.dir, "local"));
+    await back();
+    assert.deepEqual([readFileSync(join(own, "local"), "utf8"), s.git("status", "--porcelain")], ["tracked", ""]);
+  }
+});
+
+test("a submodule has gone along only once its own checkout hook has passed", async (t) => {
+  const { s, own, go } = parted(t, () => {});
+  const hook = join(git(own, "rev-parse", "--absolute-git-dir"), "hooks/post-checkout"), calls = join(s.dir, "calls");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  writeFileSync(calls, "");
+  writeFileSync(hook, `#!/bin/sh\necho call >>'${calls}'\nexit 9\n`, { mode: 0o755 });
+  for (let i = 1; i < 3; i++) {
+    await assert.rejects(go(), /git checkout of the submodule part in \S+ exited \d/);
+    assert.equal(readFileSync(calls, "utf8").split("call").length - 1, i);
+  }
+  writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  assert.equal(await go(), "drop");
+  assert.deepEqual([readFileSync(join(own, "work"), "utf8"), s.git("status", "--porcelain")], ["one", ""]);
+});
+
+test("a checkout waits for a commit of its submodule that it doesn't have", async (t) => {
+  const { s, own, at } = parted(t, () => {});
+  s.git("switch", "-q", PROGRAM);
+  git(own, "switch", "-q", "--detach", git(s.part, "rev-parse", "HEAD"));
+  const next = commit(s.part, "three") ?? git(s.part, "rev-parse", "HEAD");
+  s.git("update-index", "--cacheinfo", `160000,${next},part`);
+  s.git("commit", "-qm", "feat: take the part of its origin");
+  await assert.rejects(home(s.root, PROGRAM, [at.stored.branch], "next").run(), /The submodule part in \S+ lacks its commit \w+\. Fetch that commit there, such as with git -C .* submodule update -- 'part', then run t3 workflow resume next/);
+  s.git("-c", "protocol.file.allow=always", "submodule", "update", "--", "part");
+  await home(s.root, PROGRAM, [at.stored.branch], "next").run();
+  assert.equal(readFileSync(join(own, "work"), "utf8"), "three");
 });

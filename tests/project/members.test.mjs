@@ -1,7 +1,8 @@
 // What a program asks of Engineering Principles before the architect plans: every repository of the product, each at the
 // state its sessions would find.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
@@ -12,14 +13,15 @@ const { default: program } = await import("../../workflows/program.mjs");
 
 // A program over the platform `shop` and `members`. `refuses(repo, preset)` says why the plugin takes no such session, and
 // `session(name)` how one ends.
-const plan = async (t, members, refuses, session = () => ({ outcome: "failed", reason: "no session" })) => {
+const CONNECTED = 'platform = "o/shop"\nplatformPath = "../shop"\n';
+const plan = async (t, members, refuses, session = () => ({ outcome: "failed", reason: "no session" }), connection = CONNECTED) => {
   records.clear();
-  const { repo, cleanup } = sandbox("members");
+  const { dir, repo, cleanup } = sandbox("members");
   t.after(cleanup);
   const map = members.length ? { "engineering/platform.toml": mapOf(...members) } : {};
   const shop = repo("shop", { files: { "t3.json": GATE, ...map }, origin: true });
   for (const name of members)
-    repo(name, { files: { "t3.json": GATE, ".engineering-principles.toml": 'platform = "o/shop"\nplatformPath = "../shop"\n' }, origin: true });
+    repo(name, { files: { "t3.json": GATE, ".engineering-principles.toml": connection }, origin: true });
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue("https://github.com/o/shop/issues/1", { title: "Shop" });
   const asked = [], sessions = [];
@@ -36,8 +38,19 @@ const plan = async (t, members, refuses, session = () => ({ outcome: "failed", r
   T3.agent = fakeAgent((name) => (sessions.push(name), session(name)));
   T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
   const input = { project: shop, issue: "https://github.com/o/shop/issues/1", goal: "Sell" };
-  const reason = await program.body(input, { id: "parent" }).run().then(() => "", ({ message }) => message);
-  return { asked, sessions, reason, hub };
+  const play = (id, more) => program.body({ ...input, ...more }, { id }).run().then(() => "", ({ message }) => message);
+  const reason = await play("parent");
+  // A run that goes on with the program, once `change(path)` was at work on the branch of the program in the first member.
+  const next = async (change) => {
+    await program.onEnd(input, { id: "parent", outcome: "stopped" }).run();
+    const path = join(dir, ".t3/worktrees", members[0], "program-parent");
+    change(path);
+    git(path, "commit", "-qam", "chore: change the connection");
+    git(path, "push", "-q", "origin", "program/parent");
+    asked.length = 0;
+    return play("next", { program: "parent" });
+  };
+  return { asked, sessions, reason, hub, next };
 };
 
 test("a member whose laws no session can get ends a program before its architect starts", async (t) => {
@@ -47,6 +60,16 @@ test("a member whose laws no session can get ends a program before its architect
   // The revision file of each names the two others. A read that failed is repeated once.
   assert.deepEqual(asked, ["shop", "api", "web", "shop", "api", "web"].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset, "program/parent", 2])));
   assert.doesNotMatch(JSON.stringify(hub.written.map(({ body }) => body)), /platfrom/);
+});
+
+test("a member that a program connects to the platform or takes from it gets the revisions of the others by its present commit", async (t) => {
+  for (const [before, after, had] of [[CONNECTED, "", [1, undefined]], ["", CONNECTED, [undefined, 1]]]) {
+    const { asked, next } = await plan(t, ["api"], () => null, undefined, before);
+    const given = () => asked.find(([name]) => name === "api")[3];
+    assert.equal(given(), had[0]);
+    await next((path) => writeFileSync(join(path, ".engineering-principles.toml"), after));
+    assert.equal(given(), had[1]);
+  }
 });
 
 test("a program whose laws hold goes on to its architect, also without another repository", async (t) => {

@@ -73,30 +73,60 @@ test("a repeated script takes no commit and no change that somebody made after t
       if (file === personal) rmSync(personal);
       else git("restore", "fixture");
     }
-    // What the script left is its own, also when the next one never began or its result got lost as well.
+    // What the script left is its own, also when the next one never began or its result got lost as well. One that had said its word gets no next one.
     records.set = (...entry) => { Map.prototype.set.apply(records, entry); throw new Error("reply lost"); };
-    await assert.rejects(again(), /reply lost/).finally(() => { delete records.set; });
-    for (let more = 0; more < 2; more++) assert.equal([await again()].flat()[0].left.dirty, 2, name);
+    await (end?.startsWith("kill") ? assert.rejects(again(), /reply lost/) : again()).finally(() => { delete records.set; });
+    for (let more = 0; more < 2; more++) assert.equal([await again()].flat()[0].left.dirty, end?.startsWith("kill") ? 2 : 1, name); // they took back the edit of `fixture`
     rmSync(output);
     git("restore", "fixture");
   }
 });
 
-test("a script that ended does not run again when T3 loses the result of its step alone, unless a signal had ended it", async () => {
+test("a script that ended does not run again when T3 loses its result, also where the server had gone before that, unless a signal had ended it", async () => {
   const at = await tree(worktree).run();
   const step = { ...options, budgets: { ci: 1 }, setup: { worktree, branch: "main" }, at };
   const runs = join(root, "counted");
-  for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), async (n, command) => (await checksOf(n, [{ command, why: "try" }], step).run())[0]].entries())
-    for (const [i, [end, code, times]] of [["exit 7", 7, 1], ["exit 0", 0, 1], ["sleep 9", null, 1], ["kill -9 $$", 137, 2]].entries()) {
+  for (const gone of [false, true]) for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), async (n, command) => (await checksOf(n, [{ command, why: "try" }], step).run())[0]].entries())
+    for (let [i, [end, code, times]] of [["exit 7", 7, 1], ["exit 128", 128, 1], ["exit 0", 0, 1], ["sleep 9", null, 1], ["kill -9 $$", 137, 2]].entries()) {
       if (n && end === "sleep 9") continue; // a check has an hour
       writeFileSync(runs, "");
-      const again = () => run(40 + 10 * n + i, `echo run >> '${runs}'; echo "bad header"; ${end}`);
-      const first = await again(), second = await again();
+      const again = () => run(40 + 10 * n + i + (gone ? 100 : 0), `echo run >> '${runs}'; echo "bad header"; ${end}`);
+      const first = await again();
+      if (gone) unseen();
+      const second = await again();
+      // Nobody saw what a green one left behind.
+      if (gone && code === 0) times = 2;
       assert.equal(readFileSync(runs, "utf8").split("run").length - 1, times, end);
       assert.deepEqual([second.code, second.timedOut, second.head, second.stable], [first.code, first.timedOut, first.head, first.stable]);
       if (code !== null) assert.equal(first.code, code);
       if (times === 1) assert.deepEqual([second.log, second.excerpt, second.seconds], [first.log, first.excerpt, first.seconds]);
     }
+});
+
+test("a CI that left a file has not passed, whatever a person does with that file before the run goes on", async () => {
+  const at = await tree(worktree).run();
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  const go = () => ciOf(70, { ...step, ci: "echo generated > output" }).run();
+  assert.deepEqual([(await go()).code, (await go()).stable], [0, false]);
+  rmSync(join(worktree, "output"));
+  const { message } = await go().then(assert.fail, (cause) => cause);
+  records.set(/first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(message)[1], true);
+  const { code, stable, left } = await go();
+  assert.deepEqual([code, stable, left.dirty], [0, false, 0]);
+});
+
+test("a script runs again where a person says that what lies there since its end belongs to the run", async () => {
+  const at = await tree(worktree).run();
+  const runs = join(root, "counted");
+  writeFileSync(runs, "");
+  const go = () => ciOf(80, { ...options, setup: { worktree, branch: "main" }, at, ci: `echo run >>'${runs}'; exit 7` }).run();
+  await go();
+  unseen();
+  await setTimeout(20); // the clock of a file system ticks every few milliseconds
+  write("notes", "mine");
+  const { message } = await go().then(assert.fail, (cause) => cause);
+  records.set(/first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(message)[1], true);
+  assert.deepEqual([(await go()).code, readFileSync(runs, "utf8")], [7, "run\nrun\n"]);
 });
 
 test("where the end of a script went down with its shells, a person decides about what lies there, and a clean checkout needs no word", async () => {

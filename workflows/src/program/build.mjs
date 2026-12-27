@@ -40,7 +40,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from, "after")) }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
+    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from)) }, path, path, "switch", "--no-overwrite-ignore", "--no-recurse-submodules", ...(exists ? [name] : ["-c", name, from]));
     yield* takeAlong(path);
     const seen = yield* onBranch({ worktree: path, branch: name, clean: true });
     if (exists) yield* gitAfter({ seen, id: parent, check: () => beforeMerge(path, from) }, path, "merge", "--no-overwrite-ignore", "--no-edit", from);

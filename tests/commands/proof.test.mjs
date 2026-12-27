@@ -379,13 +379,17 @@ test("a new epic in place of an old one acts only while the project trusts who w
     await assert.rejects(on("/t3 resume", { step: pausedAt("close", () => { stage.trusted = trusted; }) }), /stopped: /);
     assert.deepEqual([acts().at(-1)[0], did().includes("close")], ["start", false]);
     assert.match(replies()[0], /The epic `abcdef0123456789` started/);
+    assert.match(replies()[1], /The new epic goes on\. The issues of the epic `e1` that are still open stay so: close them yourself\./);
   }
   // A person who loses the trust while their own command waits ends it as well, and a task in the command needs nobody else's.
-  for (const paused of ["ended", "begun"]) {
+  for (const paused of ["ended", "begun", "start"]) {
     const work = await retired();
     await assert.rejects(on("/t3 resume", { step: pausedAt(paused, () => { stage.trusted = ["friend"]; }) }), /stopped: owner is no longer on the list/);
-    assert.deepEqual([acts(), work()], [cut, ["?? open", ""]], paused);
-    assert.match(replies().join(), /^The epic `e1` was cancelled before that, and its branches keep its work\. The command no longer stands, and nothing else of it happened\./);
+    assert.deepEqual(acts(), cut, paused);
+    const [open, stash] = work();
+    assert.deepEqual([open, /left on epic\/e1$/.test(stash)], paused === "start" ? ["", true] : ["?? open", false], paused);
+    assert.match(replies().join(), new RegExp("^The epic `e1` was cancelled before that, and its branches keep its work\\. " +
+      `${paused === "start" ? "What nobody had committed in its worktrees is in the stashes `left on <branch>` there\\. " : ""}The command no longer stands, and nothing else of it happened\\.`));
   }
   for (const paused of ["cancel", "ended", "begun", "start"]) {
     await retired();

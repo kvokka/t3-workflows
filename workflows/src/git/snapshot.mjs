@@ -134,7 +134,7 @@ export const detach = async (repo, commit, copy) => {
   await git(repo, ["worktree", "add", "--quiet", "--detach", "--no-checkout", "--lock", "--reason", reason(copy), path, commit],
     undefined, registering(common));
   await writeFile(join((await registrationOf(copy)).at, SEAL), `${copy.mark}\n${identityOf(await statsOf(path))}`);
-  await git(path, ["reset", "--quiet", "--hard", commit]);
+  await git(path, ["reset", "--quiet", "--hard", "--no-recurse-submodules", commit]);
   return path;
 };
 

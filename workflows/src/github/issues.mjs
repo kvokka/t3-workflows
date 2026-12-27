@@ -1,5 +1,6 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
+import { lookingAgain } from "../engine/network.mjs";
 import { forPerson } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
@@ -133,12 +134,12 @@ const settled = (run, cwd, url, mark) =>
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const { url } = yield* issueUnder(run, cwd, mark, title, body);
     yield* noteIssue(url, mark);
     yield* settled(run, cwd, url, mark);
     return { ...(yield* resource(cwd, ISSUE, url)), mark };
-  });
+  }));
 // The address of an issue and of those above it: the milestone and the program of a member's issue, at most.
 const ABOVE = "query($url: URI!) { resource(url: $url) { ... on Issue { url parent { url parent { url } } } } }";
 export const upFrom = (cwd, url) => Effect.map(resource(cwd, ABOVE, url), (issue) =>
@@ -165,7 +166,7 @@ export const partsOf = (cwd, issue, { comments, links } = {}) => {
 const SIGNS = "query($url: URI!) { resource(url: $url) { ... on Issue { id issueType { name } status { id } repository { planningStatuses(first: 30) { nodes { id name } } } } } }";
 const SET_STATUS = "mutation($issue: ID!, $status: ID!) { setIssueStatus(input: {issueId: $issue, statusId: $status}) { clientMutationId } }";
 export const sign = (cwd, issue, { type, status }) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const failed = [];
     const read = yield* ghResult(cwd, ["api", "graphql", "-f", `query=${SIGNS}`, "-f", `url=${issue}`]);
     const found = read.code === 0 ? JSON.parse(read.stdout).data?.resource : null;
@@ -181,7 +182,7 @@ export const sign = (cwd, issue, { type, status }) =>
       if (set.code !== 0) failed.push(`the status ${status}: ${set.out.trim()}`);
     }
     return failed.length > 0 ? yield* Effect.fail(new Error(failed.join("; "))) : issue;
-  });
+  }));
 
 // gh issue edit --parent replaces a parent acquired between the read and the mutation.
 const ATTACH = `mutation($parent: ID!, $child: ID!) {
@@ -191,7 +192,7 @@ const ATTACH = `mutation($parent: ID!, $child: ID!) {
 // marker, which gets the title and body once (a milestone planned again keeps its issue and gets new ones). What people
 // made of them since stays, also when the step runs again. Gives its address.
 export const subIssue = (run, cwd, parent, mark, title, body) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const words = { title: title.slice(0, 200).trim(), body: marked(body, mark) };
     const held = yield* issueUnder(run, cwd, mark, words.title, body);
     const { url } = held;
@@ -214,16 +215,16 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
     else if (at === "arrived") yield* Effect.andThen(noteText(url, url, words), endBeginning(url, mark));
     else yield* settled(run, cwd, url, mark);
     return url;
-  });
+  }));
 
 // `issue` is blocked by `blockers`; GitHub refuses one it holds already. How many were added.
 export const blockedBy = (cwd, issue, blockers) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const held = (yield* json(cwd, "issue", "view", issue, "--json", "blockedBy")).blockedBy.nodes.map((n) => n.url);
     const missing = blockers.filter((url) => !held.includes(url));
     if (missing.length > 0) yield* gh(cwd, "issue", "edit", issue, "--add-blocked-by", missing.join(","));
     return missing.length;
-  });
+  }));
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned". A
 // repeated step closes no issue that a person opened again since. An epic closes issues of other repositories.
@@ -237,7 +238,7 @@ const closing = (issue, mark) => T3.store.entry(`closes/${digestOf(`${issue}\n${
 // A run asks a person to open the closed issue again, so that it can close it anew.
 export const adviseReopening = (issue, mark) => closing(issue, mark).set({ reopened: 0, advised: true });
 const closeOnce = (run, cwd, issue, mark, body, reason) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const look = Effect.map(json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`), ({ data: { resource } }) =>
       ({ state: resource.state, reopened: resource.timelineItems.filteredCount }));
     const { state, reopened } = yield* look;
@@ -253,7 +254,7 @@ const closeOnce = (run, cwd, issue, mark, body, reason) =>
     const due = now.reopened === known.reopened && !(known.said && now.state === "CLOSED");
     if (due) yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return { said, due };
-  });
+  }));
 export const close = (...args) => Effect.map(closeOnce(...args), ({ said }) => said);
 
 // Report the end of a run and close only the open tasks that its epic made.

@@ -178,3 +178,19 @@ test("a new plan for an issue whose creation is not over has its own text, also 
   for (let again = 0; again < 2; again++) await open("Other work");
   assert.deepEqual([made.title, made.body], ["Other work", `Build it${lines}`]);
 });
+
+test("a pull request that a person closed or gave another target after the reply to its creation got lost gets no second one", async () => {
+  for (const change of [{ state: "CLOSED" }, { baseRefName: "release" }]) {
+    const { hub, put, cut, creates, made } = started("pull");
+    await cut(creates, "reply");
+    Object.assign(made(), change);
+    await assert.rejects(put(), ({ message }) => message.startsWith(`${made().url} must be open from this repository's epic/abc at`));
+    assert.equal(hub.pulls.length, 1);
+    Object.assign(made(), { state: "OPEN", baseRefName: "main" });
+    assert.equal(await put(), made().url);
+    // What a person makes of one that the run knows is their word, and later work gets a new one.
+    Object.assign(made(), change);
+    assert.notEqual(await put({ body: "Build another one" }), hub.pulls[0].url);
+    assert.equal(hub.pulls.length, 2);
+  }
+});

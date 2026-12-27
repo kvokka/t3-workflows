@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
-import { forPerson, tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { changedIn, isAncestor, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
@@ -33,10 +33,28 @@ const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(funct
 });
 
 // Git leaves the folder of a submodule at its commit when the checkout goes to another one, and shows that as a change. This takes each one along that is
-// there and has no other change. Git can do that itself, but not in a linked worktree.
+// there and has no other change, with its own submodules. Git can do that itself, but not in a linked worktree. The hooks of a submodule have to pass too, so
+// the private folder of the checkout has a list of those that are under way.
 export const takeAlong = (path) => Effect.gen(function* () {
+  const list = join((yield* git(path, "rev-parse", "--absolute-git-dir")), "t3-along");
+  const begun = JSON.parse((yield* tryPromise(() => readFile(list, "utf8").catch(optional))) || "[]");
   const moved = changedIn(yield* tryPromise(() => statusIn(path))).filter(({ row }) => /^1 \.M SC\.\. /.test(row)).map((one) => textOf(one.path));
-  if (moved.length) yield* git(path, "submodule", "update", "--no-fetch", "--checkout", "--recursive", "--", ...moved);
+  const parts = new Set([...begun, ...moved]);
+  if (!parts.size) return;
+  if (moved.length) yield* tryPromise(() => writeFile(list, JSON.stringify([...parts])));
+  for (const part of parts) {
+    const at = join(path, part);
+    const [mode, commit] = (yield* git(path, "ls-files", "--stage", "--", `:(literal)${part}`)).split(/\s/);
+    // Another branch since then can have no submodule there.
+    if (mode !== "160000" || !(yield* tryPromise(() => stat(join(at, ".git")).catch(optional)))) continue;
+    if ((yield* exec("git", ["cat-file", "-e", `${commit}^{commit}`], at)).code)
+      return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} lacks its commit ${commit}`, `Fetch that commit there, such as with git -C ${quoted(path)} submodule update -- ${quoted(part)}`));
+    const { refusal, code, out } = yield* exec("git", ["checkout", "--quiet", "--detach", "--no-recurse-submodules", commit], at, undefined, path, { check: () => beforeMove(at, commit) });
+    if (refusal) return yield* Effect.fail(refusal);
+    if (code) return yield* Effect.fail(new Error(`git checkout of the submodule ${part} in ${path} exited ${code}: ${out.trim()}`));
+    yield* takeAlong(at);
+  }
+  yield* tryPromise(() => rm(list, { force: true }));
 });
 
 // A checkout hook runs after Git moves HEAD. Keep the pending flag in this
@@ -48,7 +66,7 @@ export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(funct
   const common = yield* tryPromise(() => commonOf(path));
   const check = async () => {
     if (ahead && !await isAncestor(path, `refs/heads/${branch}`, ahead)) throw new Error(`${branch} in ${path} can't go ahead to ${ahead}`);
-    await beforeMove(path, ahead ?? `refs/heads/${branch}`, "after");
+    await beforeMove(path, ahead ?? `refs/heads/${branch}`);
   };
   const result = yield* exec("sh", ["-e", "-c", `
     dir=$(git rev-parse --absolute-git-dir)
@@ -61,7 +79,7 @@ export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(funct
       if test -n "$5"; then set -- "$1" "$2" "$3" "$4" -C "$1" "$5"; else set -- "$1" "$2" "$3" "$4" "$1"; fi
       common=$3
       shift 4
-      ${locked({ reads: true })} "$common" git switch --no-overwrite-ignore "$@"
+      ${locked({ reads: true })} "$common" git switch --no-overwrite-ignore --no-recurse-submodules "$@"
       rmdir "$pending"
     fi
   `, "checkout", branch, from, common, creator ? markOf(path, creator) : "", ahead ?? ""], path, undefined, path, { check, shared: { path: common, reads: true } });
@@ -73,7 +91,7 @@ export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(funct
 
 // Moves the checked-out branch ahead to the commit `to`, where the run `id` has seen the checkout as `seen`.
 export const forward = (path, to, { seen, id }) => Effect.andThen(
-  gitAfter({ seen, id, check: () => beforeMove(path, to, "after") }, path, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(path));
+  gitAfter({ seen, id, check: () => beforeMove(path, to) }, path, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(path));
 
 // Who the mark of a worktree names. An epic has its whole id there, since the branch has only the beginning.
 const creatorOf = (branch, { id }) => branch.startsWith("epic/") ? `epic/${id}` : branch;

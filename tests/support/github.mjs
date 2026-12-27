@@ -147,7 +147,7 @@ export const fakeGitHub = (url) => {
     if (query.includes("trusted-users.toml"))
       return { data: { repository: { object: hub.trusted && { text: `github = ${JSON.stringify(hub.trusted)}`, isTruncated: false } } } };
     if (query.includes("pullRequests(")) {
-      const nodes = hub.pulls.filter((p) => p.state === "OPEN" && p.headRefName === variable(args, "branch"));
+      const nodes = hub.pulls.filter((p) => p.headRefName === variable(args, "branch"));
       return [{ data: { repository: { ...target(), pullRequests: { nodes } } } }];
     }
     if (query.includes(HISTORY)) {

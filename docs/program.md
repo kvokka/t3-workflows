@@ -88,7 +88,7 @@ The program merges a passed milestone without asking. It asks you in these cases
 | The second milestone in a row failed or missed its check | `again`, `merge`, `drop`, `stop` |
 | You changed commits before you chose `again` | `merge`, `drop`, `stop` |
 | `autoMerge` has the value `false`, and the milestone shows something new | `merge`, `drop`, `stop` |
-| A script of the stand [needs something from you](stand.md#ask-for-a-missing-prerequisite) | `again`, `stop` |
+| A script of the stand [needs something from you](stand.md#ask-for-a-missing-prerequisite) | `again`, `stop`. After a build that didn't pass, all four |
 
 | Answer | Effect |
 | --- | --- |

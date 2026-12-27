@@ -7,10 +7,10 @@ import { READ_RETRY, step, toText, tryPromise } from "../engine/step.mjs";
 import { bullets, fill, numbered } from "../engine/text.mjs";
 import { pairText } from "../evidence/comparison.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
-import { comment } from "../github/comments.mjs";
+import { comment, commented } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls } from "../github/pulls.mjs";
+import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
 import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { lastWord, takenOver } from "../runs/checkouts.mjs";
@@ -115,6 +115,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     // A passed epic waits for each changed repository. A failed build still reports its available drafts.
     let publication = "";
     let ready = false;
+    const batch = []; // the pull requests made ready
     if (issue && plan && input.push !== false) {
       const required = disposition === "passed";
       yield* step("publish-trees", { returns: S.Void }, verify());
@@ -165,7 +166,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const names = tasked.has(PLATFORM) ? [...tasked] : [PLATFORM, ...tasked];
       const pulls = mergeOrder(names.filter((name) => opened.has(name)), plan.seams).map((name) => opened.get(name));
       if (required && pulls.length) {
-        const batch = pulls.map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
+        batch.push(...pulls.map((r) => ({ path: r.worktree, head: r.head, url: r.pull })));
         yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, batch));
         ready = true;
       }
@@ -177,13 +178,20 @@ export const finishOf = (ctx, disposition, outcome) =>
       ].filter(Boolean).join("\n\n") || "No pull requests. No repository has new commits.";
     }
     if (issue) {
+      const told = marker("epic", run.id, "end", disposition);
+      // GitHub can have been away since the work was ready, and an earlier attempt can have told of it by then.
+      const still = Effect.gen(function* () {
+        if (input.parent || disposition !== "passed" || (yield* commented(run.id, input.project, issue, told))) return;
+        yield* verify();
+        yield* stillReady(branch, batch);
+      });
       yield* delivery(
         !input.parent && !lacking, "gh-end", S.String,
-        comment(
+        Effect.andThen(still, comment(
           run.id,
           input.project,
           issue,
-          marker("epic", run.id, "end", disposition),
+          told,
           !plan ? `The epic \`${id}\` stopped: ${notice}` :
           `## The epic \`${id}\` ${disposition}: ${notice}\n\n` +
             (summary ? `${disposition === "passed" ? "✅" : "⚠️"} ${summary}\n\n` : "") +
@@ -191,7 +199,7 @@ export const finishOf = (ctx, disposition, outcome) =>
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
               : publication),
-        ),
+        )),
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
       // and the program says where it stands.

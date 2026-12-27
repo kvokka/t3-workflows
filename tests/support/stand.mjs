@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
-import { mapOf, provenTo, sandbox } from "./repos.mjs";
+import { GATE, mapOf, provenTo, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
 const { tree } = await import("../../workflows/src/git/tree.mjs");
@@ -46,7 +46,7 @@ export const stand = (t, { members = [] } = {}) => {
   Object.assign(commands, { on: null, threads: {}, runs: {} });
   const files = members.length ? { [MAP]: mapOf(...members) } : {};
   const root = repo("shop", { branch: PROGRAM, files, origin: true });
-  const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, origin: true })]));
+  const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, files: { "t3.json": GATE }, origin: true })]));
   const places = { platform: root, ...repos };
   for (const path of Object.values(places)) provenTo(path, PROGRAM);
   const bases = Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
@@ -106,7 +106,7 @@ export const stand = (t, { members = [] } = {}) => {
     const ticket = s.hub.issue(`${URL}/issues/${n + 1}`, { parent: ISSUE, viewerDidAuthor: true, body: `<!-- t3 program p m${n} -->` }).url;
     return {
       c: { input: { project: root }, run: { id: `run${n}` }, settings, id: "p", branch: PROGRAM, n, m: `m${n}`, headline: "Shop", issue: ISSUE, ticket,
-        setup: { places, repos, bases, loop: !members.length, left: null }, milestone: { title: "Export", task: "Export the orders", ...plan },
+        setup: { places, repos, bases, heads: bases, loop: !members.length, left: null }, milestone: { title: "Export", task: "Export the orders", ...plan },
         prompts, shows: [], heads: [], where: "" },
       stored: { disposition: "passed", outcome: "built", branch, summary: "Orders are exported",
         repos: Object.entries(places).map(([repo, path]) => ({ repo, path, worktree: path, head: git(path, "rev-parse", "HEAD") })) },

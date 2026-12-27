@@ -77,7 +77,8 @@ A review loop passes through the modules in this order:
 3. `loop/setup.mjs` reserves and verifies the checkout.
 4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
    has it. Without a usable command or budget at its commit, a new loop ends. A loop that continues another one tells
-   its coder instead, since the one before can have stopped between two commits.
+   its coder instead, since the one before can have stopped between two commits. Engineering Principles can refuse every session there.
+   No coder can repair that, so the continued loop then waits for the commit of a person (`repaired` in `loop/setup.mjs`).
 5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left. It first reads
    the command and the budgets there, and a broken one goes back to the next coder. Before each new
    session, and after each that commits, `sessions/brief.mjs` asks Engineering Principles about the preset again.
@@ -209,8 +210,11 @@ after a loop that somebody cancelled. It asks these functions of `git/tree.mjs`:
   one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
   Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
 
-T3 can lose the result of the step after such an end. The next attempt then takes the exit code and the log from the store
-and doesn't run the script again, unless a signal had ended it. The checkout still needs the state that the script left.
+T3 can lose the result of the step after such an end, and the server can go before it. The shell of the script writes the exit
+code into `.ended`, so the next attempt has it either way and doesn't run the script again. A script that a signal stopped runs again. A green one
+does too if the server had gone before the look at its files, since a person can have taken some away.
+This also holds for the last CI of an epic and of a program. The checkout still needs the state that the script left. CI that left a file there never
+passes, whatever a person does with that file later.
 
 The end of the machine also stops that shell, and the file doesn't appear. Every change since the start of the script can then
 belong to somebody else.
@@ -253,7 +257,7 @@ After a `drop`, everything that nobody committed in the worktrees of a milestone
 person left there. The choice says so. Nothing of the milestone goes on, so no lost work can pass a review there.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
-in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't
+in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it, and at each error with advice. It returns all other failures. T3 doesn't
 see such a failure, so `step.try` makes the second attempt of a read itself. An error of `withAdvice` says what the person can do.
 `asLeft` turns it into a question with the id of the run, and `step` adds the advice to the failure that pauses the run. An
 error of Git remains an ordinary failure, except for one in a folder that has gone.
@@ -400,6 +404,10 @@ Other words of the run go out again. When the reply to such a request gets lost,
 the request arrived. `close` in `github/issues.mjs` stores how often people had opened the issue again before its comment.
 After one more reopening, a repeated close leaves the issue open. It counts them once more right before it closes. `adviseReopening` notes that the run asked a person to
 open it again. The next close then counts as the first one.
+
+GitHub and an origin can fail for a moment, such as with the status 503. `engine/network.mjs` then sends a command that doesn't write
+up to two more times. The function of a write looks whether that has arrived, and else sends it once more. In a longer outage the step fails.
+GitHub can lose the answer to the creation of a pull request. If the branch then has a newer one than before, that counts as the one of the run, also once somebody has closed it.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line

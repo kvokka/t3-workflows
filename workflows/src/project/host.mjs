@@ -1,5 +1,7 @@
 // What a run needs of the machine it runs on. All of it is looked for before the first session: a program, an author or
 // an access that is missing would otherwise show only after the sessions were paid for.
+import { setTimeout as delay } from "node:timers/promises";
+import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
@@ -22,7 +24,7 @@ export const authorIn = async (path) => {
 // since a hook may run tests.
 const REF = "refs/heads/t3-workflows/access-check";
 const SECONDS = 600;
-export const checkPush = async (path) => {
+export const checkPush = async (path, tries = 1) => {
   const { code, stderr } = await call("sh", ["-c", 'exec timeout --verbose --kill-after=10 "$@"', "sh",
     String(SECONDS), "git", "push", "--dry-run", "--no-follow-tags", "origin", `HEAD:${REF}`],
   { cwd: path, timeout: 0, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -30,17 +32,19 @@ export const checkPush = async (path) => {
   const lines = stderr.split("\n").filter((line) => line.trim());
   if (code === 124 || code === 137) throw new Error(`A push from ${path} to its origin takes longer than the ${SECONDS} seconds a run gives it, its pre-push hook included`);
   const said = lines.find((line) => /^(?:fatal|remote): | ! \[/.test(line));
+  const pause = pauseAfter(tries, said);
+  if (pause !== undefined) return delay(pause).then(() => checkPush(path, tries + 1));
   // Git says no more than this after a hook that refused.
   if (!said && lines.at(-1)?.startsWith("error: failed to push some refs"))
     throw new Error(`The pre-push hook of ${path} refuses a push to its origin: ${lines.slice(-4, -1).join(" · ") || "it gave no reason"}`);
   const help = said?.includes("github.com") ? ". `gh auth setup-git` gives Git the account of gh" : "";
-  throw new Error(`Git cannot push from ${path} to its origin: ${said ?? lines.at(-1) ?? code}${help}`);
+  throw new Error(`Git cannot push from ${path} to its origin: ${said ?? lines.at(-1) ?? code}${attempts(tries)}${help}`);
 };
 
 // Each repository of `paths` takes a commit and, with `pushes`, a push.
 export const accessOf = (paths, { pushes } = {}) => tryPromise(async () => {
   const authors = await Promise.all(paths.map(authorIn));
-  if (pushes) await Promise.all(paths.map(checkPush));
+  if (pushes) await Promise.all(paths.map((path) => checkPush(path)));
   return forPeople(`commits by ${[...new Set(authors)].join(", ")}`);
 });
 export const hostOf = (paths, { pushes, ...needs }) =>

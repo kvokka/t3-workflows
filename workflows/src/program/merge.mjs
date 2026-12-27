@@ -3,7 +3,7 @@
 // of it.
 import { exec, quoted } from "../engine/exec.mjs";
 import { publicStep } from "../engine/links.mjs";
-import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
 import { git, tree } from "../git/tree.mjs";
@@ -12,6 +12,7 @@ import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
+import { checkGates } from "../project/scripts.mjs";
 import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { forward, switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
@@ -187,7 +188,11 @@ export const settle = (c) =>
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // A failed writer or repair can leave a stand record and uncommitted work.
     const eligible = changed.length
-      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
+      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.andThen(
+        // The owner gets a question about it, so the run doesn't pause with the advice.
+        Effect.mapError(candidates(setup.places, branch, stored, false), (cause) => cause.forPerson ? cause : new Error(cause.message, { cause })),
+        // Without a usable gate neither a stand nor the next milestone can start.
+        tryPromise(() => checkGates(Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, { path: setup.places[repo], base: head }]))))))
       : null;
     const unavailable = eligible?.outcome === "failed";
     const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
@@ -230,7 +235,7 @@ export const settle = (c) =>
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
           "The closing comment on GitHub includes your reason for merging or dropping. Keep private details out.",
-          unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
+          unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits, with a usable t3.json and mise.toml"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
           shows.length && `## What its stand showed\n\n${bullets(heads)}`,
           fell && !unavailable && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,

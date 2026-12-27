@@ -1,4 +1,5 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
+import { lookingAgain } from "../engine/network.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { gh, ghResult, json, marked, ownUrl, signedIn } from "./gh.mjs";
@@ -173,8 +174,7 @@ const saidOn = (run, at, issue, mark) => Effect.gen(function* () {
 });
 export const commented = (...args) => Effect.map(saidOn(...args), ({ url }) => url);
 // A comment of the run `run` on an issue, one per marker; its address.
-export const comment = (run, cwd, issue, mark, body) =>
-  Effect.gen(function* () {
+export const comment = (run, cwd, issue, mark, body) => lookingAgain(Effect.gen(function* () {
     const at = yield* signedIn(cwd);
     const { url, ...sent } = yield* saidOn(run, at, issue, mark);
     if (url) return url;
@@ -182,4 +182,4 @@ export const comment = (run, cwd, issue, mark, body) =>
     const made = yield* gh(at, "issue", "comment", issue, "--body", text);
     yield* answered(issue, text, made);
     return made;
-  });
+  }));

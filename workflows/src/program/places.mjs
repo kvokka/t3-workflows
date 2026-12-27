@@ -36,9 +36,11 @@ export const shelve = (path, current, id) =>
 export const home = (path, branch, builds, id, check = () => Effect.void) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
+    // What a person has in the way of a switch shows only behind it, such as a file that the other branch ignores.
+    const asked = (effect) => Effect.catch(effect, (cause) => cause.forPerson ? Effect.fail(cause) : asLeft(id, Effect.fail(cause)));
     let current = yield* tree(path);
     if (current.branch === branch && current.dirty) {
-      yield* takeAlong(path); // a stop can come between the switch and that
+      yield* asked(takeAlong(path)); // a stop can come between the switch and that
       current = yield* tree(path);
     }
     for (const build of builds) yield* check(build, current);
@@ -48,7 +50,7 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
       yield* shelve(path, current, id);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
-    const going = switchTo(path, branch, current.branch, branch);
+    const going = asked(switchTo(path, branch, current.branch, branch));
     const at = yield* current.branch === branch ? going : askingAway(id, { worktree: path, branch: current.branch }, current, going);
     yield* noted(id, { worktree: path, branch }, at);
     for (const build of builds) yield* forgetWord(path, build);
@@ -121,9 +123,9 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     };
   });
 
-// Every repository with the commit the program started it from, and the revision files of the sessions in them: each
-// repository at the branch it stands on, the program's where `branches` names no other.
-export const refsOf = ({ input: { project }, setup: { repos, bases }, run, branch }, branches = {}) => {
-  const projects = Object.fromEntries(Object.entries({ [PLATFORM]: project, ...repos }).map(([repo, path]) => [repo, { path, base: bases[repo] }]));
+// The revision files of the sessions in the repositories: each at the branch it stands on, the program's where `branches` names no other. `heads`: the commits
+// of those others. The commit says whether a repository takes such a file.
+export const refsOf = ({ input: { project }, setup, run, branch }, branches = {}, heads = {}) => {
+  const projects = Object.fromEntries(Object.entries({ [PLATFORM]: project, ...setup.repos }).map(([repo, path]) => [repo, { path, base: heads[repo] ?? setup.heads[repo] }]));
   return writeRefs(run.id, projects, Object.fromEntries(Object.keys(projects).map((repo) => [repo, branches[repo] ?? branch])));
 };

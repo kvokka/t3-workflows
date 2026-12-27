@@ -17,7 +17,7 @@ const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
 // whose GitHub has the webhooks `hooks`, a page of them per list. The relay answers the first `down` requests as if the
 // tunnel were not up. `connect()` runs the tool; `sent` are its writes to GitHub.
 // `echoes`: the write to GitHub fails and prints what it was given, in the way of the case it names, to the stream `echoTo`.
-// `t3Says`: what T3 prints in place of its hooks.
+// `hooks`: the pages of webhooks, or those for the address. `t3Says`: what T3 prints in place of its hooks.
 const setup = async (t, { repositories = { "o/shop": "https://github.com/o/shop.git" }, hooks = [[other]], down = 0, echoes, echoTo = 2, t3Says } = {}) => {
   const home = mkdtempSync(join(tmpdir(), "connect-github-"));
   const requests = [];
@@ -47,7 +47,8 @@ case "$*" in
   *) exit 1;;
 esac\n`, 0o755);
   // GitHub gives the pages of a list as one array only when it is asked to.
-  write(file("hooks"), JSON.stringify(hooks));
+  const url = `${relayUrl}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret`;
+  write(file("hooks"), JSON.stringify(typeof hooks === "function" ? hooks(url) : hooks));
   write(file("sent"), "");
   write(file("bin/gh"), `#!/bin/sh
 case "$*" in
@@ -69,7 +70,7 @@ esac\n`, 0o755);
       const sent = lines.flatMap((line, i) => i % 2 ? [] : [{ args: line, hook: JSON.parse(lines[i + 1]) }]);
       resolve({ code: error?.code ?? 0, stdout, stderr, sent });
     }));
-  return { connect, requests, url: `${relayUrl}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret` };
+  return { connect, requests, url };
 };
 
 test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async (t) => {
@@ -80,6 +81,15 @@ test("a repository without the hook gets one at the relay's address, asked for a
   assert.deepEqual(sent, [{ args: "api --method POST repos/o/shop/hooks --input -",
     hook: { active: true, events: ["issue_comment"], config: { url, content_type: "json" } } }]);
   assert.equal(stdout, "o/shop: connected\n");
+});
+
+test("a webhook at the address that was off or got no comments is told as connected again, and one that worked as connected already", async (t) => {
+  for (const [more, says] of [[{ active: false }, /connected again, since this webhook was off or got no comments\n$/], [{ events: ["push"] }, /connected again/], [{}, /connected already\n$/]]) {
+    const { connect } = await setup(t, { hooks: (url) => [[{ id: 2, active: true, events: ["issue_comment"], config: { url }, ...more }]] });
+    const { stdout, sent } = await connect();
+    assert.equal(sent[0].args, "api --method PATCH repos/o/shop/hooks/2 --input -");
+    assert.match(stdout, says);
+  }
 });
 
 test("other webhooks of these workflows that still get each comment are named, and stay", async (t) => {

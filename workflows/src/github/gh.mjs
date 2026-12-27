@@ -6,7 +6,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
+import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople, hide, withoutCredentials } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
@@ -40,21 +42,32 @@ export const signedIn = (cwd) => Effect.gen(function* () {
   if (!/^\S+$/.test(token)) return yield* Effect.fail(new Error(`gh auth token: ${token ? "it gave more than one word, and a token is one" : said || "it gave none"}`));
   return { cwd, origin, token };
 });
+// Whether a call only looks. That of an address looks unless it has a method or fields.
+const looks = ([what, verb, ...rest]) => what !== "api" ? ["view", "list"].includes(verb)
+  : verb === "graphql" ? !rest.some((arg) => /^query=\s*mutation\b/.test(arg)) : !rest.some((arg) => /^-/.test(arg));
 // A call of `gh` with its exit code, for a caller that has something to say about a refusal. `gh repo view` alone does
 // not know GH_REPO, so its caller names the repository. A query of `gh api` takes the repository for its placeholders alone.
 // No token that it got stands in what this gives, which goes into results, errors, and the store.
-// `origin`: that of the checkout, where the caller has it already. The T3 server starts a process for each look.
+// `tries`: how often it went out. `origin`: that of the checkout, where the caller has it already. The T3 server starts a process for each look.
 export const ghResult = (at, args, known) => Effect.gen(function* () {
   const { cwd, origin = known, token } = typeof at === "string" ? { cwd: at } : at;
   const named = args[0] !== "api" || args.some((arg) => /\{(?:owner|repo)\}/.test(arg));
   const tokens = tokensOf(token);
-  const { code, out, stdout } = yield* exec("gh", args, cwd, { ...envWith(tokens), ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }) });
+  const env = { ...envWith(tokens), ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }) };
+  let said, tries = 1;
+  for (; ; tries++) {
+    said = yield* exec("gh", args, cwd, env);
+    const pause = said.code && looks(args) ? pauseAfter(tries, said.out) : undefined;
+    if (pause === undefined) break;
+    yield* Effect.promise(() => delay(pause));
+  }
+  const { code, out, stdout } = said;
   // A number is no token, and an answer in JSON can have the same digits.
   const shown = (text) => hide(text, Object.values(tokens).filter((value) => !/^\d+$/.test(value)));
-  return { code, out: shown(out), stdout: shown(stdout) };
+  return { code, tries, out: shown(out), stdout: shown(stdout) };
 });
 const said = (args) => (r) =>
-  r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}`));
+  r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(Object.assign(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}${attempts(r.tries)}`), { tries: r.tries }));
 export const gh = (at, ...args) => Effect.flatMap(ghResult(at, args), said(args));
 // Fails unless `url`, an issue or a comment, belongs to the origin of `cwd`, which it gives. Whose words count, where a run
 // starts and where it answers all follow from the checkout, so another repository's issue must not get in.

@@ -2,7 +2,9 @@
 import { execFile } from "node:child_process";
 import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, posix } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 
 // The error of Node has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
@@ -21,7 +23,7 @@ const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];
 // `absent`: the exit code that means there is no such thing, answered with null. `under`: a command that runs Git, such as
 // one that takes a lock first.
-export const git = async (cwd, args, absent, under = []) => {
+export const git = async (cwd, args, absent, under = [], tries = 1) => {
   const [file, ...line] = [...under, "git", ...args];
   try {
     // A transfer over the network and a checkout get more time than a local read.
@@ -32,8 +34,11 @@ export const git = async (cwd, args, absent, under = []) => {
     await whereThere(cwd);
     if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH`, { cause });
     const said = cause.stderr?.trim();
-    if (NETWORK.includes(args[0]))
-      throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}${said ? `: ${said}` : ""}`, { cause });
+    if (NETWORK.includes(args[0])) {
+      const pause = pauseAfter(tries, said);
+      if (pause !== undefined) return delay(pause).then(() => git(cwd, args, absent, under, tries + 1));
+      throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}${said ? `: ${said}` : ""}${attempts(tries)}`, { cause });
+    }
     throw new Error(`git ${args[0]} in ${cwd}: ${said || cause.message}`, { cause });
   }
 };

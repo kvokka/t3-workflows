@@ -81,7 +81,7 @@ again for a [request](#requests).
 | Answer | Effect |
 | --- | --- |
 | `more` | The loops go on with new limits. Your reason goes to their coders |
-| `go on` | The epic goes on with the work so far and ends as `failed` |
+| `go on` | The epic goes on with the work so far. It ends as `failed`, unless a later loop for a [request](#requests) passes there |
 | `stop` | The epic ends. The branches keep the work |
 
 ### Requests

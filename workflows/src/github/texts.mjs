@@ -8,8 +8,8 @@ const S = Schema;
 // By the address of an issue, or of the branch of a pull request, whose address nobody knows before its creation. `words`:
 // the digest of the title and the text as the run has them. `url`: the address of what has them, once it is known. A branch
 // can get another pull request. `sent` stays until GitHub has answered: how many texts and renames there were before, and what
-// the request changes, the digest of the body (`body`) and whether the title.
-const Sent = S.Struct({ body: S.optional(S.String), title: S.optional(S.Boolean), texts: S.Number, renames: S.Number });
+// the request changes, the digest of the body (`body`) and whether the title. `after`: the number of the newest one that the branch had before a creation.
+const Sent = S.Struct({ body: S.optional(S.String), title: S.optional(S.Boolean), texts: S.Number, renames: S.Number, after: S.optional(S.Number) });
 const Given = S.Struct({ words: S.String, url: S.optional(S.String), sent: S.optional(Sent) });
 const entry = (place) => T3.store.entry(`texts/${encodeURIComponent(place)}`, Given);
 const digest = (body) => digestOf(body.trimEnd());
@@ -53,13 +53,18 @@ export const textAt = (cwd, place, url, words) => Effect.gen(function* () {
   if (known?.words !== wordsOf(words) || (known.url && known.url !== url)) return "due";
   return !known.sent ? "known" : arrived(yield* historyOf(cwd, url), words.title, known.sent) ? "arrived" : "due";
 });
+// The number behind which a creation for `place` lies that GitHub hasn't answered, undefined without one.
+export const createdAfter = (place) => Effect.map(entry(place).get, (held) => {
+  const { url, sent } = Option.getOrNull(held) ?? {};
+  return url ? undefined : sent?.after;
+});
 // To call before `words` go out, with `body` as the place gets it, and `noteText` after the answer. `url`: undefined where the
-// place is new.
-export const sending = (cwd, place, url, words, body) => Effect.gen(function* () {
+// place is new, which `after` belongs to.
+export const sending = (cwd, place, url, words, body, after) => Effect.gen(function* () {
   // A creation brings both, and GitHub counts no rename for it.
   const now = url ? yield* historyOf(cwd, url) : { texts: 0, renames: 0, title: words.title };
   const sent = {
-    texts: now.texts, renames: now.renames, ...((now.body === undefined || digest(now.body) !== digest(body)) && { body: digest(body) }), ...(now.title !== words.title && { title: true }),
+    texts: now.texts, renames: now.renames, ...((now.body === undefined || digest(now.body) !== digest(body)) && { body: digest(body) }), ...(now.title !== words.title && { title: true }), ...(after !== undefined && { after }),
   };
   yield* entry(place).set({ words: wordsOf(words), ...(url && { url }), sent });
 });

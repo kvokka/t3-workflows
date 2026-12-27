@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeStart, records, replay } from "../support/runtime.mjs";
 
-const { forPerson, fromText, toText, step, READ_RETRY } = await import("../../workflows/src/engine/step.mjs");
+const { forPerson, fromText, toText, step, READ_RETRY, withAdvice } = await import("../../workflows/src/engine/step.mjs");
 const returns = Schema.Struct({ title: Schema.String });
 const retry = { ...READ_RETRY, schedule: "test schedule" };
 const value = { title: "available" };
@@ -110,6 +110,8 @@ test("a step that can ask a person repeats a failed read once itself, returns th
     assert.deepEqual([await read(), await read(), tried], [ended, ended, tries], id);
   }
   let asked = 0;
+  await assert.rejects(history.run(step.try("advised", { returns, asks: true, retry }, Effect.fail(withAdvice("The branch moved", "Move it back")))), /^Error: The branch moved\. Move it back, then resume the run$/);
+  assert.ok(!history.journal.has("advised"));
   await assert.rejects(history.run(step.try("person", { returns, asks: true, retry }, Effect.gen(function* () {
     asked++;
     return yield* Effect.fail(forPerson(Error("Move it")));

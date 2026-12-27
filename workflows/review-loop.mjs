@@ -26,7 +26,7 @@ import { ending } from "./src/loop/end.mjs";
 import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
 import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
 import { coderResult, locationIn, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
-import { placeOf } from "./src/loop/setup.mjs";
+import { placeOf, repaired } from "./src/loop/setup.mjs";
 import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { DEFAULTS } from "./src/project/budgets.mjs";
 import { hostOf } from "./src/project/host.mjs";
@@ -182,7 +182,7 @@ export default workflow(
         return found;
       }));
       if (placed.outcome === "failed") return yield* end(placed.reason);
-      const { at: taken } = placed.value;
+      let { at: taken } = placed.value;
       const setup = placed.value;
       place = locationIn(setup);
       at = taken;
@@ -190,6 +190,13 @@ export default workflow(
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
+      const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
+      const lawful = tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs }));
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, reading(lawful));
+      if (laws.outcome === "failed") {
+        if (!inherited) return yield* end(laws.reason);
+        taken = at = yield* step("repair", { returns: Tree }, repaired(run.id, setup, taken, lawful));
+      }
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
         : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree, taken.head, taken.dirty > 0)));
@@ -199,10 +206,6 @@ export default workflow(
       if (incomplete && !inherited) return yield* end(incomplete);
       ci.command = ciCommand.value ?? "none at this commit";
       ci.budgets = budgetRead.value ?? null;
-      const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true },
-        reading(tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs }))));
-      if (laws.outcome === "failed") return yield* end(laws.reason);
       // The run that starts another one has looked for it.
       const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY, asks: true },
         reading(tryPromise(() => checkReaders(settings, { workflow: LOOP }, setup.worktree))));
@@ -274,6 +277,7 @@ export default workflow(
       const first = (inherited?.round ?? 0) + 1;
       // Stand and E2E loops inherit the history after the build has taken over the work.
       const recoverWork = begun && (epic || MILESTONE_KEY.test(plainKey(parent?.key)));
+      const ownerSaid = () => answers.join("\n\n") || "(none)";
       const told = (round, rows, reviewEvidence) => ({
         rows,
         task,
@@ -291,7 +295,7 @@ export default workflow(
         history: handoff(history, summarized, !!reviewEvidence),
         checkpoint: keptKey(run.id),
         comparison: folderFor(run.id, round),
-        answers: answers.join("\n\n") || "(none)",
+        answers: ownerSaid(),
       });
       // Only an explicit stop ends the run at a question.
       const answered = (name, round, who, asked) =>
@@ -392,7 +396,7 @@ export default workflow(
           first,
           (name, more, correction) => session({
             name, more, correction, role: "reviewer", title: `review ${reviewed}/${reviews}`, timeout: SESSION_TIMEOUT,
-            returns: ReviewResult, prompt: prompts.reviewer, context, commit: ciRun.head,
+            returns: ReviewResult, prompt: prompts.reviewer, context: { ...context, answers: ownerSaid() }, commit: ciRun.head,
           }),
           stuckOf(`the reviewer of round ${round}`),
         );

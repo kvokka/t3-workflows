@@ -285,6 +285,7 @@ export default workflow(
           yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
           const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
           if (begun) input = { ...input, begun };
+          if (begun) took = [took, "What nobody had committed in its worktrees is in the stashes `left on <branch>` there."].filter(Boolean).join(" ");
         }
       }
       if ((ofProgram || found?.part) && !going) return yield* answer(elsewhere);
@@ -315,8 +316,9 @@ export default workflow(
       // A stopped command retrying delivery must not make an older start the newest marker.
       const told = yield* at("reply", { returns: S.NullOr(S.String) }, guard(comment(run.id, project, said.issue, mark, text + more)));
       // The new epic runs, whatever became of the command since. The old issues close only while it still stands.
+      if (told && going) took = `The new epic goes on. The issues of the epic \`${found.id}\` that are still open stay so: close them yourself.`;
       if (told && going) yield* act("close", S.NullOr(S.Array(S.String)),
-        unlessStopped(run.id, key, closeTasks(run.id, project, said.issue, mark, found.id, text + more)), { request: wish, advice: "The new epic goes on. Close the issues of the old one yourself." });
+        unlessStopped(run.id, key, closeTasks(run.id, project, said.issue, mark, found.id, text + more)), { request: wish });
       return told;
     }),
 );

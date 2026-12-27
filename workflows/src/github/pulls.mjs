@@ -1,10 +1,12 @@
 // Branches and pull requests: pushed only at accepted commits, made as drafts, and checked around each change.
-import { step } from "../engine/step.mjs";
+import { lookingAgain } from "../engine/network.mjs";
+import { step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
+import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
-import { amend, noteText, sending, textAt } from "./texts.mjs";
+import { amend, createdAfter, noteText, sending, textAt } from "./texts.mjs";
 
 const S = Schema;
 
@@ -15,12 +17,12 @@ export const hasCommits = (cwd, head, base) =>
 // A member push can trigger hosted CI that pins the platform's commit. Check origin inside the member's step, even
 // when the platform's push was recorded before a pause.
 export const platformFirst = (repos) => repos.toSorted((a, b) => Number(b.repo === PLATFORM) - Number(a.repo === PLATFORM));
-export const pushCommit = (cwd, branch, head, platform) => Effect.gen(function* () {
+export const pushCommit = (cwd, branch, head, platform) => lookingAgain(Effect.gen(function* () {
   const ref = `refs/heads/${branch}`;
-  if (platform && (platform.repo !== PLATFORM || (yield* git(platform.path, "ls-remote", "--exit-code", "origin", ref)) !== `${platform.head}\t${ref}`))
+  if (platform && (platform.repo !== PLATFORM || (yield* tryPromise(() => tipOf(platform.path, branch))) !== platform.head))
     return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
   yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
-});
+}));
 export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
     if (!(yield* hasCommits(cwd, head, base))) return false;
@@ -38,7 +40,7 @@ const targetFields = "id url defaultBranchRef { name }";
 const LIST = `query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     ${targetFields}
-    pullRequests(first: 100, after: $endCursor, headRefName: $branch, states: [OPEN]) {
+    pullRequests(first: 100, after: $endCursor, headRefName: $branch) {
       nodes { ${fields} title } pageInfo { hasNextPage endCursor }
     }
   }
@@ -50,8 +52,8 @@ const VIEW = `query($owner: String!, $name: String!, $url: URI!) {
 // gh resolves the target from the checkout independently of the supplied PR URL.
 const queryPulls = (cwd, query, variable, ...flags) =>
   json(cwd, "api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "name={repo}", "-f", variable, ...flags);
-const matches = (p, target, branch) =>
-  p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
+const matches = (p, target, branch, states = ["OPEN"]) =>
+  states.includes(p.state) && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
   target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
 const mismatch = (url, branch, head, state = "open") => Effect.fail(new Error(`${url} must be ${state} from this repository's ${branch} at ${head} into its default branch`));
 
@@ -64,7 +66,7 @@ const closes = (issue) => `Closes ${issue}.`;
 const heldOpen = (issue) => `Part of ${issue}.<!-- closes -->`;
 // `closing`: the issue that `body` closes in this way, where it does.
 export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) =>
-  Effect.gen(function* () {
+  lookingAgain(Effect.gen(function* () {
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
@@ -74,7 +76,12 @@ export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) 
     const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
     const open = list.find((p) => matches(p, target, branch));
     if (!open) {
-      yield* sending(cwd, place, undefined, words, words.body);
+      const own = list.filter((p) => p.headRepository?.id === target.id && p.headRefName === branch), numberOf = ({ url }) => Number(url.split("/").at(-1));
+      // The reply to its creation can have got lost, and by now a person can have closed it or given it another target.
+      const after = yield* createdAfter(place);
+      const lost = after !== undefined && own.find((p) => numberOf(p) > after);
+      if (lost) return yield* mismatch(lost.url, branch, head);
+      yield* sending(cwd, place, undefined, words, words.body, Math.max(0, ...own.map(numberOf)));
       const url = yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
       yield* noteText(place, url, words);
       return url;
@@ -93,7 +100,7 @@ export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) 
     }
     yield* noteText(place, open.url, words);
     return open.url;
-  });
+  }));
 
 const publication = (run) => T3.store.entry(`pulls/${run}`, S.Array(S.Struct({
   url: S.String, head: S.String, changed: S.Boolean,
@@ -103,7 +110,7 @@ export const forgetPulls = (run) => publication(run).delete;
 export const stillReady = (branch, pulls) => Effect.gen(function* () {
   for (const { path, head, url } of pulls) {
     const { data: { repository: target, resource: now } } = yield* queryPulls(path, VIEW, `url=${url}`);
-    if (now?.url !== url || now.headRefOid !== head || (now.state !== "MERGED" && (!matches(now, target, branch) || now.isDraft)))
+    if (now?.url !== url || now.headRefOid !== head || now.isDraft || !matches(now, target, branch, ["OPEN", "MERGED"]))
       return yield* mismatch(url, branch, head, "ready or merged");
   }
 });
@@ -120,8 +127,11 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
 
 // GitHub has no transaction across repositories. Revalidate the whole set on both
 // sides of the writes, and each head immediately before its own transition.
-export const setPulls = (run, branch, pulls, backToDraft) =>
-  Effect.gen(function* () {
+export const setPulls = (run, branch, given, backToDraft) =>
+  lookingAgain(Effect.gen(function* () {
+    const pulls = [];
+    // A person can have merged one that was ready. It has no way back, and later work gets a new one.
+    for (const pull of given) if (!backToDraft || (yield* queryPulls(pull.path, VIEW, `url=${pull.url}`)).data.resource?.state !== "MERGED") pulls.push(pull);
     if (!pulls.length) return;
     const entry = publication(run);
     const prior = Option.getOrNull(yield* entry.get) ?? [];
@@ -164,7 +174,7 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
         return yield* Effect.fail(new Error(`${pull.url} closes ${backToDraft} with its merge again, since somebody wrote that line back at each edit of the run. Resume the run, which changes it.`));
       if (after.isDraft !== draft) return yield* mismatch(pull.url, branch, pull.head);
     }
-  });
+  }));
 
 // A repository without a pull request cannot tie two others into a cycle.
 export const mergeOrder = (names, seams) => {

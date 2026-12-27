@@ -164,14 +164,15 @@ export const changedAfter = (worktree, found, at, end, files) => Effect.gen(func
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
 // the script found it. Whatever the script did until its end is the run's own. Without that end nobody can tell its files from
 // those of a person. `clean`: the next attempt needs a clean checkout at the same commit, so nobody can leave a change there to the
-// run.
-export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
+// run. Gives the checkout as `found`, and with `yes` it is that by the word of a person.
+const afterScript = (...args) => Effect.map(foundAfter(...args), ({ found }) => found);
+export const foundAfter = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
   const { worktree } = place;
   yield* asLeft(id, privateDir(worktree)); // the script can outlive its worker
   const found = yield* asLeft(id, onBranch({ ...place, branch: undefined }));
-  if (isDeepStrictEqual(found, at)) return found;
+  if (isDeepStrictEqual(found, at)) return { found };
   const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, { left: at, current: found });
-  if (yes) return found;
+  if (yes) return { found, yes };
   const { ended } = yield* traceOf(trace);
   let why;
   const moved = found.head !== at.head || found.branch !== at.branch;
@@ -183,7 +184,7 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
   } else if (lacks(found, at)) why = `A script in ${worktree} was cut short, and ${gone("there")}, by the script or by somebody else`;
   // Without an uncommitted path nobody has anything to lose there.
   else if (found.dirty) why = `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
-  if (!why) return found;
+  if (!why) return { found };
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
 

@@ -101,3 +101,53 @@ test("a number in the variable for a token damages no answer, and a cause on sta
   commands.token = () => refused("", `${TOKEN}\nthe keyring is locked by ${TOKEN}`);
   await assert.rejects(signedIn(cwd).run(), /^Error: gh auth token: the keyring is locked by \[secret\]$/);
 });
+
+// GitHub fails `times` times for the calls that `which` begins, `lost` after it has done them.
+const faulty = (hub, which, times, { why = "HTTP 502: Bad Gateway (https://api.github.com/graphql)", lost } = {}) => {
+  const made = { calls: 0 };
+  hub.on = (args, go) => {
+    if (!args.join(" ").startsWith(which) || ++made.calls > times) return go();
+    if (lost) go();
+    return refused(why);
+  };
+  return made;
+};
+test("a look at GitHub outlasts a fault of a moment, and one that stays is told with the number of attempts", async () => {
+  const hub = shop();
+  const { json } = await import("../../workflows/src/github/gh.mjs");
+  const look = () => json(cwd, "issue", "view", url, "--json", "id").run();
+  for (const why of [undefined, "error connecting to api.github.com", "read tcp: connection reset by peer", 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout']) {
+    faulty(hub, "issue view", 2, { why });
+    assert.equal((await look()).id, hub.issues.get(url).id);
+  }
+  const down = faulty(hub, "issue view", 9);
+  await assert.rejects(look(), /^Error: gh issue view: HTTP 502: Bad Gateway \(https:\S+\) \(after 3 attempts\)$/);
+  assert.equal(down.calls, 3);
+  for (const why of ["HTTP 404: Not Found", "GraphQL: Could not resolve to a node with the global id of '1'"]) {
+    const gone = faulty(hub, "issue view", 9, { why });
+    await assert.rejects(look(), /^(?!.*attempts)/);
+    assert.equal(gone.calls, 1, why);
+  }
+});
+
+test("a write goes out once more after such a fault, and only where GitHub shows none that arrived", async () => {
+  const write = () => comment("run", cwd, url, marker("epic", "abc", "started", "abc"), "Started").run();
+  for (const [lost, calls] of [[false, 2], [true, 1]]) {
+    records.clear();
+    const hub = shop();
+    const made = faulty(hub, "issue comment", 1, { lost });
+    assert.equal(await write(), hub.written[0].url);
+    assert.deepEqual([hub.written.length, made.calls], [1, calls]);
+  }
+  records.clear();
+  const hub = shop();
+  const made = faulty(hub, "issue comment", 9);
+  await assert.rejects(write(), /^Error: gh issue comment: HTTP 502/);
+  assert.equal(made.calls, 2);
+  // Neither a mutation nor a command that writes counts as a look.
+  for (const args of [["api", "graphql", "-f", "query=mutation($id: ID!) { x }"], ["issue", "close", url], ["api", "repos/o/shop/issues/1", "-X", "PATCH"]]) {
+    const once = faulty(hub, args.slice(0, 2).join(" "), 9);
+    assert.equal((await ghResult(cwd, args).run()).code, 1);
+    assert.equal(once.calls, 1);
+  }
+});

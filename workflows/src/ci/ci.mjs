@@ -2,7 +2,7 @@
 // budget of time; and what a session is shown of that log.
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript } from "../engine/exec.mjs";
+import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
@@ -11,7 +11,7 @@ import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { noted } from "../runs/checkouts.mjs";
-import { afterScript, afterThis, asLeft, asRecorded, onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterThis, asLeft, asRecorded, foundAfter, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -97,48 +97,52 @@ const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes, and `ended` how the script left the worktree. `judged`: the worktree that the script is for, before any attempt. `gone`: the result of an
-// attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `known`: that of one which ended, where T3 has lost the result of this step alone. `again`: whether an earlier attempt has begun.
-const runIn = (id, { start, gone, known, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
-  if (gone ?? known) return { run: gone ?? known, end: start };
+// attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `known`: that of one which ended, where T3 has lost no more than
+// the result of this step, with the worktree `was` right after it. `again`: whether an earlier attempt has begun.
+const runIn = (id, { start, judged, gone, known, was = start, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
+  if (gone ?? known) return { run: gone ?? known, end: start, stable: unchanged(judged, was) };
   yield* starting(log);
   const run = yield* logged(id, command, log, setup, start, seconds, prints);
-  return { run, end: yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, run)) };
+  const end = yield* Effect.tap(afterThis(id, setup, start, log), (left) => ended(log, left, run));
+  return { run, end, stable: unchanged(start, end) && unchanged(judged, end) };
 });
+// The signals by which a server or a person stops a script. By any other end it has said something of the project.
+const STOPPED = [129, 130, 137, 143];
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) {
-    const start = yield* asLeft(run, onBranch(setup, head));
-    return { start, judged: start, starting: () => Effect.void, ended: (_, left) => noted(run, setup, left) };
-  }
   // T3 can have stopped after the script and before the result of this step. Nothing of the run has changed the worktree since then.
   const { begun, first, at: known = at, over, ran, starting, ended } = yield* scriptOf(run, name);
-  const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
+  // The shell of a script writes down its end also where the server has gone.
+  const how = over || !begun ? ran : (yield* traceOf(begun)).ran;
+  const whole = how && (how.timedOut || !STOPPED.includes(how.code));
+  const { found: start, yes } = yield* (!at && !whole ? Effect.map(asLeft(run, onBranch(setup, head)), (found) => ({ found }))
+    : begun && !over ? foundAfter(run, setup, known, begun) : Effect.map(asRecorded(run, setup, known), (found) => ({ found })));
   const judged = first ?? start;
+  // By the word of a person the worktree can be another one than the script left. And what a green one left there, a person can have taken away before the run saw it.
+  const sure = whole && !yes && (over || how.code !== 0 || !unchanged(judged, start));
   return {
-    // A signal is no word of the script itself: the server can have stopped it.
-    start, judged, again: !!begun, ...(over && ran && (ran.timedOut || ran.code < 128) && { known: { ...ran, log: begun } }),
+    start, judged, again: !!begun, ...(sure && { known: { ...how, log: begun }, was: over ? known : start }),
     ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
     // The next attempt of this step needs the one, and the next run the other.
-    starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))),
+    starting: (log) => at ? T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))) : starting(log, start, judged),
     ended: (log, left, how) => T3.store.transaction(Effect.andThen(ended(log, left, judged, how), noted(run, setup, left))),
   };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names, which `ci` then is as well. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
-// loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
-export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budgets, prints }) =>
+// loop. `head`: the commit that the last CI of a run is for. `name`: that of its script in the store. The result has the worktree that CI left (`left`).
+export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, name = `ci-${round}`, budgets, prints }) =>
   Effect.gen(function* () {
     if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const began = yield* startOf(id, `ci-${round}`, setup, at, head);
+    const began = yield* startOf(id, name, setup, at, head);
     const { start, judged, again } = began;
     // An earlier attempt can have changed the file of the command, and that is no change of a person.
     if (!ci || (project && !again)) ci = yield* ciOfProject(worktree, judged.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
-    const { run, end } = yield* runIn(id, began, ci, join(folder, "ci.log"), setup, budgets.ci, prints);
+    const { run, end, stable } = yield* runIn(id, began, ci, join(folder, "ci.log"), setup, budgets.ci, prints);
     const { log } = run;
-    const stable = unchanged(start, end) && unchanged(judged, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
     const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
     if (!stable) {
@@ -166,9 +170,8 @@ export const checksOf = (round, asked, { logs, setup, run: id, at, each = () => 
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
         const log = join(yield* folderOf(logs, name), "check.log");
         const began = yield* startOf(id, name, setup, last);
-        const { start, judged } = began;
-        const { run: ran, end: left } = yield* runIn(id, began, one.command, log, setup, CHECK_SECONDS, prints);
-        return { ...one, ...ran, head: judged.head, stable: unchanged(start, left) && unchanged(judged, left), left, ...(yield* shown(ran.log, worktree, ran.code === 0 ? 1500 : 3000)) };
+        const { run: ran, end: left, stable } = yield* runIn(id, began, one.command, log, setup, CHECK_SECONDS, prints);
+        return { ...one, ...ran, head: began.judged.head, stable, left, ...(yield* shown(ran.log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));
       ({ left: at } = checked.at(-1));
       yield* each(checked);

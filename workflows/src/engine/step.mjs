@@ -78,12 +78,12 @@ export const step = (name, { returns, retry }, body) => {
 };
 // An error that waits for a person: it says what they have to do before the body runs again. That takes a paused run.
 export const forPerson = (cause) => Object.assign(cause, { forPerson: true });
-// `asks`: the body can meet such an error, which then pauses the run as in `step`. Every other failure is returned.
+// `asks`: the body can meet such an error, or one with advice, which then pauses the run as in `step`. Every other failure is returned.
 step.try = (name, { returns, retry, asks }, body) => {
   if (asks) {
     // T3 sees no failure in one that the step returns, so the attempts of `retry` are made here.
     const once = Effect.catchDefect(Effect.map(body, (value) => ({ outcome: "done", value })), Effect.fail);
-    const tried = (more) => Effect.catch(once, (cause) => cause?.forPerson ? Effect.fail(cause) : more > 0 ? tried(more - 1)
+    const tried = (more) => Effect.catch(once, (cause) => cause?.forPerson || cause?.advice ? Effect.fail(cause) : more > 0 ? tried(more - 1)
       : Effect.succeed({ outcome: "failed", reason: cause?.message ?? String(cause) }));
     return step(name, { returns: Schema.Struct({ outcome: Schema.Literals(["done", "failed"]), reason: Schema.optional(Schema.String), value: Schema.optional(returns) }) },
       tried(retry?.times ?? 0));

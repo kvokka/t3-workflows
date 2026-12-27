@@ -45,7 +45,8 @@ const gateOf = (source) => {
   commitGate(source);
   return ciOfProject(worktree, head()).run();
 };
-const ciWith = (ci) => ciOf(1, { ...options, ci }).run();
+let round = 0; // each is another script of the run
+const ciWith = (ci) => ciOf(++round, { ...options, ci }).run();
 
 test("the budgets of a loop come from the mise.toml of its commit, and one that cannot be read is an error", async () => {
   const budgets = (text) => {
@@ -277,12 +278,37 @@ test("a change that somebody made after the last CI of an epic and of a program 
     const said = await late(`${name}-one`);
     assert.match(said, new RegExp(`^A script in \\S+ ended at \\S+, and fixture in \\S+ is newer\\. Move your work away, then run t3 workflow resume ${name}-one$`));
     assert.equal(readFileSync(join(worktree, "fixture"), "utf8"), "mine");
-    assert.match(await gate(`${name}-one`).catch(({ message }) => message), /^Expected a clean program\/a/);
+    assert.match(await gate(`${name}-one`).catch(({ message }) => message), /^A script in \S+ ended at \S+, and fixture in \S+ is newer\. Move your work away/);
     git("restore", "fixture");
     assert.match(await late(`${name}-two`), new RegExp(`Move your work away, then run t3 workflow resume ${name}-two$`));
     git("restore", "fixture");
     assert.equal(await gate(`${name}-one`), "passed");
     assert.deepEqual([...records.keys()].filter((key) => key.startsWith("accepted/")), []);
+    records.clear();
+  }
+});
+
+test("the last CI of an epic and of a program runs once, also where the server had gone before its end, and what it left is its own", async () => {
+  git("switch", "-qc", program);
+  const runs = join(root, "last-runs");
+  commitGate([{ name: "ci", command: `echo run >>'${runs}'; echo report >report; test "$(grep -c '' '${runs}')" -gt 1 || exit 42` }]);
+  provenTo(worktree, program);
+  const at = head();
+  const gates = {
+    epic: (id) => recheck({ id }, program, { repo: "platform", worktree, head: at, creator: program }).run().then(({ failed, left }) => [failed, left.dirty]),
+    program: (id) => finalGate({ branch: program, input: { project: worktree }, run: { id }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: { platform: at } } },
+      { heads: { platform: at } }, "goal-ci").run().then(({ reason, left }) => [reason, left.dirty]),
+  };
+  for (const [name, gate] of Object.entries(gates)) for (const seen of [true, false]) {
+    writeFileSync(runs, "");
+    for (let i = 0; i < 2; i++) {
+      const [failed, dirty] = await gate(name);
+      assert.match(failed, /exit 42/, name);
+      assert.equal(dirty, 1);
+      if (!seen) for (const [key, { logs, first }] of records) if (key.startsWith("scripts/")) records.set(key, { logs, first, at: first });
+    }
+    assert.equal(readFileSync(runs, "utf8"), "run\n");
+    rmSync(join(worktree, "report"));
     records.clear();
   }
 });
@@ -356,7 +382,7 @@ test("a green build leaves no proof, and a result recorded for the same commit o
 test("green CI of a program's branch leaves a proof for its commit and command, which the next run of CI there drops unless it passes too", async () => {
   git("switch", "-qc", program);
   commitGate([{ name: "ci", command: 'test ! -e "$HOME/red"' }]);
-  const check = () => ciOf(1, { ...options, project: true, setup: { worktree, branch: program } }).run();
+  const check = () => ciOf(++round, { ...options, project: true, setup: { worktree, branch: program } }).run();
   const { ci, log } = await check();
   const proof = checkedGate(worktree, program);
   assert.deepEqual((await proof.get.run()).value, { ci, head: head(), log });

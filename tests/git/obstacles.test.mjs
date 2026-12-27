@@ -362,10 +362,10 @@ test("a merge and a switch go on beside files that Git ignores elsewhere, with a
   assert.equal(readFileSync(fresh.at("part/local"), "utf8"), "mine");
 });
 
-// A person can let Git move the submodules along. It then writes over what they ignore.
+// The submodules go along after the switch, and that writes over what they ignore.
 for (const [what, next] of [["a commit with a file at its place", (s) => { put(s.at("part/ignored"), "theirs"); git(s.at("part"), "add", "-f", "ignored"); git(s.at("part"), "commit", "-qm", "feat: take it"); s.run("add", "part"); }],
   ["no submodule any more", (s) => { s.run("rm", "-q", "part"); }]])
-  test(`a switch to ${what} waits for a file that a submodule ignores where Git moves submodules along`, async () => {
+  test(`a switch to ${what} ${what.startsWith("a commit") ? "waits for" : "leaves"} a file that a submodule ignores`, async () => {
     const s = checkout();
     addPart(s);
     s.run("switch", "-qc", "next");
@@ -375,22 +375,18 @@ for (const [what, next] of [["a commit with a file at its place", (s) => { put(s
     s.run("-c", "protocol.file.allow=always", "submodule", "-q", "update", "--init");
     put(s.at("part/ignored"));
     assert.equal((await tree(s.path).run()).dirty, 0);
-    await beforeMove(s.path, "next");
-    s.run("config", "submodule.recurse", "true");
-    if (what.startsWith("a commit")) {
+    if (what.startsWith("a commit"))
       await assert.rejects(beforeMove(s.path, "next"), (cause) => cause.message === `Git would write over ignored in ${s.at("part")}, and has no copy of it` && cause.advice === "Move it away");
-      swtch(s);
-      assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "theirs");
-    } else {
+    else {
       await beforeMove(s.path, "next");
       swtch(s);
-      assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "mine");
     }
+    assert.equal(readFileSync(s.at("part/ignored"), "utf8"), "mine");
   });
 
 // The settings of the repository or of the submodule itself say nothing of this.
 for (const [what, deep] of [["that the repository tells Git to ignore", false], ["of a submodule", true]])
-  test(`a switch waits for a file that a submodule ${what} ignores where Git moves submodules along`, async () => {
+  test(`a switch waits for a file that a submodule ${what} ignores`, async () => {
     const s = checkout();
     const add = (path, from) => git(path, "-c", "protocol.file.allow=always", "submodule", "add", "-q", from, "part");
     const middle = repo(`middle-${made}`, { files: { work: "x" } });
@@ -413,8 +409,5 @@ for (const [what, deep] of [["that the repository tells Git to ignore", false], 
     s.run("switch", "-q", "main");
     update();
     put(join(inner, "ignored"));
-    s.run("config", "submodule.recurse", "true");
     await assert.rejects(beforeMove(s.path, "next"), (cause) => cause.message === `Git would write over ignored in ${inner}, and has no copy of it`);
-    swtch(s);
-    assert.equal(readFileSync(join(inner, "ignored"), "utf8"), "theirs");
   });

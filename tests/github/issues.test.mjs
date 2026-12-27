@@ -348,7 +348,7 @@ test("a list of issues that breaks off allows no new one, and an empty page with
   const page = (nodes, hasNextPage, endCursor) => ({ data: { repository: { issues: { nodes, pageInfo: { hasNextPage, endCursor } } } } });
   pages(page([], true, "a"), page([real], false, null));
   assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, real.url);
-  for (const answers of [[page([], true, null)], [page([], true, "a"), page([], true, "a")], [page([], true, "a"), refused("HTTP 502")]]) {
+  for (const answers of [[page([], true, null)], [page([], true, "a"), page([], true, "a")], [page([], true, "a"), ...Array(3).fill(refused("HTTP 502"))]]) {
     pages(...answers);
     await assert.rejects(ownIssue("run", cwd, task, "Work", "Body").run(), /no next page|502/);
   }

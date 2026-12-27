@@ -444,7 +444,7 @@ test("with no starting thread the reviewed result is told once on the issue, thr
   let attempts = 0;
   hub.on = (args, go) => {
     if (args[1] !== "comment") return go();
-    if (++attempts === 1) return refused("HTTP 503");
+    if (++attempts < 3) return refused("HTTP 503"); // the run tries once more by itself
     return go(), refused("reply lost");
   };
   const history = replay();
@@ -462,5 +462,5 @@ test("with no starting thread the reviewed result is told once on the issue, thr
   assert.ok((await finish()).done);
   assert.ok(history.journal.has("gh-end-1"));
   assert.match(hub.written[0].body, /Export complete.*<!-- t3 program p end planning -->$/s);
-  assert.deepEqual([attempts, hub.written.length, sessions], [2, 1, ["milestone-1", "completion-1"]]);
+  assert.deepEqual([attempts, hub.written.length, sessions], [3, 1, ["milestone-1", "completion-1"]]);
 });

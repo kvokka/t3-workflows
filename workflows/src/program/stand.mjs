@@ -52,7 +52,7 @@ const loopOf = (c, stored, name, work, about) =>
     const base = platformHead(stored);
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
     const refs = setup.loop ? null : (yield* step(`${name}/refs`, { returns: S.Record(S.String, S.String) },
-      refsOf(c, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])))))[PLATFORM];
+      refsOf(c, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])), Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, head])))))[PLATFORM];
     const lent = { branch: stored.branch, head: base, dirty: 0 };
     yield* step(`${name}/lent`, { returns: S.Void }, noted(run.id, { worktree, branch: stored.branch }, lent));
     const loop = yield* child(

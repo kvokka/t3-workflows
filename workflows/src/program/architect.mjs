@@ -130,8 +130,9 @@ export const architect = (c) =>
         forgetWithheld();
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
           programChanges(setup, branch, turn.left(), prd, draft.done, run.id));
-        // Nothing else of the branch goes to origin, such as what this refuses or somebody commits meanwhile.
-        if (!files.refused) accept?.(files.heads);
+        // Nothing else of the branch goes to origin, such as what this refuses or somebody commits meanwhile. A claim that the goal is reached
+        // has checks of its own ahead, and `land` then publishes its commits.
+        if (!files.refused && !draft.done) accept?.(files.heads);
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {

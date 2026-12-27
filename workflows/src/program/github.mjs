@@ -28,8 +28,9 @@ export const reporting = (c) => {
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push of what the run
   // accepted last (`c.accepted`). Before that, the program's branch can hold a commit that an earlier run refused, and origin has all that one accepted.
+  // It can also have the commits of a goal that got another instruction at its end.
   const known = (name, path) => Effect.gen(function* () {
-    const start = c.setup.planning[name];
+    const start = (c.accepted ?? c.setup.planning)[name];
     const tip = yield* tryPromise(() => tipOf(path, branch));
     return tip && (yield* ancestor(path, start, tip)) ? tip : start;
   });
@@ -38,8 +39,7 @@ export const reporting = (c) => {
       const pushed = [];
       for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
-          const accepted = goal?.heads ?? c.accepted;
-          const head = published ? published.find((r) => r.repo === name)?.head : accepted ? accepted[name] : yield* known(name, path);
+          const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
           const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));

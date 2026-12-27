@@ -39,7 +39,10 @@ export const planOf = (ctx) =>
       issue,
       thread: input.thread,
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
-      heard: (_, word) => Effect.sync(() => { answers.push(`- the owner, after a session gave no result: ${word}`); }),
+      heard: (name, word) => {
+        answers.push(`- the owner, after a session gave no result: ${word}`);
+        return step(`${name}/kept`, { returns: Schema.Void }, planAnswersOf(run.id).set(answers.join("\n")));
+      },
     };
     const turn = architectOf(tell, "the architect",
       { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect`,

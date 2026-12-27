@@ -101,6 +101,19 @@ test("a stop at the next question leaves no commits, stashes or loops to recover
   assert.deepEqual(begun.repos, {});
 });
 
+test("what the owner says to go on after a failed session of the architect reaches the next epic, also without another answer", async () => {
+  const { platform } = product("b");
+  const id = "deadbeef0002";
+  const { agent, run } = replay();
+  T3.agent = agent((name) => name.startsWith("scout-") ? answer(digest(name)) : name === "plan-1" ? { outcome: "failed", reason: "the agent could not be started: no seat" }
+    : answer({ ...plan, repos: [], question: "Who owns the missing guide?" }));
+  T3.ask = (name) => Effect.succeed({ value: name === "plan-1/stuck-1" ? { choice: "again", reason: "Use b for the guide." } : { choice: "stop" } });
+  T3.runs = () => Effect.succeed([]);
+  await assert.rejects(run(epic.body({ project: platform, task: "build" }, { id })), /owner ended the run at the plan/);
+  await epic.onEnd({}, { id, outcome: "stopped" }).run();
+  assert.match((await begunBy(platform, [id], "resume").run()).planAnswers, /after a session gave no result: Use b for the guide\./);
+});
+
 // One epic over seven repositories, begun from earlier work, that the scenarios below look at. It keeps each call of a
 // session or of the owner in order (`calls`, by name in `seen`), the input of its loop, and the commit `b` started
 // from. The main checkouts of `b` and of the platform move while it plans.
