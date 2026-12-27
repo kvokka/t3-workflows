@@ -343,26 +343,34 @@ const countsOf = ({ status, result_json }, keys) => {
     return null;
   }
 };
+// The number of hints that a session got in its brief, by its last look at them right before the start (sessions/brief.mjs); null for no such look.
+const sentIn = (steps, session) => {
+  const last = steps.filter(({ name, status }) => status === "completed" && (name === `${session}/hints` || name.startsWith(`${session}/hints/`))).at(-1);
+  const seen = last && fromText(JSON.parse(last.result_json)).seen;
+  return typeof seen !== "string" ? null : seen === "(none)" ? 0 : seen.split("\n").length;
+};
 const tilMarkdown = (db, runs) => {
   const steps = db.prepare(`SELECT name, status, result_json FROM workflow_steps
-    WHERE run_id = ? AND kind = 'step' AND (name GLOB 'hints-*' OR name GLOB 'lessons-*')`);
+    WHERE run_id = ? AND kind = 'step' AND (name GLOB 'hints-*' OR name GLOB 'lessons-*' OR name GLOB '*/hints*') ORDER BY rowid`);
   const roles = { coder: empty(), reviewer: empty() };
   const total = empty();
   let missing = 0;
   let found = false;
   for (const run of runs) {
     if (run.workflow !== "review-loop") continue;
-    for (const step of steps.all(run.id)) {
-      const session = /^(hints|lessons)-(coder|reviewer)-\d+(?:-again(?:-\d+)?)?$/.exec(step.name);
+    const all = steps.all(run.id);
+    for (const step of all) {
+      const session = /^(hints|lessons)-((coder|reviewer)-\d+(?:-fresh)?(?:-again(?:-\d+)?)?)$/.exec(step.name);
       if (!session) continue;
       found = true;
-      const [, kind, role] = session;
+      const [, kind, name, role] = session;
       const keys = kind === "hints" ? lookup : observed;
       const counts = countsOf(step, keys);
       if (!counts) {
         missing++;
         continue;
       }
+      if (kind === "hints") counts.shown = sentIn(all, name) ?? counts.shown;
       for (const k of keys) {
         roles[role][k] += counts[k];
         total[k] += counts[k];

@@ -11,7 +11,7 @@ import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { bytesOf, changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
-import { committed, executable, keptAs, partOf, stashed } from "./work.mjs";
+import { executable, keptAs, keptWork, partOf } from "./work.mjs";
 
 const S = Schema;
 
@@ -142,7 +142,7 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
     return false;
   });
 });
-const inCommits = (cwd, parts, from, to) => committed(cwd, parts, from, to, (path) => versionAt(placeOf(cwd, path)));
+const nowIn = (cwd) => (path) => versionAt(placeOf(cwd, path));
 const missingFrom = (found, at) => {
   const now = (found?.work ?? []).map(partOf);
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
@@ -154,14 +154,10 @@ const missingFrom = (found, at) => {
 // one of the work unless `found` is null. `time`: only what somebody took away there after that. `stashes`: those that can have the work, each with
 // its parents.
 export const vanished = (cwd, found, at, branch, { time = -Infinity, stashes = [] } = {}) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
-  let missing = missingFrom(found, at);
-  for (const { commit, parents } of missing.length ? stashes : []) {
-    const lacking = missingFrom({ work: await stashed(cwd, commit, parents) }, at).map(({ one }) => one);
-    missing = missing.filter(({ one }) => lacking.includes(one));
-  }
+  const missing = missingFrom(found, at);
   if (!missing.length) return [];
   const tip = (await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(branch).toString("latin1")}`])).trim() || found?.head || at.head;
-  const there = await inCommits(cwd, missing, at.head, tip);
+  const there = await keptWork(cwd, missing, at.head, tip, { nowAt: found && nowIn(cwd), stashes });
   const gone = [];
   for (const { one, staged, path } of missing) if (!there.has(one) && (!found || (staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;
@@ -169,7 +165,7 @@ export const vanished = (cwd, found, at, branch, { time = -Infinity, stashes = [
 // What a person changed in the uncommitted work of `at` beside the commits they made since. `strange`: whether `found` has something else than that
 // work. `gone`: whether it lacks a part that no commit has. A part can stand there on its own once the rest of its file is in a commit.
 export const besideCommits = (cwd, found, at) => tryPromise(async () => {
-  const missing = missingFrom(found, at), there = await inCommits(cwd, missing, at.head, found.head);
+  const missing = missingFrom(found, at), there = await keptWork(cwd, missing, at.head, found.head, { nowAt: nowIn(cwd) });
   const rests = new Set(missing.filter(({ one }) => there.get(one)?.rest).map(({ path }) => path));
   const parts = (found.work ?? []).filter((one) => !at.work?.includes(one)).map(partOf);
   return { strange: parts.some(({ path, staged }) => staged || !rests.has(path)), gone: missing.some(({ one }) => !there.has(one)) };

@@ -103,6 +103,10 @@ export const isCommitted = async (cwd, commit, file) => {
   const [root, there] = await Promise.all([realpath(cwd), realpath(join(cwd, file)).catch(optional)]);
   const mode = (await modesAt(cwd, commit, [file])).get(file);
   if (!there || !mode) return !there && !mode;
+  // Git knows each form that it gives a file in a checkout, unless somebody told it not to look.
+  const files = [...new Set([file, relative(root, there)])];
+  const hidden = (await git(cwd, ["--literal-pathspecs", "ls-files", "-v", "--", ...files])).split("\n").some((row) => /^[a-zS] /.test(row));
+  if (!hidden && await git(cwd, ["--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", commit, "--", ...files], 1) !== null) return true;
   const blobs = [await line(cwd, ["rev-parse", `${commit}:${file}`])];
   if (mode === "120000") blobs.push((await bytesOf(cwd, ["cat-file", "--batch-check=%(objectname)", "--follow-symlinks"], { input: `${commit}:${file}\n` })).trim());
   // Git keeps the ends of lines that a commit already has, though a later rule wants others.

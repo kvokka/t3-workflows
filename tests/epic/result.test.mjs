@@ -300,7 +300,7 @@ test("a member that somebody moves away while the epic plans pauses it until the
     T3.step = step;
     renameSync(api, `${api}.away`);
   });
-  await assert.rejects(run(), /The folder \S+api is gone\. Put it back there, then resume the run/);
+  for (let i = 0; i < 2; i++) await assert.rejects(run(), /The folder \S+api is gone\. Put it back there, then resume the run/);
   renameSync(`${api}.away`, api);
   await run();
   assert.equal(result().disposition, "passed");

@@ -106,6 +106,14 @@ export const unread = (cwd, issue, runId, shown) =>
     }
     return batch;
   });
+// Those of these comments that a session may not get any more: somebody who wrote one has left the list since, or it is gone. A run can wait for days
+// after it has read them.
+export const withdrawnFrom = (cwd, issue, messages) => Effect.gen(function* () {
+  const trusted = yield* trustedIn(cwd);
+  const { comments } = yield* issueComments(cwd, issue);
+  const now = new Map(comments.nodes.map((c) => [c.id, c]));
+  return messages.filter(({ id }) => !now.has(id) || strangerIn(trusted, now.get(id)) !== null).map(revision);
+});
 
 const BODIES = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on IssueComment { id body } } }";
 const same = (node, { id, digest }) => node?.id === id && typeof node.body === "string" && digestOf(node.body) === digest;

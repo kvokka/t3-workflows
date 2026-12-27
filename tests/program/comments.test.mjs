@@ -13,6 +13,7 @@ const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
 const { acknowledge, fresh, unread } = await import("../../workflows/src/github/comments.mjs");
 const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
+const { beginExecution, endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const { dir, cleanup } = sandbox("program-comments");
@@ -114,6 +115,33 @@ test("only the words of trusted people reach the architect, the reviewers of the
   talk(said);
   await plan([done, { gaps: [] }]);
   directed(briefs.get("completion-1"));
+});
+
+test("a comment reaches nobody once its writer has left the list while the run waited, and gets no receipt", async () => {
+  for (const [what, change] of [["author", () => { hub.trusted = ["other"]; }], ["editor", () => { hub.trusted = ["owner"]; }], ["deletion", () => { hub.issues.get(issue).comments.shift(); }]]) {
+    talk([]);
+    hub.trusted = ["owner", "other"];
+    say("PRIVATE direction", { lastEditedAt: "later", edits: ["other"] });
+    say("Paint it.");
+    const history = replay();
+    const step = checking(history.step);
+    T3.step = step;
+    T3.agent = history.agent((name, { brief }) => { briefs.set(name, brief); return { outcome: "done", value: name.includes("review") ? { findings: [] } : build }; });
+    const c = context({ land: () => assert.fail("no goal"), end: (reason) => Effect.fail(new Error(reason)) });
+    const go = () => { beginExecution("planning"); return history.run(architect({ ...c, setup: { ...c.setup, loop: true } })); };
+    const stopped = (name, ...rest) => name === "planning-hints" ? Effect.fail(new Error("the server stopped")) : step(name, ...rest);
+    T3.step = Object.assign(stopped, { try: stopped });
+    await assert.rejects(go(), /the server stopped/);
+    assert.equal(briefs.size, 0);
+    change();
+    T3.step = step;
+    await go();
+    endExecution("planning");
+    assert.deepEqual([...briefs.keys()], ["milestone-1", "milestone-1-review-1"], what);
+    for (const brief of briefs.values()) assert.doesNotMatch(brief, /PRIVATE/, what);
+    assert.equal(what !== "author", [...briefs.values()].every((brief) => brief.includes("Paint it.")), what);
+    assert.ok(!receipts.includes("1"), what);
+  }
 });
 
 test("the goal passes only once the last comment reached a planning turn, and all are read and marked in batches", async () => {

@@ -104,6 +104,30 @@ test("a checkout goes home once a merge there has ended, also where its result h
   assert.equal(s.git("branch", "--show-current"), program);
 });
 
+test("a recovery asks once about a file that is gone, also where the way home fails after the stash", async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", program);
+  s.write("built", "of the program");
+  s.git("add", "built");
+  s.git("commit", "-qm", "feat: build");
+  s.git("switch", "-q", "epic/11111111");
+  s.write("draft", "work");
+  s.write("notes", "work");
+  records.set(wordKey(s.path, "epic/11111111"), { run: "one", repo: realpathSync(join(s.path, ".git")), at: await tree(s.path).run(), time: Date.now() });
+  rmSync(join(s.path, "notes"));
+  s.write(".git/info/exclude", "built\n");
+  s.write("built", "of a person");
+  const go = () => home(s.path, program, ["epic/11111111"], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
+  const { message } = await go().then(assert.fail, (cause) => cause);
+  records.set(/^notes in \S+ is gone.* first run t3 workflow store set '(\S+)' true$/.exec(message)[1], true);
+  await assert.rejects(go(), /Git would write over built/);
+  assert.equal(s.git("stash", "list", "--format=%gs"), "On epic/11111111: left on epic/11111111");
+  rmSync(join(s.path, "built"));
+  await go();
+  assert.equal(s.git("branch", "--show-current"), program);
+});
+
 test("staged, unstaged and untracked edits go to a stash that restores them, named with its branch even after an attempt that took nothing over", async () => {
   const s = store();
   s.branch("epic/11111111", "one");

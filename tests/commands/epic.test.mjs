@@ -8,10 +8,11 @@ import { wordKey } from "../support/records.mjs";
 import {
   apiRepo, at, cleanup, did, home, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL,
 } from "../support/commands.mjs";
-import { fakeStep, git } from "../support/runtime.mjs";
+import { fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const chosen = { push: false, task: "private task", base: "stable", roles: { architect: { effort: "xhigh" } }, planReviewers: [{ model: "sonnet" }],
   approvePlan: true, reviews: 1, ciCycles: 5, seamReview: false };
@@ -162,7 +163,7 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   const lent = join(home, "o", "lent"), moved = join(home, "o", "elsewhere");
   git(root, "worktree", "add", "-q", lent, "epic/e0");
   writeFileSync(join(lent, "draft"), "work");
-  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", repo: realpathSync(join(root, ".git")), at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] }, time: Date.now() } };
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", repo: realpathSync(join(root, ".git")), at: await tree(lent).run(), time: Date.now() } };
   git(lent, "switch", "-q", "--detach");
   git(root, "worktree", "move", lent, moved);
   // Another repository of the epic has a stash of that name, and all commits as well. The draft isn't in it.
@@ -197,6 +198,10 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   git(second, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
   await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths/);
   git(second, "stash", "drop", "-q");
+  writeFileSync(join(second, "draft"), "another text");
+  git(second, "stash", "push", "-q", "--include-untracked", "--message", "left on epic/e0");
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths/);
+  git(second, "stash", "drop", "-q");
   // Whoever moves the checkout on its branch takes the work along.
   git(root, "worktree", "remove", second);
   git(moved, "switch", "-q", "epic/e0");
@@ -213,6 +218,33 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   mkdirSync(join(lent, "t3.json"));
   writeFileSync(join(lent, "t3.json/local"), "mine");
   await assert.rejects(on("/t3 resume", { seed }), /No stash can keep t3\.json in \S+lent and bring it back/);
+});
+
+test("a resume of an ended epic takes what a person changed in the checkout they had lent, by the commit or the stash of its error", async () => {
+  await left();
+  const lent = join(home, "o", "lent edits");
+  git(root, "worktree", "add", "-q", lent, "epic/e0");
+  writeFileSync(join(lent, "draft"), "first");
+  git(lent, "add", "draft");
+  writeFileSync(join(lent, "draft"), "second");
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", repo: realpathSync(join(root, ".git")), at: await tree(lent).run(), time: Date.now() } };
+  const said = (options) => on("/t3 resume", options).then(assert.fail, ({ message }) => message);
+  const stash = (message) => execFileSync("sh", ["-ec", /or run (git .*?), then resume\./.exec(message)[1]], { stdio: "pipe" });
+  // Each text of the file goes its own way.
+  git(lent, "commit", "-qm", "docs: draft");
+  stash(await said({ seed }));
+  await on("/t3 resume", { seed });
+  assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
+  // An edit of the person counts as they left it at the time of the error.
+  git(lent, "stash", "pop", "-q");
+  seed[wordKey(lent, "epic/e0")].at = await tree(lent).run();
+  writeFileSync(join(lent, "draft"), "third");
+  const message = await said({ seed });
+  const known = records.get(wordKey(lent, "epic/e0"));
+  assert.deepEqual(known.at, await tree(lent).run());
+  stash(message);
+  await on("/t3 resume", { seed: { [wordKey(lent, "epic/e0")]: known } });
+  assert.ok(startedWith());
 });
 
 test("the errors of a resume about a checkout that somebody had lent settle a conflict and name no credential", async (t) => {

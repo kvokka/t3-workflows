@@ -53,7 +53,7 @@ for (const [left, leave, ends] of [
   ["D. f", ({ run }) => run("rm", "-q", "f"), { "the deletion": [({ save }) => save(), []], "another file there": [(s) => { s.put("f", "another\n"); s.run("add", "f"); s.save(); }, []] }],
   ["A. new,D. f", ({ run }) => run("mv", "f", "new"), { "the new name": [({ save }) => save(), []] }],
   // Git takes no name with this from a list of names.
-  ["A. two\nlines", ({ run, put }) => { put("two\nlines", "text\n"); run("add", "."); }, { "the file, and then of its removal": [({ run, save }) => { save(); run("rm", "-q", "two\nlines"); save(); }, []] }],
+  ...["two\nlines", "line\r"].map((name) => [`A. ${name}`, ({ run, put }) => { put(name, "text\n"); run("add", "."); }, { "the file, and then of its removal": [({ run, save }) => { save(); run("rm", "-q", name); save(); }, []] }]),
   [".M f", ({ put }) => put("f", "edited\n"), {
     "the edit": [all, []], "the edit, and then of its reversal": [(s) => { all(s); s.run("revert", "--no-edit", "HEAD"); }, []],
     "another edit": [(s) => { s.put("f", "another\n"); all(s); }, ["f"]], "the edit and another one": [(s) => { all(s); s.put("f", "another\n"); all(s); }, []],

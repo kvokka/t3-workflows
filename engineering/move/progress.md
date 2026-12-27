@@ -26,6 +26,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `ec67c47` | The run never found a budget file behind a link to a folder. A commit of the mode alone counted for a lost edit |
 | `5de078b` | A commit of the text in the index hid the loss of the one in the folder. A hint could belong to an older commit than its review |
 | `4baa8f2` | A CI script that moved to another commit could pass that one after a stop. Planning began with a limit that no CI can have |
+| `536ad72` | A second attempt of CI could run the script of another branch. A stash counted for work it doesn't have |
 
 ### Next
 

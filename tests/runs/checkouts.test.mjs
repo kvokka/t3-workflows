@@ -285,7 +285,8 @@ test("a stash with the name of the work has only what lay in the checkout then, 
   git(worktree, "add", "both", "f");
   put("both", "working\n");
   put("f", "working\n");
-  await noted("one", place(), await now()).run();
+  const first = await now();
+  await noted("one", place(), first).run();
   renameSync(join(worktree, "draft"), join(dir, "draft"));
   git(worktree, "add", "both"); // the text of the index is gone
   stash();
@@ -298,7 +299,33 @@ test("a stash with the name of the work has only what lay in the checkout then, 
   put("both", "working\n");
   stash();
   assert.equal(await gone(), null);
-  // One of an unrelated file has nothing of it, and an edit of a person stays an edit.
+  // A commit of the text in the index can have the rest, and only that.
+  git(worktree, "stash", "clear");
+  await noted("one", place(), start).run();
+  put("price", "staged\n");
+  git(worktree, "add", "price");
+  put("price", "staged and more\n");
+  await noted("one", place(), await now()).run();
+  git(worktree, "commit", "-qm", "feat: set a price");
+  stash();
+  assert.equal(await gone(), null);
+  git(worktree, "stash", "drop", "-q");
+  assert.deepEqual(await gone(), ["price"]);
+  git(worktree, "reset", "-q", "--hard", start.head);
+  await noted("one", place(), first).run();
+  // One of the mode, of another text, or of an unrelated file has nothing of it.
+  git(worktree, "stash", "clear");
+  put("f", "edited\n");
+  await noted("one", place(), await now()).run();
+  put("f", "baseline\n");
+  chmodSync(join(worktree, "f"), 0o755);
+  stash();
+  assert.deepEqual(await gone(), ["f"]);
+  git(worktree, "stash", "clear");
+  put("f", "another\n");
+  stash();
+  assert.deepEqual(await gone(), ["f"]);
+  await noted("one", place(), first).run();
   git(worktree, "stash", "clear");
   put("other");
   stash();

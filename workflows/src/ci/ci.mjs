@@ -90,7 +90,7 @@ const unchanged = (start, end) => sameCommit(start, end) && !start.dirty && !end
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes, and `ended` how the script left the worktree. `judged`: the worktree that the script is for, before any attempt. `gone`: the result of an
-// attempt that went to another commit or branch. Nothing runs there, and nothing there passes.
+// attempt that went to another commit or branch. Nothing runs there, and nothing there passes. `again`: whether an earlier attempt has begun.
 const runIn = (id, { start, gone, starting, ended }, command, log, setup, seconds, prints) => Effect.gen(function* () {
   if (gone) return { run: gone, end: start };
   yield* starting(log);
@@ -107,7 +107,7 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
   const start = yield* (begun && !over ? afterScript(run, setup, known, begun) : asRecorded(run, setup, known));
   const judged = first ?? start;
   return {
-    start, judged, ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
+    start, judged, again: !!begun, ...(!sameCommit(start, judged) && { gone: { code: 1, timedOut: false, seconds: 0, ...ran, log: begun } }),
     // The next attempt of this step needs the one, and the next run the other.
     starting: (log) => T3.store.transaction(Effect.andThen(starting(log, start, judged), noted(run, setup, start, name))),
     ended: (log, left, how) => T3.store.transaction(Effect.andThen(ended(log, left, judged, how), noted(run, setup, left))),
@@ -122,8 +122,9 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
     const began = yield* startOf(id, `ci-${round}`, setup, at, head);
-    const { start, judged, gone } = began;
-    if (project && !gone) ci = yield* ciOfProject(worktree, start.head);
+    const { start, judged, again } = began;
+    // An earlier attempt can have changed the file of the command, and that is no change of a person.
+    if (!ci || (project && !again)) ci = yield* ciOfProject(worktree, judged.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
     const { run, end } = yield* runIn(id, began, ci, join(folder, "ci.log"), setup, budgets.ci, prints);

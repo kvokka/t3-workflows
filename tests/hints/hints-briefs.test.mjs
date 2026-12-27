@@ -182,6 +182,20 @@ test("an architect gets the hints that hold at its start, whatever comes between
   }
 });
 
+test("an offer of the same hint from another branch keeps none that has ended, and has confirmations of its own", async () => {
+  await shared([offer("Repeated omission")], "origin", "next", "later");
+  const [[key, value]] = [...records].filter(([, { notes }]) => notes);
+  const [note] = value.notes;
+  const { step } = T3;
+  for (const [other, expected] of [[[], null], [note.confirmations.slice(0, 1), null], [[...note.confirmations, { ...note.confirmations[0], run: "another", proof: "0" }], 4]]) {
+    beforeStep("milestone-1/hints", () => records.set(key, { ...value, notes: [{ ...note, expires: 1 }, { ...note, id: "f".repeat(16), run: "sibling", confirmations: other }] }));
+    const [row] = rowsOf((await milestone(false)).hints);
+    assert.equal(row?.confirmations ?? null, expected);
+    T3.step = step;
+    records.set(key, value);
+  }
+});
+
 test("the plan of an architect that has begun with a selection gets the hints that hold then as well", async () => {
   const sent = [];
   T3.agent = fakeAgent((name, { brief, thread }) => { sent.push([name, thread?.threadId, brief]); return { ...done("done"), thread: { threadId: "architect" } }; });

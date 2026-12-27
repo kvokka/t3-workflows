@@ -144,6 +144,26 @@ test("a script passes nothing of a coder's unfinished work that it took away, al
   }
 });
 
+test("a script that writes over its own command goes back to the coder, and an edit of a person does not", async () => {
+  write("t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "echo >> t3.json" }] }));
+  git("add", ".");
+  git("commit", "-qm", "chore: add the CI");
+  const at = await tree(worktree).run();
+  for (const again of [() => {}, unseen]) {
+    records.clear();
+    const run = () => ciOf(66, { ...options, at, project: true, ci: "echo >> t3.json" }).run();
+    for (let i = 0; i < 3; i++) {
+      const { stable, ci, head: judged, left } = await run();
+      assert.deepEqual([stable, ci, judged, left.dirty], [false, "echo >> t3.json", at.head, 1]);
+      again();
+    }
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    write("t3.json", "{}");
+    await assert.rejects(run(), /Move your work away|Put the files of the run back/);
+    git("restore", "t3.json");
+  }
+});
+
 test("a script that left another branch does not begin again there, where the project can have another one of that name", async () => {
   const seen = join(root, "ran");
   for (const [branch, script] of [["side", "echo other >> ../../ran"], ["main", "echo intended >> ../../ran; git switch -q side"]]) {

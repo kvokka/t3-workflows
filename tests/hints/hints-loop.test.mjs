@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, test } from "node:test";
 import {
   book, commit, confirm, firstId, journal, last, learn, more, project, recall, repo, report, session, stage, task, write,
@@ -160,6 +161,36 @@ test("a session gets the hints that hold at its start, whatever comes between th
     assert.match(briefs["coder-1"], /Use the acceptance task for integration filters/);
     if (ends) assert.match(briefs[role], /<hints>\n\(none\)\n<\/hints>/, `${what} ${role}`);
     else assert.match(briefs[role], /Use the acceptance task for integration filters/, `${what} ${role}`);
+  }
+});
+
+test("a reviewer gets no hint that ended while its copy was made, and the report counts what each session got", async (t) => {
+  const { usage } = await import("../../workflows/bin/usage.mjs");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
+    CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, attempts INTEGER DEFAULT 1, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
+    CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT);
+    CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
+  const invalid = { outcome: "failed", reason: "the agent did not return a result: missing", thread: { threadId: "lost" } };
+  for (const [i, [at, shown]] of [[null, 3], ["coder-1/checkout", 0], ["reviewer-1/copy", 1], ["reviewer-1/laws", 1]].entries()) {
+    stage();
+    commands.threads.lost = { threadId: "lost", status: "failed", activeRunId: null };
+    assert.equal((await learn(session("before"), [report])).accepted, 1);
+    const history = replay(), id = `counted-${i}`;
+    let hint;
+    play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": invalid, "reviewer-1-again": invalid,
+      "reviewer-1-fresh": (brief) => { hint = /"id":"(\w+)"/.exec(brief)?.[1]; return done({ ...pass, observations: hint ? [confirm(hint, more)] : [] }); }, summary: done({ summary: "done" }) }, history);
+    if (at) beforeStep(at, () => { const [[key, value]] = [...records].filter(([, { notes }]) => notes); records.set(key, { ...value, notes: value.notes.map((n) => ({ ...n, withdrawn: [{ head: n.head, branch: n.branch }] })) }); });
+    await history.run(loop.body({ project, task }, { id }));
+    db.prepare("INSERT INTO workflow_runs VALUES (?, 'review-loop', ?, '{}')").run(id, id);
+    for (const [name, result] of history.journal) if (/hints|lessons/.test(name)) db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', 'completed', ?)").run(id, name, JSON.stringify(result));
+    const got = Object.values(briefs).filter((brief) => brief.includes("Use the acceptance task for integration filters")).length;
+    const { til } = usage(db, id, project);
+    assert.match(til, new RegExp(`TIL · ${hint ? 1 : 0} reused in other runs · ${got} shown</summary>`), `${at}: ${til}`);
+    assert.equal(got >= shown && (at === null || !briefs["reviewer-1"].includes("Use the acceptance task")), true, String(at));
   }
 });
 

@@ -67,6 +67,15 @@ test("a gate is the committed one in each form that Git gives its file in a chec
       git(path, "commit", "-qam", "a rule");
       assert.equal(git(path, "status", "--porcelain"), "");
       assert.equal(await gateIn(path, "HEAD", true), "make check");
+      write(`${JSON.stringify({ scripts: [ci], note: "$Id$" })}\r\n`);
+      writeFileSync(join(path, ".gitattributes"), "");
+      git(path, "-c", "core.autocrlf=false", "commit", "-qam", "a keyword and other ends");
+      writeFileSync(join(path, ".gitattributes"), "*.json text=auto ident\n");
+      git(path, "commit", "-qam", "both rules");
+      const fresh = `${path}-fresh`;
+      git(path, "worktree", "add", "-q", "--detach", fresh);
+      assert.equal(git(fresh, "status", "--porcelain"), "");
+      assert.equal(await gateIn(fresh, "HEAD", true), "make check");
     }
     if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
   }

@@ -280,21 +280,24 @@ const holding = (ctx, head, since, include) => Effect.gen(function* () {
   if (!some.length) return [];
   yield* headOf(ctx);
   const visible = yield* scoped(ctx.setup, head, some);
-  return available((yield* inspect(ctx, head, visible, [], since)).matching).map(({ n }) => n);
+  return available((yield* inspect(ctx, head, visible, [], since)).matching);
 });
 
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
 const STABLE = 2;
 const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
+const lasting = (n) => !n.transient && independent(n, n.confirmations) >= STABLE;
+const realOf = (one) => Effect.map(tryPromise(() => realpath(one.project)), (project) => ({ ...one, project }));
 const contextOf = ({ branch, platform }, { project, worktree }) => ({ setup: { project, worktree, branch }, input: { project, parent: platform && { epic: { platform } } } });
 const candidates = ({ projects, task, ...planned }, since) => Effect.gen(function* () {
   const ranked = [];
   const query = new Set(words(task));
-  for (const one of projects) {
+  for (const known of projects) {
+    const one = yield* realOf(known);
     const { repo, head } = one;
     const entry = book(one.project);
     const before = yield* read(entry);
-    const notes = relevant(before.notes, (n) => !n.transient && independent(n, n.confirmations) >= STABLE);
+    const notes = relevant(before.notes, lasting);
     if (!notes.length) continue;
     const ctx = contextOf(planned, one);
     yield* headOf(ctx);
@@ -311,23 +314,27 @@ const candidates = ({ projects, task, ...planned }, since) => Effect.gen(functio
   return textOf(select(ranked));
 });
 
-// The hints for the brief of an architect, as a session takes them (`hinted` of `attempt`): `text`, and `now(at, since)` with what still holds of it
-// right before the start. `projects`: each with its worktree and the commit there, `head`. `watched(read)`: the lookup `read(at, since)`, with a look at
+// The hints for the brief of an architect, as a session takes them (`hinted` of `attempt`): `text`, and where that has any, `now(at, since)` with what
+// still holds of it right before the start. `projects`: each with its worktree and the commit there, `head`. `watched(read)`: the lookup `read(at, since)`, with a look at
 // the worktrees before and after it (`lookingAt`). A person can change one meanwhile, and the step would keep the hints for their files.
 export const planningHints = (planned, watched) => Effect.gen(function* () {
-  const projects = yield* Effect.all(planned.projects.map((one) => Effect.map(tryPromise(() => realpath(one.project)), (project) => ({ ...one, project }))));
-  const found = yield* step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched((_, since) => candidates({ ...planned, projects }, since)));
+  const found = yield* step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched((_, since) => candidates(planned, since)));
   const text = found.outcome === "done" ? found.value : NO_HINTS;
   const now = (at, since) => Effect.gen(function* () {
-    const kept = new Set();
-    for (const one of projects) {
-      const shown = new Set(rowsIn(text).filter(({ repo }) => repo === one.repo).map(key));
+    const rows = rowsIn(text), kept = new Map();
+    for (const one of planned.projects) {
+      const shown = new Set(rows.filter(({ repo }) => repo === one.repo).map(key));
+      if (!shown.size) continue;
       const head = one.worktree === at.worktree ? at.head : one.head;
-      if (shown.size) for (const n of yield* holding(contextOf(planned, one), head, since, (n) => shown.has(key(n)))) kept.add(one.repo + key(n));
+      // Another offer of the same hint has confirmations of its own.
+      for (const { n, confirmations } of yield* holding(contextOf(planned, yield* realOf(one)), head, since, (n) => lasting(n) && shown.has(key(n)))) {
+        const count = independent(n, confirmations), of = one.repo + key(n);
+        if (lasting(n) && count >= STABLE) kept.set(of, Math.max(count, kept.get(of) ?? 0));
+      }
     }
-    return textOf(rowsIn(text).filter((row) => kept.has(row.repo + key(row))));
+    return textOf(rows.filter((row) => kept.has(row.repo + key(row))).map((row) => ({ ...row, confirmations: kept.get(row.repo + key(row)) })));
   });
-  return { text, now: orNone(now) };
+  return { text, ...(text !== NO_HINTS && { now: orNone(now) }) };
 });
 
 const update = ({ run, setup }, name, notes, checked, reports, counts) => {
@@ -425,11 +432,11 @@ export const hintsOf = (ctx) => {
     const hints = result.outcome === "done" ? result.value.hints : [];
     const ids = new Set(hints.map((h) => h.id));
     session = { name, ids, fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
-    const now = (at, since) => Effect.map(holding(ctx, at.head, since, (n) => ids.has(n.id)), (notes) => {
-      const kept = new Set(notes.map(({ id }) => id));
+    const now = (at, since) => Effect.map(holding(ctx, at.head, since, (n) => ids.has(n.id)), (views) => {
+      const kept = new Set(views.map(({ n }) => n.id));
       return textOf(hints.filter(({ id }) => kept.has(id)));
     });
-    return { text: textOf(hints), now: orNone(now) };
+    return { text: textOf(hints), ...(hints.length && { now: orNone(now) }) };
   });
   // Corrections add evidence to the same thread. Only a fresh thread calls recall again.
   const recordBrief = (brief) => {

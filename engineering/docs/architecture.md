@@ -150,7 +150,8 @@ the result of the step, so a cancellation between two steps loses nothing. The j
 the next run doesn't ask again.
 
 The branch keeps two works in one checkout apart, such as an epic in a borrowed checkout and a later loop of its owner. The record has a
-time. A later stash named after the branch counts like the checkout itself, and `stashed` in `git/work.mjs` reads what it has. For a loop of an earlier version,
+time. Work in a later stash named after the branch counts as present. A person can have changed the work before that stash. For this reason, a
+recovery first writes the state it found into the record. Then it makes the stash, or its error has the command for one. For a loop of an earlier version,
 `uncommittedBy` takes the state from what that one kept, or from its last look in the journal.
 
 `takenOver` compares the checkout with this record. It first waits until no script has the lock of the checkout any more:
@@ -262,8 +263,9 @@ hints. `whileThere` looks at the checkout after such a read. If it finds another
 `unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
 The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
 touched after that state. A hint of a session belongs to the commit that the session left or reviewed. If `HEAD` has moved since, the run
-stores none. A session can also wait between the search and its start, while a hint ends or a person changes the cited file. The last look before the
-start repeats the checks (`now` in `hints/hints.mjs`). `attempt` puts the hints that pass them into the brief.
+stores none. A session can also wait between the search and its start, while a hint ends or a person changes the cited file. The step
+`<session>/hints` right before the start repeats the checks (`now` in `hints/hints.mjs`). `attempt` puts the hints that pass them into the
+brief, and the report of a milestone counts these.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -304,8 +306,8 @@ Out of the index and still in the folder, a file comes back as well, though `git
 
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
-A later commit on the branch that needs the work can have it, even if another one takes it back. `committed` in `git/work.mjs` accepts the same text
-and mode alone, by the digest that `tree` keeps. Where the index and the folder had two texts, it needs both. The look at a checkout shows a renamed file as a new one and a removed one.
+A later commit on the branch that needs the work or a stash can have it, even if another commit takes it back. `keptWork` in `git/work.mjs` accepts
+the same text and mode alone, by the digest that `tree` keeps. Where the index and the folder had two texts, it needs both. The look at a checkout shows a renamed file as a new one and a removed one.
 Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch, or
 moved it, while it had uncommitted work. `strayed` in `runs/checkouts.mjs` finds these by the repository in the record, since each repository of
 an epic can have a branch and a stash of that name. The wait ends once commits on the branch or a stash contain that work.
@@ -350,6 +352,9 @@ takes the place of no comment that somebody edited or deleted.
 A person can remove the first text of an edited comment from its history. Nobody knows then whether a run wrote it. This leaves a
 doubt for each request without an address. The run then ignores later comments for that request and says it again. It doesn't
 take a doubt for a proof of anything.
+
+The architect of a program can wait for days after the step that read the comments. In a later execution, `withdrawnFrom` in
+`github/comments.mjs` asks GitHub again. The words of a person who has left the list, or of a deleted comment, then stay out of the brief.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.

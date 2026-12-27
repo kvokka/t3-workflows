@@ -9,16 +9,18 @@ const SHARED = {
   planFindings: "plan-findings", planHints: "plan-hints", milestoneStates: "milestone-states", ownerWords: "owner-words",
 };
 
+// Git can write other ends of lines into the checkout of the workflows, and a run looks for whole lines in a brief.
+const textOf = async (file) => (await readFile(new URL(file, PROMPTS), "utf8")).replaceAll("\r\n", "\n");
 // The files `<name>.md` of the workflow's folder. `language` is what the owner reads; a shared rule can name it too.
 export const readPrompts = (workflow, names, language) =>
   Effect.promise(async () => {
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
-      let prompt = await readFile(new URL(`${workflow}/${name}.md`, PROMPTS), "utf8");
+      let prompt = await textOf(`${workflow}/${name}.md`);
       for (const [key, file] of Object.entries(SHARED)) {
         const slot = `{{${key}}}`;
         if (!prompt.includes(slot)) continue;
-        loaded[key] ??= readFile(new URL(`shared/${file}.md`, PROMPTS), "utf8");
+        loaded[key] ??= textOf(`shared/${file}.md`);
         const text = (await loaded[key]).trim();
         prompt = prompt.replaceAll(slot, () => text);
       }

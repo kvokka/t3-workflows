@@ -1,5 +1,7 @@
 // The prompts of the workflows: the shared rules and the owner's language in them, and the slots they leave to a run.
 import assert from "node:assert/strict";
+import promises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import "../support/runtime.mjs";
@@ -112,4 +114,13 @@ test("a slot without a value stops the brief, and a value is never read for slot
   assert.equal(fill("{{a}} {{a}}", { a: "{{b}}$&" }), "{{b}}$& {{b}}$&");
   assert.equal(fill("{{a}}", { a: "" }), "");
   for (const values of [{}, { a: undefined }, { a: null }]) assert.throws(() => fill("{{a}}", values), /\{\{a\}\}/);
+});
+
+test("a prompt has the same lines whichever ends Git gave its file", async (t) => {
+  const plain = await readPrompts("review-loop", ["coder"], "English").run();
+  const { readFile } = promises;
+  t.after(() => { promises.readFile = readFile; syncBuiltinESMExports(); });
+  promises.readFile = async (...args) => (await readFile(...args)).replaceAll("\n", "\r\n");
+  syncBuiltinESMExports();
+  assert.deepEqual(await readPrompts("review-loop", ["coder"], "English").run(), plain);
 });
