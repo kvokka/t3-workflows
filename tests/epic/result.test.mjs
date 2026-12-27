@@ -240,6 +240,14 @@ test("without more rounds for a loop that did not pass, the epic goes on to fail
   }
 });
 
+test("an epic goes on with the answers that an earlier version kept as one text", async () => {
+  records.set("epic/old/answers", "- the owner: Use CSV.\n- the owner: Use XML.");
+  const { keep, told } = planAnswersOf("old");
+  assert.equal(await told.run(), "- the owner: Use CSV.\n- the owner: Use XML.");
+  await keep("plan-3", "- the owner: Use both.").run();
+  assert.equal(await told.run(), "- the owner: Use CSV.\n- the owner: Use XML.\n- the owner: Use both.");
+});
+
 test("a loop that answered or took in a request and did not pass goes to the owner as well, who can give it more rounds or end the epic", async (t) => {
   for (const [at, failing] of [["build-requests-1", "web"], ["build-answers-1", "api"]]) for (const choice of ["more", "go on", "stop"]) {
     const id = `${at.slice(6, 8)}${choice.replace(" ", "-")}`;

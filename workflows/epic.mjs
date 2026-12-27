@@ -25,7 +25,7 @@ import { marker } from "./src/github/gh.mjs";
 import { abandon, blockedBy, isClosed, readRequest, Request, requested, sign, subIssue, untrusted, watchIssue } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
-import { remember } from "./src/github/saved-input.mjs";
+import { keepInput, remember } from "./src/github/saved-input.mjs";
 import { unseen } from "./src/loop/board.mjs";
 import { accessOf, hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
@@ -82,6 +82,8 @@ export default workflow(
       const settings = yield* settingsOf(input, run, ROLES_OF[EPIC]);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
+      // This machine or GitHub can lack something, and the next epic needs the input all the same.
+      if (input.issue && !parent) yield* keepInput("keep-request", { workflow: EPIC, id: run.id, run: run.id, issue: input.issue }, EpicInput, input);
       const pushes = !!input.issue && input.push !== false;
       const host = parent ? null : yield* step.try("host", { returns: S.String },
         hostOf([input.project], { github: !!input.issue, pushes, identity: settings.commands.identity }));
@@ -210,13 +212,13 @@ export default workflow(
         yield* step(
           "gh-plan",
           { returns: S.String },
-          Effect.andThen(wanted(run.id), comment(run.id, input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`)),
+          comment(run.id, input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`, wanted(run.id)),
         );
         for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
             `gh-issue-${r.repo}`,
             { returns: S.String },
-            Effect.andThen(wanted(run.id), subIssue(
+            subIssue(
               run.id,
               repos[r.repo].path,
               issue,
@@ -225,7 +227,7 @@ export default workflow(
               `${r.task}\n\n**Done when:** ${r.done}\n\n**Seams:**\n` +
                 `${seamLines(plan.seams.filter((s) => s.provider === r.repo || s.consumers.includes(r.repo)))}\n\n` +
                 `The part of \`${r.repo}\` in ${issue}, built by the epic \`${id}\` on the branch \`${branch}\`.`,
-            )),
+            ),
           );
           yield* step.try(`gh-sign-${r.repo}`, { returns: S.String }, sign(repos[r.repo].path, tickets[r.repo], { type: "Task", status: "In progress" }));
         }

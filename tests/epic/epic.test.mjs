@@ -72,8 +72,26 @@ test("an epic that will push ends before its first session while a repository of
   await assert.rejects(run("access"), /Git cannot push from \S+api to its origin: .*gone/);
   assert.equal(sessions.size, 0);
   assert.match(told().at(-1)[1], /Epic stopped/);
+  git(dir, "clone", "-q", "--bare", `${api}.git`, join(dir, "fork/api.git"));
+  git(api, "remote", "set-url", "--push", "origin", join(dir, "fork/api.git"));
+  await assert.rejects(run("fork"), /A push from \S+api to its origin goes to fork\/api, and its pull request belongs to o\/api/);
+  assert.equal(sessions.size, 0);
+  git(api, "remote", "set-url", "--push", "origin", join(dir, "gone"));
   await assert.rejects(run("kept", { push: false }), /the owner ended the run/);
   assert.ok(sessions.has("plan-1"));
+});
+
+test("an epic that this machine or GitHub stops at its start keeps its input for the next one, with a handoff that a person wrote", async (t) => {
+  const { hub, platform, run } = stage(t);
+  const begun = { common: "Keep CSV.", repos: {} };
+  const kept = (id) => records.get(`inputs/epic/${id}/${id} ${issue}`);
+  git(platform, "remote", "set-url", "--push", "origin", join(platform, "gone"));
+  await assert.rejects(run("pushes", { task: "Export", ciCycles: 7, begun }), /Git cannot push/);
+  assert.deepEqual(kept("pushes"), { task: "Export", planReviewers: [], ciCycles: 7, given: begun });
+  git(platform, "config", "--unset", "remote.origin.pushurl");
+  hub.issues.get(issue).author = { login: "stranger" };
+  await assert.rejects(run("unread", { ciCycles: 7, begun, given: null }), /stranger/);
+  assert.deepEqual(kept("unread"), { planReviewers: [], ciCycles: 7 });
 });
 
 test("the text of an issue that trusted people wrote is the task of the epic, kept with the owner's input", async (t) => {

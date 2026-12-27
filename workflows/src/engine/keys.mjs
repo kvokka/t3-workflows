@@ -5,3 +5,5 @@ import { randomUUID } from "node:crypto";
 export const uniqueKey = (key) => `${key}~${randomUUID()}`;
 // What the run is for.
 export const plainKey = (key = "") => key.replace(/~[^~/]*$/, "");
+// Every run of a program carries this tag.
+export const tagOf = (id) => `program-${id}`;

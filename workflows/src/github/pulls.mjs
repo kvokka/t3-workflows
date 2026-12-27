@@ -5,8 +5,9 @@ import { step, tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git } from "../git/tree.mjs";
-import { PLATFORM } from "../project/platform.mjs";
+import { checkPushAddress, PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
+import { endsWork } from "./issues.mjs";
 import { amend, createdAt, noteText, sending, textAt } from "./texts.mjs";
 
 const S = Schema;
@@ -24,6 +25,7 @@ export const pushCommit = (run, cwd, branch, head, platform) => lookingAgain(Eff
   const ref = `refs/heads/${branch}`;
   if (platform && (platform.repo !== PLATFORM || (yield* tryPromise(() => tipOf(platform.path, branch))) !== platform.head))
     return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
+  yield* tryPromise(() => checkPushAddress(cwd)); // a person can have changed it since the run began
   yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
 }));
 export const push = (run, cwd, branch, base, head = `refs/heads/${branch}`) =>
@@ -36,7 +38,7 @@ export const push = (run, cwd, branch, base, head = `refs/heads/${branch}`) =>
 // Preview failures are shown alongside links. Once the work passed, T3 must retry any missing delivery
 // without repeating the review, pushes or pull requests it already journalled.
 export const delivery = (required, name, returns, body, retry) =>
-  required ? Effect.map(step(name, { returns, retry }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns, retry }, body);
+  required ? Effect.map(step(name, { returns, retry }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns, retry, asks: endsWork }, body);
 
 const fields = "url state isDraft headRefName headRefOid headRepository { id } baseRefName body";
 const targetFields = "id url defaultBranchRef { name }";
@@ -70,8 +72,10 @@ const placeOf = (target, branch) => `${target.url}/tree/${branch}`;
 const closes = (issue) => `Closes ${issue}.`;
 const heldOpen = (issue) => `Part of ${issue}.<!-- closes -->`;
 // `closing`: the issue that `body` closes in this way, where it does.
-export const pullRequest = (cwd, branch, head, { title, body, draft, closing }) =>
+// `before`: what each attempt begins with.
+export const pullRequest = (cwd, branch, head, { title, body, draft, closing, before = Effect.void }) =>
   lookingAgain(Effect.gen(function* () {
+    yield* before;
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "-f", `ref=refs/heads/${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
@@ -124,8 +128,8 @@ export const stillReady = (branch, pulls) => Effect.gen(function* () {
       return yield* mismatch(url, branch, head, "ready or merged");
   }
 });
-// `wanted` for the step of the run that makes `pulls` ready. Their merge can close the issue, and the word of the end is due all the same.
-export const wantedReady = (run, pulls) => Effect.gen(function* () {
+// `wanted` right before the run makes one of `pulls` ready. Their merge can close the issue, and the word of the end is due all the same.
+const wantedReady = (run, pulls) => Effect.gen(function* () {
   if (!watched(run)) return;
   let merged = 0;
   for (const { path, url } of pulls) if ((yield* queryPulls(path, VIEW, `url=${url}`)).data.resource?.state === "MERGED") merged++;
@@ -171,6 +175,7 @@ export const setPulls = (run, branch, given, backToDraft) =>
       if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
         // The reply can get lost. The way back has to know of the change all the same.
         if (!draft) {
+          yield* wantedReady(run, pulls);
           tracked[i].changed = true;
           yield* entry.set(tracked);
         }

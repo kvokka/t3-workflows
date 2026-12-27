@@ -176,8 +176,7 @@ test("what the owner says to go on after a failed session reaches each later att
   const words = ["Use the local fixture.", ""];
   T3.ask = () => Effect.sync(() => ({ value: { choice: "again", reason: words.shift() } }));
   assert.equal(await s.play("first", { "coder-1": failed, "coder-1-again": failed }), "passed");
-  for (const name of ["coder-1-again", "coder-1-again-2", "reviewer-1", "summary"]) assert.match(s.briefs[name], /Use the local fixture/, name);
-  assert.equal(s.briefs["coder-1-again-2"].split("The owner: ").length, 2);
+  for (const name of ["coder-1-again", "coder-1-again-2", "reviewer-1", "summary"]) assert.equal(s.briefs[name].split("Use the local fixture").length, 2, name);
   words.push("Use the other one.");
   s.cut = "coder-2-again/checkout";
   assert.equal(await s.play("second", { "coder-2": failed }, { continue: "first", task: "More" }), "cancelled");

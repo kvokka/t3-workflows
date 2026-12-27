@@ -73,7 +73,8 @@ command. A coder can confirm it with `done` and doesn't cause another CI run.
 A coder can also request up to three commands outside CI, each with a limit of one hour. The next coder and the
 reviewer get the results, also those from before a cancellation. They never decide the review.
 
-The loop ends with `no progress` when CI fails twice in the same way on the same commit.
+The loop ends with `no progress` when CI fails twice in the same way on the same commit. The names of the failed tests
+decide, in any order. Without such names, the lines with an error decide.
 
 ### Review
 

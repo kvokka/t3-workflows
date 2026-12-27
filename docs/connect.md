@@ -169,6 +169,9 @@ ok   platform commit: 4f0c… in /code/shop: program/1a2b3c4d on origin, which i
 ok   api commit: 90de… in /code/shop-api: the recorded start, without a branch program/1a2b3c4d yet
 ```
 
+The check fails while an earlier run of the program waits, or while its worktree has uncommitted work. It also fails while
+another checkout has its branch. The line tells you how to go on.
+
 All further lines describe these commits. The check fetches commits that your clone lacks and moves no branch. If the program
 got an existing issue and T3 no longer knows it, add `--issue` with its address. The check takes and refuses an address as the
 run does. The line `note program: no issue names it as its own, so a run opens one` can also mean that the ID has a

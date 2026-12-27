@@ -30,8 +30,7 @@ export const questions = (cwd, issue, runId, { thread }) => (name, { title, kind
         ...more,
       );
     if (issue)
-      yield* step.try(`gh-${name}`, { returns: Schema.String }, comment(runId, cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it."), wanted(runId)));
-    yield* notify(`notify-${name}`, thread, runId, text(""));
-    if (watched(runId)) yield* step(`${name}/open`, { returns: Schema.Void }, wanted(runId));
+      yield* step.try(`gh-${name}`, { returns: Schema.String, asks: true }, comment(runId, cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it."), wanted(runId)));
+    yield* notify(`notify-${name}`, thread, runId, text(""), watched(runId) && wanted(runId));
     return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
   });

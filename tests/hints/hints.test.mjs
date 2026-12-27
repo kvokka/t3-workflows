@@ -182,6 +182,13 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
     else rmSync(join(project, file));
   }
   assert.match(await recall(session("restored")), /acceptance/);
+  for (const [folder, set] of [[".husky"], ["tools/git", true]]) {
+    if (set) git(project, "config", "core.hooksPath", folder);
+    write(`${folder}/pre-commit`, "#!/bin/sh\n");
+    assert.equal(await recall(session(folder)), "(none)", folder);
+    rmSync(join(project, folder), { recursive: true });
+  }
+  assert.match(await recall(session("unhooked")), /acceptance/);
   write("t3.json", '{"scripts":[{"name":"ci","command":"true"},{"name":"setup","command":"true"}]}');
   commit("another script");
   assert.equal(await recall(session("scripts")), "(none)");

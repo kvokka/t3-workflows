@@ -1,13 +1,13 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { exec } from "../engine/exec.mjs";
-import { tryPromise, withAdvice } from "../engine/step.mjs";
+import { tryPromise } from "../engine/step.mjs";
 import { git as look } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { tipOf } from "../git/source.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, asLeft, claim, madeFor, onBranch, rebasing, verifyTree, wayBack, worktrees } from "../runs/ownership.mjs";
+import { ancestor, asLeft, claim, freeIn, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { forward, worktreePath } from "../runs/worktrees.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
@@ -61,19 +61,11 @@ export const syncProgram = (branch, self, { path, local, tip }) =>
 // Never move a branch under another checkout or switch the owner's checkout.
 const advance = (path, branch, self, tip, local) =>
   Effect.gen(function* () {
-    const ref = `refs/heads/${branch}`;
-    const all = yield* worktrees(path);
-    const checkout = all.find((entry) => entry.branch === branch);
-    const held = (at, advice) => Effect.fail(withAdvice(`${branch} can't go ahead to its commit on origin, since ${at} has it`, advice));
-    if (!checkout) {
-      // A rebase keeps the name of its branch aside, and the checkout has none meanwhile.
-      // Git also lists one whose folder has gone.
-      for (const { path: at } of all) if (yield* Effect.orElseSucceed(rebasing(at, branch), () => false)) return yield* held(at, yield* wayBack(at, [branch]));
-      yield* git(path, "update-ref", ref, tip, local);
-    } else {
-      const cwd = yield* worktreePath(path, branch, true);
-      yield* verifyTree(path, checkout.path);
-      if (checkout.path !== cwd) return yield* held(checkout.path, `Switch that checkout to another branch, and ${cwd} back to ${branch} if that worktree is there`);
+    const cwd = yield* worktreePath(path, branch, true);
+    yield* freeIn(path, branch, cwd);
+    if (!(yield* worktrees(path)).some((entry) => entry.branch === branch)) yield* git(path, "update-ref", `refs/heads/${branch}`, tip, local);
+    else {
+      yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));

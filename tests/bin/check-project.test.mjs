@@ -32,6 +32,7 @@ const ready = (t) => {
 test "$*" = "thread show --help" && echo --messages --json && exit
 test "$*" = "workflow store list program/p/ --json" && exec cat '${at("store")}'
 test "$1 $2 $3 $5" = "workflow store list --json" && case "$4" in records/*) exec cat '${at("records")}';; program/q/|issue-beginnings/*) echo '[]'; exit;; esac
+case "$*" in "workflow list --status "*" --tag program-"*" --json") exec cat '${at("runs")}';; "workflow show other --json") exec cat '${at("run")}';; esac
 test "$1 $2 $3 $5" = "thread list --project --json" && grep -qxF "$4" '${at("registered")}' && echo '[]' && exit
 echo "No project at $4" >&2; exit 1\n`, 0o755);
   // \`gh\` works with the repository of the origin, whichever it would choose itself.
@@ -72,6 +73,7 @@ print('{"interfaceVersion": 1, "split": []}')\n`);
   write(at("bin/git"), `#!/bin/sh\ntest "$PWD $*" = "${shop} remote get-url origin" && echo https://github.com/o/shop.git && exit\nexec ${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()} "$@"\n`, 0o755);
   write(at("state"), "OPEN");
   write(at("store"), "[]");
+  write(at("runs"), "[]");
   write(at("records"), "[]");
   write(at("registered"), `${shop}\n${api}\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"WRITE"}');

@@ -254,7 +254,7 @@ const retired = (files = {}) => {
 
 test("a run interrupted after the retirement commit goes on from Git, once every pointer to the PRD is gone and its last commit is named", async () => {
   const p = retired({ "engineering/laws/docs.md": "Keep the root `PRD.md` until completion.", "README.md": "[Other brief](docs/PRD.md)" });
-  await assert.rejects(p.plans("PRD.md", plan, plan, plan), /Cannot read \S+:PRD.md/);
+  await assert.rejects(p.plans("PRD.md", plan, plan, plan), /Restore the open goal in PRD\.md before planning more work/);
   const clear = () => (commit(p.platform, { "ROADMAP.md": "No open work" }), p.finish);
   const closed = await p.plans("PRD.md", p.finish, clear);
   assert.match(p.briefs[1], /Pointers to PRD.md remain in ROADMAP.md\./);

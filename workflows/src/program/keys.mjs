@@ -13,7 +13,6 @@ import { programId } from "./bases.mjs";
 
 const S = Schema;
 
-export const tagOf = (id) => `program-${id}`; // every run of a program carries it
 // The key of the run that builds a milestone (an epic, or a review loop of a single repository). It is <id>/m<n>,
 // <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run that builds it again
 // after QA.

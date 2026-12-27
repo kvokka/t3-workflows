@@ -1,6 +1,7 @@
 // A planning commit becomes a build's input. Keep implementation work in the diff its loop reviews.
+import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
-import { PRD, ROADMAP } from "../project/goal.mjs";
+import { goalStands, PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor, asRecorded } from "../runs/ownership.mjs";
 
@@ -66,8 +67,12 @@ export const programChanges = ({ planning, places, bases }, branch, left, prd, d
         if (!prd) return false;
         if (file === PRD) {
           if (status === "D") return done;
+          // Nobody can plan without its text, so whoever finds it empty puts back the one of the start.
+          const same = (from) => Effect.map(git(path, "diff", "--name-only", from, head, "--", file), (changed) => !changed);
+          const empty = (yield* git(path, "ls-tree", base, "--", file)) && !(yield* tryPromise(() => goalStands(path, PRD, base)));
+          if (empty && (yield* same(bases[PLATFORM]))) return true;
           const retired = yield* retirement(path, bases[PLATFORM], head);
-          return retired && !(yield* git(path, "diff", "--name-only", `${retired}^`, head, "--", file));
+          return retired && (yield* same(`${retired}^`));
         }
         // Removing an internal pointer can survive a rejected completion even after the goal is restored.
         return ["AGENTS.md", "CLAUDE.md"].includes(file) &&

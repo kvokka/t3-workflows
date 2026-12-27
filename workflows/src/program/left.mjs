@@ -1,7 +1,7 @@
 // The work of a milestone that was stopped before it was merged or dropped, or of an epic of its own that `/t3 resume`
 // goes on with. It is what its builds left in each repository, told to the architect of the run that goes on and to the
 // build that takes it over.
-import { plainKey } from "../engine/keys.mjs";
+import { plainKey, tagOf } from "../engine/keys.mjs";
 import { runLink } from "../engine/links.mjs";
 import { forPerson } from "../engine/step.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
@@ -12,7 +12,7 @@ import { PLATFORM } from "../project/platform.mjs";
 import { stashName, takenAway } from "../runs/checkouts.mjs";
 import { afterRun, ancestor } from "../runs/ownership.mjs";
 import { acceptanceOf, LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
-import { branchOf, tagOf } from "./keys.mjs";
+import { branchOf } from "./keys.mjs";
 import { recover } from "./publish.mjs";
 
 // The stand's loops work on the build's branch. A run of the program started them under its own id,
@@ -111,7 +111,7 @@ export const leftOf = (places, branch, epics, run, step) =>
     const work = found.size
       ? `The earlier work has no review as a whole. Owner commits are binding. The worktrees may lack these changes. ` +
         `The original work is visible with \`git log ${branch}..<commit>\` and \`git show <commit>:<file>\`.`
-      : "The earlier attempt left no change in a repository.";
+      : Object.keys(places).length ? "The earlier attempt left no change in a repository." : "The start of this one has the commits of the attempts before it.";
     for (const [label, { repo, report, answers, links }] of stood)
       found.set(repo, [
         found.get(repo),

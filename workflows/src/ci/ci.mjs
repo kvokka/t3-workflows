@@ -3,7 +3,7 @@
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, runScript, traceOf } from "../engine/exec.mjs";
-import { wanted } from "../engine/executions.mjs";
+import { stillWanted } from "../engine/executions.mjs";
 import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
@@ -22,12 +22,14 @@ const CHECK_SECONDS = 60 * 60; // a check the coder requested
 const CI_FOUND = 40;
 export const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
+// How runners mark a test that failed, whose line need not say so.
+const FAILED = /^\s*(?:[✖✗✘×●]|not ok\b|FAIL(?:ED)?\b|--- FAIL\b)|\bFAILED$/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
 const found = (text) =>
   text
     .split("\n")
-    .filter((line) => RESULT_LINE.test(line) && !/\bok$/.test(line.trim()))
+    .filter((line) => (RESULT_LINE.test(line) || FAILED.test(line)) && !/\bok$/.test(line.trim()))
     .slice(-CI_FOUND)
     .map((line) => line.slice(0, 300))
     .join("\n");
@@ -42,7 +44,8 @@ const folderOf = (logs, name) => tryPromise(async () => {
 const logged = (run, command, log, setup, start, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, setup.worktree, { seconds, log, check: stillHere(setup, start, run), prints });
+    const check = async () => { await stillWanted(run); await stillHere(setup, start, run)(); };
+    const { code, timedOut } = yield* runScript(command, setup.worktree, { seconds, log, check, prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
@@ -71,18 +74,26 @@ export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Bool
 export const FAULT_LINE = /error|fail|panic|exception|fatal|assert/i;
 // The counts of a suite, such as "23 passed; 0 failed" or "fail 1", name no fault.
 const COUNTS = /\b(?:\d+|no) (?:tests? |suites? )?(?:fail(?:ed|ing|ures?)?|errors?)\b|\b(?:fail(?:ed|ures?)?|errors?)[:=]? ?\d+\b/gi;
-// How runners mark a test that failed, whose line need not say so.
-const MARKED = /^\s*(?:[✖✗✘×●]|not ok\b)/;
-const NAMED = 5; // the lines that tell one failure from another
+// How runners mark a test that passed. Its name can have any word.
+const PASSED = /^\s*(?:[✔✓√]|ok\b|PASS\b|--- PASS\b)|\bok$|\bPASSED\b/;
+const NAMED = 5; // the lines that tell one failure without such marks from another
+// What changes from one run to the next: times, addresses in memory, ports, the folder of a test, and its number in an order that can be random.
+const CHANCE = [
+  [/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b|\b0x[\da-f]+\b/gi, ""],
+  [/(\/tmp|\/var\/folders\/[^/\s]+\/[^/\s]+\/T)\/[^/\s'"`:,)]+/g, "$1"],
+  [/(localhost|\b\d+\.\d+\.\d+\.\d+|\]):\d+/g, "$1"],
+  [/^(\s*not ok) \d+/, "$1"],
+];
 // Compare the diagnostic, never the timing, log path or coder's description. The shell names the log in its own errors.
-// Different faults can share an exit code. A timeout can cut off different tests.
+// Different faults can share an exit code. A timeout can cut off different tests. The tests that failed say more than any other line, and suites that run
+// side by side print them in any order.
 export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
-  const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
-  const faults = [...new Set(lines.filter((line) => MARKED.test(line) || FAULT_LINE.test(line.replace(COUNTS, ""))))].slice(0, NAMED);
-  const diagnostic = timedOut || unreadable ? "" :
-    (faults.length ? faults : lines.slice(-1)).join("\n")
-      .replace(/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b/g, "");
+  const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n").map((line) => CHANCE.reduce((text, [chance, kept]) => text.replace(chance, kept), line));
+  const pick = (which) => [...new Set(lines.filter(which))].sort();
+  const failed = pick((line) => FAILED.test(line));
+  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line)).slice(0, NAMED);
+  const diagnostic = timedOut || unreadable ? "" : (faults.length ? faults : lines.slice(-1)).join("\n");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };
 
@@ -143,7 +154,6 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
 // loop. `head`: the commit that the last CI of a run is for. `name`: that of its script in the store. The result has the worktree that CI left (`left`).
 export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, name = `ci-${round}`, budgets, prints }) =>
   Effect.gen(function* () {
-    yield* wanted(id);
     if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
@@ -180,7 +190,6 @@ export const checksOf = (round, asked, { logs, setup, run: id, at, each = () => 
       const name = `check-${round}-${i + 1}`;
       const last = at;
       checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
-        yield* wanted(id);
         const log = join(yield* folderOf(logs, name), "check.log");
         const began = yield* startOf(id, name, setup, last);
         const { run: ran, end: left, stable } = yield* runIn(id, began, one.command, log, setup, CHECK_SECONDS, prints);

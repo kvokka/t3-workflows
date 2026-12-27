@@ -2,12 +2,14 @@
 // the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It counts the same records
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { t3Path } from "../engine/files.mjs";
+import { tagOf } from "../engine/keys.mjs";
 import { retried } from "../engine/network.mjs";
 import { parsed } from "../engine/secrets.mjs";
-import { isAncestor, resolve } from "../git/read.mjs";
+import { bearsMark, gone, heldFrom } from "../git/holders.mjs";
+import { changedIn, git, isAncestor, movedAlone, optional, resolve, stateOf, statusIn } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
 import { verifier } from "../github/keys.mjs";
 import {
@@ -125,12 +127,28 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   const records = startsOf(branch, url, own, claimed);
   const { projects } = await selectProjects(project, branch, records, base, { goal: goal ?? kept("name")?.file, start: kept("name")?.start });
   if (url) await checkHistory(project, id, url, { env, verify, own, projects, branch });
+  // Another run of the program can wait for a person, and its issue tells it from the run of another program with that id.
+  for (const status of ["running", "waiting", "paused"])
+    for (const { runId } of (await read("t3", ["workflow", "list", "--status", status, "--tag", tagOf(id), "--json"], { cwd: project })).filter((r) => r.workflow === "program" && !r.retired)) {
+      const { input } = (await read("t3", ["workflow", "show", runId, "--json"], { cwd: project })).run;
+      if (!url || !input?.issue || input.issue === url)
+        throw new Error(`The program ${id} is still under way: the run ${runId} is ${status}${status === "paused" ? `. Resume it with t3 workflow resume ${runId}` : ""}`);
+    }
   // The program works on its branch in a worktree of its own, and Git gives a branch to one worktree alone.
   for (const { path } of Object.values(projects)) {
     const folder = t3Path("worktrees", basename(await realpath(path)));
     const own = join(await realpath(folder).catch(() => folder), branch.replace("/", "-"));
-    const other = (await worktreesIn(path)).find((entry) => entry.branch === branch && entry.path !== own);
-    if (other) throw new Error(`${other.path} has ${branch}, and the program works on it in ${own}. Switch that checkout to another branch`);
+    const held = await heldFrom(path, branch, own);
+    if (held) throw new Error(`${held.why}. ${held.advice}`);
+    if (!(await worktreesIn(path)).some((entry) => entry.path === own)) continue;
+    if (!await stat(own).catch(optional)) throw new Error(`Missing worktree ${own}. Put it back there. ${gone(path, own)}`);
+    if (!await bearsMark((await git(own, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, ""), own, branch))
+      throw new Error(`${own} was not created by ${branch}. Put that worktree back, or save your work and free the directory and the branch ${branch}`);
+    const status = await statusIn(own), { branch: on } = stateOf(status, own);
+    if (on === branch) {
+      const work = changedIn(status).filter((one) => !movedAlone(one));
+      if (work.length) throw new Error(`Expected a clean ${branch} in ${own}, found ${work.length} uncommitted paths. Move your work away`);
+    } else if (!/^(?:milestone|epic)\//.test(on)) throw new Error(`Unexpected branch ${on} in ${own}. Switch back to ${branch}`);
   }
   return { issue: url, projects, records };
 };

@@ -11,7 +11,7 @@ import { publishComparisons } from "../evidence/publish.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { sign } from "../github/issues.mjs";
-import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady, wantedReady } from "../github/pulls.mjs";
+import { delivery, hasCommits, mergeOrder, platformFirst, pullRequest, pushCommit, setPulls, stillReady } from "../github/pulls.mjs";
 import { Tree } from "../git/tree.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { lastWord, takenOver } from "../runs/checkouts.mjs";
@@ -155,7 +155,8 @@ export const finishOf = (ctx, disposition, outcome) =>
             ? pushed
             : yield* delivery(
                 required, `gh-pull-${name}`, S.String,
-                Effect.andThen(wanted(run.id), pullRequest(repo.worktree, branch, repo.head, {
+                pullRequest(repo.worktree, branch, repo.head, {
+                  before: wanted(run.id),
                   title: plan.title,
                   draft: !required,
                   body: (url) =>
@@ -165,7 +166,7 @@ export const finishOf = (ctx, disposition, outcome) =>
                       ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
                       : `What the repositories share, as the epic changed it: ${plan.shared}`) +
                     `\n\nPart of ${issue}, built by the epic \`${id}\`: ${notice}.`,
-                })),
+                }),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
         else {
@@ -183,7 +184,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const pulls = mergeOrder(names.filter((name) => opened.has(name)), plan.seams).map((name) => opened.get(name));
       if (required && pulls.length) {
         batch.push(...pulls.map((r) => ({ path: r.worktree, head: r.head, url: r.pull })));
-        yield* step("gh-ready", { returns: S.Void }, Effect.andThen(wantedReady(run.id, batch), setPulls(run.id, branch, batch)));
+        yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, batch));
         ready = true;
       }
       publication = [

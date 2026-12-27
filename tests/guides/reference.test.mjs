@@ -94,8 +94,8 @@ test("each input table lists the fields its workflow takes, the ones other workf
     const own = rows.map(([field]) => field);
     const internal = fieldsOf(payload).filter((field) => !own.includes(field));
     assert.deepEqual(own.filter((field) => !fieldsOf(payload).includes(field)), [], name);
-    const [, said] = /sets? ((?:`\w+`(?: and )?)+)/.exec(text.slice(text.indexOf("## Input")));
-    assert.deepEqual(internal.sort(), said.replaceAll("`", "").split(" and ").sort(), name);
+    const [, said] = /sets? ((?:`\w+`(?:, and |, | and )?)+)/.exec(text.slice(text.indexOf("## Input")));
+    assert.deepEqual(internal.sort(), said.match(/(?<=`)\w+(?=`)/g).sort(), name);
     for (const [limit, value] of Object.entries(loopLimits())) assert.equal(rows.find(([field]) => field === limit)[1], String(value), `${name} ${limit}`);
   }
   const [begun] = examples(guide("epic"), "json");

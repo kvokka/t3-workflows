@@ -52,12 +52,15 @@ export const verifyGoal = ({ setup, branch }, { heads }) =>
     }
   });
 
-export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }, heads) =>
+export const checkGoal = ({ input, branch, setup, goalFile }, { done, note, coverage, prdSource }, heads) =>
   Effect.gen(function* () {
     const cwd = setup.worktree;
     if (!done) {
-      // If a retry uncovers unfinished work after retirement, the next planner still needs the goal.
-      if (!(yield* blob(cwd, `${heads[PLATFORM]}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
+      // If a retry uncovers unfinished work after retirement, the next planner still needs the goal. So does a planner after one that moved its file.
+      const file = goalPath(input.project, input.goal);
+      const stands = (at) => Effect.map(exec("git", ["cat-file", "blob", `${at}:${file}`], cwd), ({ code, stdout }) => code === 0 && !!stdout.trim());
+      if ((prdGoal(input) || (goalFile && (yield* stands(setup.heads[PLATFORM])))) && !(yield* stands(heads[PLATFORM])))
+        return yield* refuse(`Restore the open goal in ${file} before planning more work.`);
       return null;
     }
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");

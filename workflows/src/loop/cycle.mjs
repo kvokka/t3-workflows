@@ -108,7 +108,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, ciCycles, logs, e
     yield* keep(`ci-${round}`);
     const runs = c.checks ?? [];
     if (runs.length) {
-      yield* endIfClosed(`open-checks-${round}`);
+      yield* endIfClosed(`open-checks-${round}`, at);
       const { lastCi, feedback } = ci, tested = evidence.at(-1);
       const tell = (checked) => {
         const links = checksText(round, checked, false);

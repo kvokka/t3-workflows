@@ -147,7 +147,7 @@ test("a session that stopped in a rebase leaves it to a person to end that", asy
   git(worktree, "commit", "-qam", "feat: edit");
   execFileSync("git", ["-c", "sequence.editor=sed -i 1s/pick/edit/", "-c", "user.name=t", "-c", "user.email=t@example.org", "rebase", "-qi", "HEAD~1"], { cwd: worktree, stdio: "pipe" });
   await noted("one", place(), { ...(await now()), branch: "(detached)" }).run();
-  const { groups: { command } } = /Finish the rebase of main there with (?<command>git -C '\S+' rebase --continue)\. To take it back, first copy the files/.exec(await said(take()));
+  const { groups: { command } } = /Finish the rebase of main there: resolve and stage each conflict, then run (?<command>git -C '\S+' rebase --continue)\. To take it back, first copy what you need/.exec(await said(take()));
   execFileSync("sh", ["-ec", command], { stdio: "pipe" });
   assert.equal((await take()).branch, "main");
 });

@@ -1,6 +1,6 @@
 // What a run that goes on with a program reads and ends first: the program's runs and their tag, the runs that cannot go
 // on, and where the program stands.
-import { plainKey } from "../engine/keys.mjs";
+import { plainKey, tagOf } from "../engine/keys.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
@@ -9,7 +9,7 @@ import { milestoneMark } from "../github/markers.mjs";
 import { checkGates } from "../project/scripts.mjs";
 import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun, startedRuns } from "../runs/runs.mjs";
 import { reportersTo } from "./issue.mjs";
-import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE_KEY, newestFirst, tagOf } from "./keys.mjs";
+import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE_KEY, newestFirst } from "./keys.mjs";
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
 import { stopStands } from "./stack.mjs";

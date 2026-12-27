@@ -155,6 +155,10 @@ test("a replacement that was refused before it saved its input never inherits pe
   nodes.push(...told.map((body) => made(body)));
   assert.deepEqual(await start(), []); // a replay says nothing twice
   stage.runs = [];
+  await on("/t3 resume");
+  assert.equal(startedWith().autoMerge, false);
+  // It had not reached the issue, where alone another T3 finds it.
+  for (const key of [...records.keys()]) if (key.startsWith("inputs/")) records.delete(key);
   await refused("/t3 resume", /no settings/);
   nodes.push(await save("program", id, { goal: "changed", autoMerge: false }, "cc"), made(`<!-- t3 program ${id} started bb -->`));
   await on("/t3 resume");

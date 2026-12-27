@@ -290,6 +290,7 @@ globalThis.Effect = {
     return f(cause).exit();
   })),
   orElseSucceed: (one, f) => caught(one, () => succeed(f())),
+  runPromise: (one) => one.run(),
 };
 
 globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
@@ -368,8 +369,8 @@ export const fakeStep = (run) => Object.assign((name, options, body) => run(name
 // `act` happens right before the step `name` begins.
 export const beforeStep = (name, act) => {
   const { step } = T3;
-  const watch = (go) => (at, ...rest) => effect(() => {
-    if (at === name) act();
+  const watch = (go) => (at, ...rest) => effect(async () => {
+    if (at === name) await act();
     return go(at, ...rest).exit();
   });
   T3.step = Object.assign(watch(step), { try: watch(step.try) });

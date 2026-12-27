@@ -36,12 +36,12 @@ export const connectedTo = async (path, commit, platform) => {
 export const refsText = (refs) => `[refs]\n${Object.entries(refs).map(([repo, ref]) => `${repo} = ${JSON.stringify(ref)}`).join("\n")}\n`;
 // The laws and the presets a repository takes from its platform, as the Git objects that hold them; "" without any. `checkout` is the
 // platform's worktree in an epic. Otherwise its default branch counts, as for a session that names no revision: the local one, or that of the last fetch
-// where there is none. The plugin reads the platform on GitHub where no copy of it is here, so the newest commit there tells of a change.
+// where there is none. The plugin reads the platform on GitHub where the settings name no copy of it here, also in an epic, so the newest commit there tells of a change.
 export const sharedLaws = async (project, commit, checkout) => {
   const connected = await connection(project, commit);
   if (!connected) return "";
   // By a link to the project, its neighbours are elsewhere.
-  const cwd = checkout ?? (connected.platformPath && resolve(await realpath(project), connected.platformPath));
+  const cwd = connected.platformPath && (checkout ?? resolve(await realpath(project), connected.platformPath));
   if (!cwd || !await stat(cwd).catch(optional)) return (await git(project, ["ls-remote", "--exit-code", `https://github.com/${connected.platform}.git`, "HEAD"])).split("\t")[0];
   const at = async (ref, path) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], 1))?.trim() ?? "";
   const remote = checkout ? null : (await git(cwd, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], 1))?.trim();

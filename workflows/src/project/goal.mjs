@@ -20,6 +20,8 @@ export const goalFile = async (project, goal, commit) => {
   if (!file || !await regularPath(project, file, commit, "The goal")) return;
   return { file, text: await textAt(project, commit, file) };
 };
+// Whether the file that a goal names has a text at `commit`. A text goal has none.
+export const goalStands = async (project, goal, commit) => !!(await goalFile(project, goal, commit))?.text.trim();
 // The plan is a file of its own, written by the architect.
 export const checkRoadmap = async (cwd, commit, goal, project = cwd) => {
   if (goalPath(project, goal) === ROADMAP) throw new Error(`The goal needs a file of its own: a program keeps its plan in ${ROADMAP}`);

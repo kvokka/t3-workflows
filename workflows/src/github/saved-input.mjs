@@ -16,6 +16,13 @@ const pick = (source, { fields }) => Object.fromEntries(Object.keys(fields)
 
 const aboutOf = ({ workflow, id, run, issue }) => `${workflow}/${id}/${run} ${issue}`;
 const kept = (origin) => T3.store.entry(`inputs/${aboutOf(origin)}`, S.Json);
+const ownIn = (input, schema) => ({ ...pick(input, schema), ...(input.writers && { writers: input.writers }) });
+// The same for T3's store as the step `name`, with the handoff that a person wrote for the first of the runs. A command that goes on tells that one apart
+// from what the workflows wrote (`given`).
+export const keepInput = (name, origin, schema, input) => {
+  const given = input.given === undefined ? input.begun : input.given;
+  return step(name, { returns: S.Void }, kept(origin).set({ ...ownIn(input, schema), ...(given && { given }) }));
+};
 
 // Either the command or the program may reach GitHub first, or be the only one
 // to reach it. Serialize the marker lookup and creation across the two runs. `self` is the one that writes.
@@ -43,8 +50,8 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
 export const remember = (origin, schema, input, settings) => Effect.gen(function* () {
   const { workflow, id, run, issue } = origin;
   const { identity } = settings.commands;
-  const own = { ...pick(input, schema), ...(input.writers && { writers: input.writers }) };
-  yield* step("keep-input", { returns: S.Void }, kept(origin).set(own));
+  const own = ownIn(input, schema);
+  yield* keepInput("keep-input", origin, schema, input);
   const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
     if (tooLarge(schema, input, settings)) return null;
     const sealed = identity ? `\n\n<!-- input ${yield* tryPromise(() => seal(identity, aboutOf(origin), own))} -->` : "";
@@ -77,5 +84,5 @@ export const restore = ({ workflow, id, started = id }, issue, sealed, { schema,
     const invalid = check(validated);
     if (invalid) return yield* Effect.fail(new Error(invalid));
     const writers = ["task", "goal"].some((key) => Object.hasOwn(changes ?? {}, key)) ? [by] : own.writers ?? (own.fromIssue && []);
-    return { ...validated, ...(writers && { writers }) };
+    return { ...validated, ...(writers && { writers }), ...(own.given && { given: own.given }) };
   });

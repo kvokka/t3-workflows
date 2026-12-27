@@ -11,7 +11,7 @@ import { tipOf } from "../git/source.mjs";
 import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { isClosed, sign } from "../github/issues.mjs";
-import { delivery, hasCommits, pullRequest, push, setPulls, stillReady, wantedReady } from "../github/pulls.mjs";
+import { delivery, hasCommits, pullRequest, push, setPulls, stillReady } from "../github/pulls.mjs";
 import { questions } from "../github/questions.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
@@ -86,7 +86,8 @@ export const reporting = (c) => {
             ? { outcome }
             : yield* delivery(
                 goal, `gh-pull-${tag}-${name}`, S.String,
-                Effect.andThen(wanted(run.id), pullRequest(path, branch, head, {
+                pullRequest(path, branch, head, {
+                  before: wanted(run.id),
                   title: named,
                   draft: !goal,
                   ...(closes && { closing: issue }),
@@ -98,7 +99,7 @@ export const reporting = (c) => {
                       mine.map((url) => `Closes ${url}\n`).join("") +
                       `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`;
                   },
-                })),
+                }),
               );
         if (goal) ready.push({ path, head, url: opened.value });
         const failedStep = outcome === "failed" ? `gh-branch-${tag}-${name}` : `gh-pull-${tag}-${name}`;
@@ -110,7 +111,6 @@ export const reporting = (c) => {
         // A failed delivery can resume long after review. A read saved before the
         // pause says nothing about instructions that arrived during it.
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
-          yield* wantedReady(run.id, ready);
           const latest = yield* unread(input.project, issue, run.id, shown);
           if (latest.comments.length) return latest;
           yield* unchanged(goal, listed.value.proof);

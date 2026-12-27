@@ -1,4 +1,7 @@
 // The records of the last word on a checkout (checkouts.mjs), one for each branch that some work needs there.
+import { forPeople } from "../engine/secrets.mjs";
+import { tryPromise } from "../engine/step.mjs";
+import { bytesOf, STATUS, textOf } from "../git/read.mjs";
 import { commonAt } from "../git/registry.mjs";
 import { Tree } from "../git/tree.mjs";
 
@@ -21,6 +24,20 @@ export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work 
     const repo = commonAt(worktree);
     return yield* wordOf(worktree, branch ?? on).set({ run: id, ...(repo && { repo }), at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now(), ...more });
   });
+// The paths that Git gives in a status with this mark: "? " for a file it shows and nobody has added, "! " for what it ignores. A folder counts as one if
+// a rule is about it. A name is without a credential, as in the state of a checkout (git/tree.mjs).
+export const marked = (worktree, mark, ...options) => Effect.map(tryPromise(() => bytesOf(worktree, [...STATUS, ...options, "--porcelain=v2", "-z"])), (said) =>
+  textOf(said).split("\0").filter((row) => row.startsWith(mark)).map((row) => forPeople(row.slice(mark.length))));
+export const ignoredIn = (worktree) => marked(worktree, "! ", "--ignored=matching");
+export const union = (some = [], more = []) => [...new Set([...some, ...more])];
+// What Git ignores there now joins the last word, before a person takes back something that brought a rule for it.
+export const keepIgnored = (worktree, branch) => Effect.gen(function* () {
+  const word = yield* lastWord(worktree, branch);
+  if (!word?.at) return;
+  const { run, at, writer, time, away, ignored } = word;
+  const now = yield* Effect.orElseSucceed(ignoredIn(worktree), () => []);
+  yield* noted(run, { worktree, branch }, at, writer, { ...(time && { time }), ...(away && { away }), ignored: union(ignored, now) });
+});
 // All of them on the work of `branch`, as `[worktree, word]`.
 export const wordsOn = (branch) => {
   const prefix = `checkouts/${encodeURIComponent(branch)}`;

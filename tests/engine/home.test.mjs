@@ -32,7 +32,11 @@ test("a test reads neither the T3 folder of its person nor one from their enviro
 test("a test that a hook of Git starts leaves the index and the author of the caller alone", () => {
   const caller = mkdtempSync(join(tmpdir(), "caller-"));
   try {
-    const git = (...args) => execFileSync("git", ["-c", "user.name=o", "-c", "user.email=o@example.org", ...args], { cwd: caller, encoding: "utf8" }).trim();
+    // The person who runs the tests can have rules of their own for every repository.
+    mkdirSync(join(caller, "home/.config/git"), { recursive: true });
+    writeFileSync(join(caller, "home/.config/git/ignore"), "notes\n");
+    const env = { ...process.env, HOME: join(caller, "home"), XDG_CONFIG_HOME: join(caller, "home/.config") };
+    const git = (...args) => execFileSync("git", ["-c", "user.name=o", "-c", "user.email=o@example.org", ...args], { cwd: caller, encoding: "utf8", env: { ...env, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: join(caller, "none") } }).trim();
     git("init", "-q");
     writeFileSync(join(caller, "notes"), "mine");
     git("add", "notes");
@@ -41,9 +45,9 @@ test("a test that a hook of Git starts leaves the index and the author of the ca
       const { sandbox } = await import(${at("../support/repos.mjs")});
       const { git } = await import(${at("../support/runtime.mjs")});
       const { repo, cleanup } = sandbox("caller");
-      console.log(git(repo("shop"), "log", "--format=%cn"));
+      console.log(git(repo("shop", { files: { notes: "theirs" } }), "log", "--format=%cn"));
       cleanup();
-    `], { encoding: "utf8", env: { ...process.env, GIT_INDEX_FILE: join(caller, ".git/index"), GIT_COMMITTER_NAME: "Octocat" } });
+    `], { encoding: "utf8", env: { ...env, GIT_INDEX_FILE: join(caller, ".git/index"), GIT_COMMITTER_NAME: "Octocat" } });
     assert.deepEqual([git("diff", "--cached", "--name-only"), said.split("\n")[0]], ["notes", "t"]);
   } finally {
     rmSync(caller, { recursive: true });

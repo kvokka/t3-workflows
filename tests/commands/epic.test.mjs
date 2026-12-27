@@ -37,7 +37,7 @@ const left = async (options) => {
   git(root, "commit", "-qm", "docs", "--allow-empty");
   git(root, "switch", "-q", "main");
   stage.issue.comments.nodes.push(await save("epic", "e1", { ...chosen, thread: "gone", worktrees: { api }, parent: { run: "gone" },
-    begun: { common: "old state", repos: {} }, token: "private" }));
+    begun: { common: "old state", repos: {} }, given: null, token: "private" }));
   return api;
 };
 const assertBegun = ({ common, repos, ...rest }) => {
@@ -112,6 +112,32 @@ test("a resume whose issue somebody closes in the middle takes over nothing afte
   }
 });
 
+test("a resume wakes a paused epic neither on a closed issue nor on one that somebody closes before that", async () => {
+  for (const when of ["", "wake-e1"]) {
+    scene(feature(), [run("epic", "e1", { status: "paused" })]);
+    if (!when) stage.issue.state = "CLOSED";
+    const play = fakeStep((name, _, body) => (when && name === when && (stage.issue.state = "CLOSED"), body));
+    await on("/t3 resume", { step: play }).catch(({ message }) => assert.match(message, /This issue is closed/));
+    assert.match(replies()[0], /^This issue is closed\. Open it again, then write the command again\. Nothing started\./);
+    assert.ok(!did().includes("wake"));
+    stage.issue.state = "OPEN";
+    assert.ok((await on("/t3 resume")).some(([what, id]) => what === "wake" && id === "e1"));
+  }
+});
+
+test("the handoff that a person wrote for the first epic goes on to each later one, once and apart from what the epics left", async () => {
+  await left();
+  const own = { common: "Keep CSV as the format.", repos: { api: "Use the branch draft." }, planAnswers: "The owner: no XML." };
+  records.set(`inputs/epic/e1/e1 ${URL}`, { ...chosen, given: own });
+  await on("/t3 resume");
+  const { begun, given } = startedWith();
+  assert.deepEqual(given, own);
+  assert.match(begun.common, /^Keep CSV as the format\.\n\n## The work already begun/);
+  assert.match(begun.repos.api, /^Use the branch draft\.\n\n.*`epic\/e1`: 1 commits/s);
+  assert.equal(begun.planAnswers, "The owner: no XML.");
+  assert.match(begun.repos.platform, /`epic\/e0`: 1 commits/);
+});
+
 test("a path the caller supplied and a checkout someone placed at the usual path both lack proof of creation: the owner's edit there stops the resume", async () => {
   await left();
   const custom = join(home, "o", "shop work");
@@ -133,7 +159,7 @@ test("a resume of an ended epic starts a new one with the issue, the settings an
   const went = await on("/t3 resume");
   assert.deepEqual(went[1].slice(0, 2), ["start", "epic"]);
   const { begun, ...rest } = startedWith();
-  assert.deepEqual(rest, { project: root, issue: URL, ...chosen });
+  assert.deepEqual(rest, { project: root, issue: URL, given: null, ...chosen });
   assert.deepEqual(assertBegun(begun), {});
   assert.equal(git(api, "status", "--porcelain"), "");
   assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
@@ -381,7 +407,7 @@ test("a new T3, which knows none of the runs, goes on with an epic from its seal
   stage.runs = [];
   await on("/t3 resume");
   const { begun, ...rest } = startedWith();
-  assert.deepEqual(rest, { project: root, issue: URL, ...chosen });
+  assert.deepEqual(rest, { project: root, issue: URL, given: null, ...chosen });
   assertBegun(begun);
 });
 
@@ -390,7 +416,7 @@ test("an epic T3 has no version of is ended first, then goes on in a new one", a
   Object.assign(stage.runs[0], { endedAt: null, retired: true });
   const [, cancel, [what, name, { begun, ...rest }]] = await on("/t3 resume");
   assert.deepEqual([cancel, what, name], [["cancel", "e1"], "start", "epic"]);
-  assert.deepEqual(rest, { project: root, issue: URL, ...chosen });
+  assert.deepEqual(rest, { project: root, issue: URL, given: null, ...chosen });
   assertBegun(begun);
 });
 

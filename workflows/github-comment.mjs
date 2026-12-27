@@ -10,7 +10,7 @@ import { plainKey } from "./src/engine/keys.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { configOf } from "./src/epic/config.mjs";
-import { Begun, EpicInput } from "./src/epic/schema.mjs";
+import { Begun, EpicInput, joined } from "./src/epic/schema.mjs";
 import { comment, isCommand, markRead } from "./src/github/comments.mjs";
 import { marker, originOf } from "./src/github/gh.mjs";
 import { closedNow, closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
@@ -138,7 +138,7 @@ export default workflow(
       // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, or `{ writers }` for a run
       // that goes on with a text on GitHub.
       // `target`: what the command acts on, as `Target`. Somebody can have detached the issue from it since.
-      // `starts`: a new run, which would end at once on a closed issue.
+      // `starts`: a run, which has no work on a closed issue.
       const against = (request, target, starts) => Effect.gen(function* () {
         const ended = yield* refusalOf(project, repo, said);
         if (ended) return { ended };
@@ -186,7 +186,7 @@ export default workflow(
       // The run would end at once, and a later command would take that one for the last start here.
       const shut = () => Effect.map(at.try("open", { returns: S.Boolean, retry: READ_RETRY }, closedNow(project, said.issue)), ({ value }) => value === true);
       const superseded = () => skip("superseded by another command on this issue or program");
-      const apply = (name, action, target) => act(name, S.NullOr(S.Boolean), current(said, action), { target });
+      const apply = (name, action, target, starts) => act(name, S.NullOr(S.Boolean), current(said, action), { target, starts });
       const admission = yield* act("reserve", Admission, admit(said, run.id, `github/${said.node}`, command));
       if (!admission) return yield* superseded();
       const { busy, held, key } = admission;
@@ -237,7 +237,8 @@ export default workflow(
       if (going) {
         if (!found) return yield* answer("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
         if (taken && !live.length) return yield* answer(`The program \`${found.id}\` of this T3 reports to an issue that is neither this one nor a parent of it. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
-        if (!found.part && (yield* shut())) return yield* answer(`${SHUT} Nothing started.`);
+        // Nobody has to open a part again whose work is over.
+        if (yield* shut()) return yield* answer(found.part ? elsewhere : `${SHUT} Nothing started.`);
         const stuck = yield* at("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
@@ -251,7 +252,7 @@ export default workflow(
             return yield* (ofProgram ? report : answer)(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
           const resumed = [], changed = [];
           for (const pause of stuck.paused) {
-            const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause), target);
+            const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause), target, true);
             if (woke === null) return yield* superseded();
             (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
             if (woke) took = `${goesOn} ▶️ The step that failed runs again: ${resumed.join(", ")} says which.`.trim();
@@ -294,7 +295,8 @@ export default workflow(
           if (stuck.tree.length) took = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work.`;
           yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { starts: true, request: wish, advice });
           const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { starts: true, request: wish, advice });
-          if (begun) input = { ...input, begun };
+          const { given = null } = input, whole = joined(given, begun);
+          input = { ...input, given, ...(whole && { begun: whole }) };
         }
       }
       if ((ofProgram || found?.part) && !going) return yield* answer(elsewhere);

@@ -7,13 +7,13 @@ import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, resultIn, tryPromise, withAdvice } from "../engine/step.mjs";
-import { bytesOf, optional, STATUS, textOf } from "../git/read.mjs";
+import { optional, textOf } from "../git/read.mjs";
 import { commonAt } from "../git/registry.mjs";
 import { git, Tree, tree, uncommitted, vanished } from "../git/tree.mjs";
 import { partOf } from "../git/work.mjs";
 import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ownership.mjs";
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
-import { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
+import { forgetWord, ignoredIn, lastWord, marked, noted, union, wordsOn } from "./words.mjs";
 
 export { forgetWord, lastWord, noted } from "./words.mjs";
 
@@ -80,12 +80,6 @@ const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.g
   const paths = yield* vanished(cwd, found, at, branch, { time: end, stashes: yield* stashesSince(cwd, branch, time) });
   return paths.filter((path) => !isIn(away, path));
 });
-// The paths that Git gives in a status with this mark: "? " for a file it shows and nobody has added, "! " for what it ignores. A folder counts as one if
-// a rule is about it. A name is without a credential, as in the state of a checkout (git/tree.mjs).
-const marked = (worktree, mark, ...options) => Effect.map(tryPromise(() => bytesOf(worktree, [...STATUS, ...options, "--porcelain=v2", "-z"])), (said) =>
-  textOf(said).split("\0").filter((row) => row.startsWith(mark)).map((row) => forPeople(row.slice(mark.length))));
-const ignoredIn = (worktree) => marked(worktree, "! ", "--ignored=matching");
-const union = (some = [], more = []) => [...new Set([...some, ...more])];
 // What Git ignores in the checkout and shows once a stash has taken `current`, the uncommitted work there: a file with such a rule can be a part of that. No
 // later stash may take these files, so this fails for a person while Git shows one.
 export const ignoredBefore = (worktree, branch, current) => Effect.gen(function* () {

@@ -1,4 +1,5 @@
 // The issue a program opens itself and the issue of a milestone, a sub-issue of the program's.
+import { tagOf } from "../engine/keys.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { commitOf } from "../git/read.mjs";
 import { git } from "../git/tree.mjs";
@@ -10,7 +11,7 @@ import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { identityOf, issueGiven } from "../settings/run.mjs";
 import { astray, homeless, ownMark, switched } from "./home.mjs";
-import { ProgramInput, tagOf } from "./keys.mjs";
+import { ProgramInput } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
 // Pin the name and the starting commit together, before GitHub can pause the run.

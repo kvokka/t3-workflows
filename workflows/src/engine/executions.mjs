@@ -23,6 +23,12 @@ export const endExecution = (runId) => executions.delete(runId);
 export const watch = (runId, issue, wanted) => { Object.assign(executions.get(runId) ?? {}, { issue, wanted }); };
 export const watched = (runId) => executionOf(runId).issue;
 export const wanted = (runId) => executionOf(runId).wanted ?? Effect.void;
+// The same for the `check` of a script, which can wait an hour for its turn.
+export const stillWanted = async (runId) => {
+  if (!watched(runId)) return;
+  const refusal = await Effect.runPromise(Effect.catch(Effect.as(wanted(runId), null), Effect.succeed));
+  if (refusal) throw refusal;
+};
 
 // The sessions with a last look before their start (sessions/brief.mjs) that T3 has started in this run, by its own list.
 export const startedSessions = (runId) => Effect.flatMap(patiently(exec("t3", ["workflow", "show", runId, "--json"])), ({ code, stdout, out }) => {

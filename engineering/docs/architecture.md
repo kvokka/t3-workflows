@@ -296,6 +296,10 @@ saw before the wait, since a command on another branch would change the work of 
 | `git merge` of a new plan into the branch of a milestone (`program/build.mjs`) | The same, by the tree that `git merge-tree` gives. A real merge doesn't keep to `--no-overwrite-ignore` |
 | `git worktree remove` after an epic (`runs/worktrees.mjs`) | Another repository, unless branches of its remotes contain each commit and it has nothing else of its own. It can lie in a folder that Git ignores or whose files it tracks. Anybody can create a tag, so tags don't count. Also files in the folder of a submodule that nobody has fetched. The worktree then stays, and the report names it. All other files that Git ignores go |
 
+Git gives a branch to one checkout at a time. During a rebase or a bisection, Git keeps the branch for that checkout, whose `HEAD` leaves the
+branch meanwhile. `heldFrom` in `git/holders.mjs` asks Git with the dry run of a fetch. The preflight and the recovery of a program begin with
+this look, as each switch to the program's branch does. The error has the path of the checkout and the command that ends the work there.
+
 A stash can't bring back these:
 
 - Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone. A person commits such a change,
@@ -309,7 +313,7 @@ A stash can't bring back these:
 
 A switch and a merge leave the folder of a submodule at its old commit, and Git shows that as a change. `takeAlong` in `runs/worktrees.mjs` then updates each
 one that somebody has fetched there and that has no other change. If a submodule lacks its new commit, `takeAlong` fetches that commit. If no branch has
-the old one, `takeAlong` keeps it under `refs/t3-workflows/` when a commit of the repository names it. Otherwise the run waits for a person to keep it. A list in the private Git directory names the submodules until all have moved, so a merge or a drop goes on
+the old one, `takeAlong` keeps it under `refs/t3-workflows/` when a commit of the repository names it. Otherwise the run waits for a person to keep it. It also waits for the end of a rebase in the submodule and for a clean one. A list in the private Git directory names the submodules until all have moved, so a merge or a drop goes on
 after a stop. The option `--recurse-submodules` breaks a linked worktree. Git leaves the folder of a new submodule there on another branch too,
 and a person moves it away.
 
@@ -415,7 +419,7 @@ The run also keeps one that a person has merged at the accepted commit.
 
 A person can close the issue of a run, which ends that run. `isClosed` in `github/issues.mjs` looks before each phase of the work and ends the run there. A step
 can wait for a person after that look, and its next attempt would go on with the work. For this reason, `watchIssue` registers the issue for the execution, and
-each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push does the same. `wanted` pauses the step until somebody opens the issue again. `launch` hands the
+each session, start of another run, script, question, and publication begins with `wanted` (`engine/executions.mjs`). Each push and each repeated request does the same. A script can wait an hour for its turn, and looks after that (`stillWanted`). `wanted` pauses the step until somebody opens the issue again. `launch` hands the
 issue to the runs that this one starts, as `parent.issue`. If GitHub can't answer, the run goes on to its next look.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
@@ -509,7 +513,7 @@ workflows never delete a value marked *stays*.
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand. The end of a run stops each one left, whatever its outcome | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
-| `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
+| `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with, also of a run that ended before its first session. An epic adds the handoff that a person wrote | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Until a session gets another text of the comment |
 | `records/<issue>` | `github` | What runs said on the issue, in the order of the first requests: the digest of the marker, and its place in the order. Each request stands there with the digest of its text, the newest comment before it, its account, and the address of its comment. `seen` tells whether a look found that address by the text or left a doubt. The marker of an issue that a run made also stands here | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |

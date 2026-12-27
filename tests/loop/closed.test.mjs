@@ -1,9 +1,12 @@
 // Somebody closes the issue of a loop, or that of the run which waits for it, at any moment. No session, script, or question begins after that. The loop
 // ends at its next step, or waits where it had stopped for a person, and goes on once the issue is open again.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
@@ -14,6 +17,7 @@ after(cleanup);
 process.env.TMPDIR = dir;
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
 const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
+const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const url = "https://github.com/o/shop";
 const issue = `${url}/issues/1`;
@@ -21,10 +25,10 @@ let scenes = 0;
 
 // A loop on `issue` by itself, or one of a run on it with `child`. Somebody closes the issue in the session `when`. `did`: its sessions, questions and
 // CI runs. `go()`: how it ends or pauses, also once more. `acts`: what a session gives, by its name.
-const stage = (when, { child, acts = {}, say = "again" } = {}) => {
+const stage = (when, { child, acts = {}, say = "again", ci, thread } = {}) => {
   records.clear();
   endExecution("closed");
-  const project = repo(`shop-${++scenes}`, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: `echo ci >>'${join(dir, `did-${scenes}`)}'` }] }) } });
+  const project = repo(`shop-${++scenes}`, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: ci ?? `echo ci >>'${join(dir, `did-${scenes}`)}'` }] }) } });
   const hub = fakeGitHub(url);
   hub.issue(issue);
   commands.on = null;
@@ -38,13 +42,13 @@ const stage = (when, { child, acts = {}, say = "again" } = {}) => {
     return acts[name]?.() ?? { outcome: "done", thread: { threadId: name }, value: name.startsWith("reviewer") ? { score: 9, findings: [], review: "good", observations: [] }
       : name === "summary" ? { summary: "done" } : { status: "done", report: "work", observations: [] } };
   });
-  T3.ask = (name) => Effect.sync(() => (at(name), { value: { choice: say, reason: "Yes" } }));
+  T3.ask = (name) => Effect.sync(() => (at(name), acts[name]?.(), { value: { choice: say, reason: "Yes" } }));
   if (child) {
     keepSettings("epic");
     records.set(`worktrees${project}`, ["epic"]);
     records.set("children/review-loop/closed", { parent: "epic", id: "closed", workflow: "review-loop", key: "closed" });
   }
-  const input = { project, task: "Work", ...(child ? { parent: { run: "epic", key: "closed", tag: "m1", branch: "main", issue } } : { issue }) };
+  const input = { project, task: "Work", ...(thread && { thread }), ...(child ? { parent: { run: "epic", key: "closed", tag: "m1", branch: "main", issue } } : { issue }) };
   s.go = () => history.run(loop.body(input, { id: "closed" })).then(({ outcome }) => outcome, ({ message }) => message);
   return s;
 };
@@ -129,13 +133,63 @@ test("a loop runs none of the checks that its coder asked for once somebody has 
   }
 });
 
-test("a loop asks nothing on an issue that somebody closes while its question goes out", async () => {
-  const blocked = { outcome: "done", thread: { threadId: "coder-1" }, value: { status: "blocked", question: "Which colour?", report: "", observations: [] } };
-  const s = stage("", { acts: { "coder-1": () => blocked } });
-  beforeStep("gh-owner-coder-1", s.close);
-  assert.match(await s.go(), WAITS);
-  assert.deepEqual(s.did, ["coder-1"]);
-  assert.doesNotMatch(s.said(), /Which colour/);
+test("a loop whose issue somebody closes during a CI that leaves a file ends with that file, and still waits for an edit of a person", async () => {
+  for (const edited of [false, true]) for (const child of [false, true]) {
+    const check = [{ command: "true", why: "It decides" }];
+    const s = stage("", { child, ci: "echo generated >report", acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value: { status: "done", report: "work", observations: [], checks: check } }) } });
+    beforeStep("keep-ci-1", s.close);
+    if (edited) beforeStep("end-tree", () => writeFileSync(join(s.project, "draft"), "mine"));
+    assert.match(await s.go(), edited ? /Move your work away/ : ENDS);
+    assert.equal(readFileSync(join(s.project, "report"), "utf8"), "generated\n");
+  }
+});
+
+test("a script that waits for its turn never begins once somebody has closed the issue, and runs once it is open again", async () => {
+  const places = runFiles("project-ci");
+  mkdirSync(places, { recursive: true });
+  for (const child of [false, true]) for (const checks of [undefined, [{ command: `echo checked >>"$HOME/turns"`, why: "It decides" }]]) {
+    rmSync(join(process.env.HOME, "turns"), { force: true });
+    const s = stage("", { child, ci: checks ? "true" : 'echo ci >>"$HOME/turns"', acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value: { status: "done", report: "work", observations: [], ...(checks && { checks }) } }) } });
+    const free = () => { try { execFileSync("flock", ["-n", s.project, "true"]); return true; } catch { return false; } };
+    let ended;
+    beforeStep(checks ? "check-1-1" : "ci-1", async () => {
+      if (ended) return;
+      const held = [0, 1].map((n) => spawn("flock", [join(places, String(n)), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] }));
+      await Promise.all(held.map((one) => once(one.stdout, "data")));
+      ended = (async () => {
+        while (free()) await setTimeout(10);
+        s.close();
+        for (const one of held) one.stdin.end();
+      })();
+    });
+    assert.match(await s.go(), WAITS);
+    await ended;
+    assert.ok(!existsSync(join(process.env.HOME, "turns")));
+    s.open();
+    assert.match(await s.go(), /^passed/);
+    assert.equal(readFileSync(join(process.env.HOME, "turns"), "utf8"), checks ? "checked\n" : "ci\n");
+  }
+});
+
+test("a loop asks nothing on an issue that somebody closes while its question goes out, and tells everybody once it is open again", async () => {
+  for (const when of ["gh-owner-coder-1", "notify-owner-coder-1"]) {
+    let asked = false;
+    commands.threads = { chat: { threadId: "chat", status: "idle", activeRunId: null } };
+    const value = { status: "blocked", question: "Which colour?", report: "", observations: [] };
+    const s = stage("", { thread: "chat", acts: { "coder-1": () => ({ outcome: "done", thread: { threadId: "coder-1" }, value }), "owner-coder-1": () => { asked = true; } } });
+    let done = false;
+    beforeStep(when, () => { if (!done) s.close(); done = true; });
+    assert.match(await s.go(), WAITS);
+    assert.ok(!asked);
+    const notices = () => [...records.keys()].filter((key) => key.includes("notify-owner-coder-1"));
+    assert.deepEqual(notices(), []);
+    if (when.startsWith("gh-")) assert.doesNotMatch(s.said(), /Which colour/);
+    s.open();
+    await s.go();
+    assert.ok(asked);
+    assert.equal(notices().length, 1);
+    assert.equal(s.said().split("Which colour").length, 2);
+  }
 });
 
 test("a loop keeps an issue that GitHub can't show for open", async () => {

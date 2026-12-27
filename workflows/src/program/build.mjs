@@ -1,9 +1,10 @@
 // The run that builds a milestone, started and waited for. It is an epic, which plans the milestone across the
 // repositories. Where there is only one repository (`loop` of the setup), it is a review loop, which gets the
 // architect's task as it is, on a branch the program makes for the milestone.
+import { tagOf } from "../engine/keys.mjs";
 import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
-import { buildOptions, EpicResult } from "../epic/schema.mjs";
+import { Begun, buildOptions, EpicResult, joined } from "../epic/schema.mjs";
 import { beforeMerge, beforeMove } from "../git/obstacles.mjs";
 import { git, gitAfter, gitRegistering, hasBranch, stillFit, tree } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
@@ -13,7 +14,8 @@ import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
 import { takeAlong } from "../runs/worktrees.mjs";
 import { begunFor } from "../sessions/brief.mjs";
-import { builtOf, loopBranch, LoopIntent, milestonePlan, tagOf } from "./keys.mjs";
+import { builtOf, loopBranch, LoopIntent, milestonePlan } from "./keys.mjs";
+import { leftOf } from "./left.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -60,8 +62,9 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
 // milestone's task when a stand sends it back. `before` is the build this one builds again
 // (`{ built, stored }`): an epic starts from its branch, a loop continues its run, on the same branch and with its
 // history. `{ built, stored }`: the run, and its result as an epic's (null when it left none).
-export const buildOf = (c) => (suffix, more, before) =>
-  Effect.gen(function* () {
+export const buildOf = (c) => {
+  const builds = []; // the epics of this milestone in this run, newest first
+  return (suffix, more, before) => Effect.gen(function* () {
     const { input, run, id, n, m, branch, ticket, setup, milestone, prompts } = c;
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
@@ -72,7 +75,9 @@ export const buildOf = (c) => (suffix, more, before) =>
     if (!setup.loop) yield* step(`${name}/places`, { returns: S.Void, retry: READ_RETRY },
       Effect.asVoid(Effect.all(Object.values(setup.places).map((path) => verifyMade(path, branch)))));
     const left = !milestone.fresh && setup.left;
-    const begun = setup.loop ? [begunFor(left, [PLATFORM]), here?.begun].filter(Boolean).join("\n\n") : left;
+    // A review loop goes on with its own history. A new epic starts from the commits of the one before, and gets what the owner told that one and where its loops stood.
+    const earlier = setup.loop || !builds.length ? null : yield* step(`${name}/left`, { returns: S.NullOr(Begun), retry: READ_RETRY }, leftOf({}, branch, builds, run.id, `${name}/left`));
+    const begun = setup.loop ? [begunFor(left, [PLATFORM]), here?.begun].filter(Boolean).join("\n\n") : joined(left, earlier);
     const task = [milestone.task, more].filter(Boolean).join("\n\n");
     yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(
@@ -104,6 +109,7 @@ export const buildOf = (c) => (suffix, more, before) =>
             }),
       },
     );
+    builds.unshift({ id: built.runId, workflow, key });
     const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult), retry: READ_RETRY }, Effect.gen(function* () {
       const found = yield* builtOf({ id: built.runId, status: built.outcome, workflow, key }, run.id, input.project);
       if (!found) return null;
@@ -126,3 +132,4 @@ export const buildOf = (c) => (suffix, more, before) =>
     }));
     return { built, stored };
   });
+};

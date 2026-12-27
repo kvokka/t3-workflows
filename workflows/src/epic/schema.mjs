@@ -25,6 +25,12 @@ export const buildOptions = {
 // What the owner answered this epic in T3, for the one that goes on after it.
 export const planAnswersOf = (run) => answersAt(`epic/${run}/answers`);
 export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String), planAnswers: S.optional(S.String) });
+// Two of these as one, the older one first; null without any.
+export const joined = (one, other) => !one || !other ? one || other || null : {
+  common: [one.common, other.common].filter(Boolean).join("\n\n"),
+  repos: Object.fromEntries(Object.keys({ ...one.repos, ...other.repos }).map((repo) => [repo, [one.repos[repo], other.repos[repo]].filter(Boolean).join("\n\n")])),
+  ...((one.planAnswers || other.planAnswers) && { planAnswers: [one.planAnswers, other.planAnswers].filter(Boolean).join("\n") }),
+};
 export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of the platform repository, a T3 project with engineering/platform.toml
   task: S.optional(S.String), // the feature and the state the owner wants; default: the text of `issue`
@@ -37,6 +43,7 @@ export const Payload = closed(S.Struct({
   worktrees: S.optional(S.Record(S.String, S.String)),
   begun: S.optional(Begun), // earlier work to go on with, apart from the owner's task
   writers: S.optional(S.Array(S.String)), // set by a command, where `task` is a text on GitHub: the people who wrote that
+  given: S.optional(S.NullOr(Begun)), // set by a command: the part of `begun` that a person gave an epic before
   ...buildOptions,
   // Set by the program that starts this epic and waits for it: who made the `worktrees`, how it will run the milestone, and
   // the commits it planned on.

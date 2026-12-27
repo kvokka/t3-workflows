@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { GATE } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 import { ISSUE, PROGRAM, scenarios, stand, states, UP, URL } from "../support/stand.mjs";
 
@@ -173,16 +174,17 @@ for (const script of ["stack-build", "stack-up"]) {
   });
 }
 
-test("a milestone that takes the goal away before the program has reached it is merged only once the goal is back", async (t) => {
+for (const left of ["no file", "an empty file"]) test(`a milestone that leaves ${left} of the goal before the program has reached it is merged only once the goal is back`, async (t) => {
   const s = stand(t);
   s.commit("PRD.md", "# Export and import");
   const at = s.milestone(1, {});
   at.c.input.goal = "PRD.md";
-  s.git("rm", "-q", "PRD.md");
-  s.git("commit", "-qm", "docs: done");
+  if (left === "no file") s.git("rm", "-q", "PRD.md");
+  else writeFileSync(join(s.root, "PRD.md"), "\n");
+  s.git("commit", "-qam", "docs: done");
   at.stored.repos[0].head = s.git("rev-parse", "HEAD");
   const end = await s.check(at);
-  const { choice } = await s.settle(at, end, (spec, _, details) => (assert.match(details, /PRD\.md is gone at \w+, and the program has not reached that goal/), "again"));
+  const { choice } = await s.settle(at, end, (spec, _, details) => (assert.match(details, /PRD\.md has no text at \w+, and the program has not reached that goal/), "again"));
   assert.equal(choice, "again");
   s.restart();
   s.git("revert", "--no-edit", "HEAD");
@@ -190,6 +192,29 @@ test("a milestone that takes the goal away before the program has reached it is 
   s.restart();
   assert.equal((await s.settle(at, mended, () => "merge", { round: 1 })).choice, "merge");
   assert.equal(s.git("show", `${PROGRAM}:PRD.md`), "# Export and import");
+});
+
+test("a build that stopped with commits that no milestone can start from goes on with those that the owner has mended, and they decide on it", async (t) => {
+  for (const members of [[], ["api"]]) {
+    const s = stand(t, { members });
+    const at = s.milestone(1, {});
+    at.stored.disposition = "stopped";
+    at.stored.repos[0].head = s.commit("t3.json", '{"scripts":[]}');
+    const end = await s.check(at);
+    assert.equal((await s.settle(at, end, (spec) => (assert.deepEqual(choices(spec), ["again", "drop", "stop"]), "again"))).choice, "again");
+    s.restart();
+    const mended = s.commit("t3.json", GATE);
+    const again = await s.check({ c: at.c, stored: end.stored }, undefined, end.next);
+    assert.deepEqual([again.stored.disposition, again.stored.repos[0].head], ["stopped", mended]);
+    s.restart();
+    const { choice } = await s.settle(at, again, (spec) => {
+      assert.deepEqual(choices(spec), ["merge", "drop", "stop"]);
+      assert.match(spec.facts.join("\n"), new RegExp(`platform: \\w+ → ${mended}`));
+      return "merge";
+    }, { round: 1 });
+    assert.equal(choice, "merge");
+    assert.equal(s.merged(), mended);
+  }
 });
 
 test("a repair after the word of the owner that lacks something waits for the rest of it, and a stand starts only from commits that can start a milestone", async (t) => {
@@ -334,6 +359,21 @@ test("a milestone that holds in between starts the count anew, and the checks th
   assert.equal(choice, "merge");
   assert.match(end.blocked, /could not complete all planned checks/);
   assert.deepEqual(end.deferred, { qa: [csv] });
+});
+
+for (const choice of ["merge", "drop"]) test(`a ${choice} waits, with everything where it is, while another checkout has the program's branch`, async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, {});
+  if (choice === "drop") writeFileSync(join(s.root, "draft"), "work"), at.stored.disposition = "stopped";
+  const theirs = join(s.dir, "theirs"), before = s.merged();
+  s.git("worktree", "add", "-q", theirs, PROGRAM);
+  const end = await s.check(at);
+  const go = async () => (s.restart(), (await s.settle(at, end, () => choice)).choice);
+  await assert.rejects(go(), /theirs has program\/p, and the run works on that in \S+shop\. Switch that checkout to another branch, then (?:resume the run|run t3 workflow resume run1)/);
+  assert.deepEqual([s.git("branch", "--show-current"), s.merged(), s.git("stash", "list")], [at.stored.branch, before, ""]);
+  git(theirs, "switch", "-q", "--detach");
+  assert.equal(await go(), choice);
+  assert.equal(s.git("branch", "--show-current"), PROGRAM);
 });
 
 test("a drop goes on after a stop between the stash of a session's work and the switch home", async (t) => {

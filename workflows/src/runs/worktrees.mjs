@@ -4,16 +4,17 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
-import { wanted } from "../engine/executions.mjs";
+import { stillWanted } from "../engine/executions.mjs";
 import { patiently } from "../engine/network.mjs";
 import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
-import { changedIn, isAncestor, optional, statusIn, textOf } from "../git/read.mjs";
+import { changedIn, isAncestor, movedAlone, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
+import { endOf, gone, MARK, markOf, underWay } from "../git/holders.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
 import { git, gitAfter, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { forgetWord, noted } from "./checkouts.mjs";
-import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { asLeft, canonical, claim, madeFor, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
@@ -41,13 +42,12 @@ const alongIn = (path) => Effect.map(git(path, "rev-parse", "--absolute-git-dir"
 // Whether a switch there, or the update of the submodules after it, has begun and not ended, and nothing else has changed.
 export const goingAlong = (path) => Effect.flatMap(alongIn(path), (list) => tryPromise(async () =>
   (!!await stat(list).catch(optional) || !!await stat(join(dirname(list), "t3-switch")).catch(optional)) && changedIn(await statusIn(path)).every(movedAlone)));
-const movedAlone = ({ row }) => /^1 \.M SC\.\. /.test(row);
 // Git deletes a commit some day that no ref has, and it can have none in a submodule, where a commit goes to no branch by default. This keeps one that this
 // repository names. No other one goes without the word of a person.
 const keepCommit = (path, part, at) => Effect.gen(function* () {
   const head = yield* git(at, "rev-parse", "HEAD");
   if (yield* git(at, "for-each-ref", "--count=1", "--contains", head)) return;
-  if (!(yield* git(path, "log", "--all", "--format=", "--raw", "--no-abbrev", "--ignore-submodules=none", "--", `:(literal)${part}`)).includes(head))
+  if (!(yield* git(path, "log", "--all", "-m", "--format=", "--raw", "--no-abbrev", "--ignore-submodules=none", "--", `:(literal)${part}`)).includes(head))
     return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} is at ${head}, which no branch has`, `Keep it with git -C ${quoted(at)} branch left-${head.slice(0, 8)} ${head}`));
   yield* git(at, "update-ref", `refs/t3-workflows/${head}`, head);
 });
@@ -67,6 +67,10 @@ export const takeAlong = (path) => Effect.gen(function* () {
     if (mode !== "160000" || !(yield* tryPromise(() => stat(join(at, ".git")).catch(optional)))) continue;
     // A person can have committed there since an attempt before.
     yield* keepCommit(path, part, at);
+    // Its branch comes to the commit that a rebase ends at, and a hook can write over a file.
+    const what = yield* tryPromise(() => underWay(at));
+    if (what) return yield* Effect.fail(withAdvice(`Nobody has ended the ${what} in the submodule ${part} of ${path}`, endOf(what, at)));
+    if (changedIn(yield* tryPromise(() => statusIn(at))).length) return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} has uncommitted changes`, "Commit them there or move them away"));
     going.push({ part, at, commit });
   }
   for (const { part, at, commit } of going) {
@@ -162,8 +166,8 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   let at = yield* ready;
   // A script can change the file that lists them.
   for (const script of (yield* tryPromise(() => scriptsIn(path, base))).filter((s) => s.runOnWorktreeCreate)) {
-    yield* wanted(owner.id);
-    const ran = yield* runScript(script.command, path, { trace, check: stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id) });
+    const still = stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id);
+    const ran = yield* runScript(script.command, path, { trace, check: async () => { await stillWanted(owner.id); await still(); } });
     if (ran.code !== 0) {
       const said = `${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
       // The next attempt compares with what this one left, where that is known. A person has to answer first where it is not.
@@ -196,7 +200,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     if (place !== undefined && !listed) return null;
     const occupied = listed ?? registered.find((entry) => entry.branch === branch);
     if (occupied) yield* asLeft(owner.id, Effect.mapError(verifyTree(repo, occupied.path), (cause) => cause.missing && !lent
-      ? Object.assign(cause, { advice: `${cause.advice}. If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(occupied.path)}` }) : cause));
+      ? Object.assign(cause, { advice: `${cause.advice}. ${gone(repo, occupied.path)}` }) : cause));
     if (place === undefined && occupied && !listed) return yield* Effect.fail(forPerson(new Error(`${occupied.path} has ${branch}, and the run works on it in ${path}. ` +
       `Move that worktree there or switch it to another branch, then run t3 workflow resume ${owner.id}`)));
     yield* claim(path, owner);

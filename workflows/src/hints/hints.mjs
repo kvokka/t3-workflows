@@ -1,7 +1,7 @@
 // Short-lived leads for the next session. A matching file or quotation says nothing about the truth of the advice.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { FAULT_LINE, RESULT_HEADING } from "../ci/ci.mjs";
 import { exec } from "../engine/exec.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
@@ -118,11 +118,16 @@ const fingerprint = async (root, name, evidence, linked, since = Infinity) => {
 const POLICY = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**", "CONTRIBUTING.md", "engineering/laws/**",
   "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
-  ".pre-commit-config.yaml", "prek.toml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+  ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
-const policyFiles = (cwd) => Effect.map(
-  git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY),
-  (list) => [...new Set(list.split("\0").filter(Boolean))].sort());
+const policyFiles = (cwd) => Effect.gen(function* () {
+  // The project can keep its Git hooks in a folder of any name.
+  const { code, stdout } = yield* exec("git", ["config", "--type=path", "--get", "core.hooksPath"], cwd);
+  const hooks = code === 0 && relative(cwd, resolve(cwd, stdout.trim()));
+  const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY,
+    ...(hooks && hooks !== ".." && !hooks.startsWith("../") ? [`:(top,literal)${hooks}`] : []));
+  return [...new Set(list.split("\0").filter(Boolean))].sort();
+});
 
 // A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
 // only to their descendants. A clone missing a possible withdrawal must not revive the hint.

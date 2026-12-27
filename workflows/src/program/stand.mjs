@@ -7,6 +7,7 @@
 // when an epic built only part of it (`rest`): then the milestone did not fit one epic. Nothing is built again where
 // the stand could not be checked: the project has no script for it, a stack script lacked what no code gives, or QA
 // could not look. What becomes of either is merge.mjs's.
+import { tagOf } from "../engine/keys.mjs";
 import { quoted } from "../engine/exec.mjs";
 import { runLink } from "../engine/links.mjs";
 import { discardCopy } from "../engine/scratch.mjs";
@@ -24,7 +25,7 @@ import { leftByChild, noted, stillAsLeft } from "../runs/checkouts.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { child, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
-import { tagOf, testsToRun } from "./keys.mjs";
+import { testsToRun } from "./keys.mjs";
 import { refsOf, startable } from "./places.mjs";
 import { capture, checkLine } from "./qa.mjs";
 import { bare, prepareStand, prerequisite, printed, runE2E, standDown, standHeads, standThere, upOf } from "./stack.mjs";
@@ -433,8 +434,9 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           next: { k: k + 1, writer: r.writer, reworks, changes: r.changes },
         };
       };
+      // The owner can have mended the commits of a build that did not pass, too. They still decide on it.
+      if (stored?.repos.length && !from.pinned && k === from.k && k > 0) r = yield* accepted(c, r);
       if (stored?.disposition !== "passed") return done();
-      if (!from.pinned && k === from.k && k > 0) r = yield* accepted(c, r);
       if (!looked && (!write || writer)) return done();
       const fit = yield* step.try(`fit-${r.tag}`, { returns: S.Void, retry: READ_RETRY, asks: true }, startable(c, r.stored.repos));
       if (fit.outcome === "failed") {

@@ -6,6 +6,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedIssue } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
+const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { marker } = await import("../../workflows/src/github/gh.mjs");
 const { foundIssue, ownIssue, readRequest, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { issuesMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
@@ -417,4 +418,23 @@ test("a task keeps one issue and its signature whatever people wrote around the 
   loseRecords();
   assert.equal(await madeAs(real, issue, "/keys/ours").run(), task);
   assert.equal([...hub.issues.values()].length, 2);
+});
+
+test("a request for an issue goes out again after a failure of GitHub only while somebody wants the work", async () => {
+  const hub = shop();
+  let closed = false;
+  beginExecution("run");
+  watch("run", url, Effect.gen(function* () { if (closed) return yield* Effect.fail(new Error("closed")); }));
+  try {
+    const { on } = hub;
+    hub.on = (args, go) => args[1] === "create" ? (closed = true, refused("HTTP 503: Service Unavailable")) : on(args, go);
+    const open = () => subIssue("run", cwd, url, task, "Work", "Build it").run();
+    await assert.rejects(open(), /closed/);
+    assert.equal(hub.issues.size, 1);
+    closed = false;
+    hub.on = on;
+    assert.ok(hub.issues.has(await open()));
+  } finally {
+    endExecution("run");
+  }
 });

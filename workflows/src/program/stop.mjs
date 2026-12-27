@@ -1,8 +1,8 @@
 // The first run or an explicit restart owns the chain. The key of a successor that a run of the chain
 // started identifies that chain even before the run has a tag or its predecessor has a start reply.
+import { tagOf } from "../engine/keys.mjs";
 import { runLink } from "../engine/links.mjs";
 import { findRun, PROGRAM, runsOf, startedRuns } from "../runs/runs.mjs";
-import { tagOf } from "./keys.mjs";
 
 const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
   url: Schema.NullOr(Schema.String), hard: Schema.Boolean, command: Schema.optional(Schema.Number),

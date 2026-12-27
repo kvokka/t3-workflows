@@ -99,7 +99,8 @@ test("even when its issue is unavailable, a session whose brief T3 refused leave
   const failed = () => Effect.succeed({ outcome: "failed", reason: "Message exceeds 100 characters PRIVATE-brief" });
   choice = "again"; // no choice of this question
   assert.equal(await persist("build", failed, tell).run(), null);
-  assert.deepEqual(journal.map(([, what]) => what), ["done", "failed", "done", "ask"]);
+  assert.deepEqual(journal.map(([, what]) => what), ["done", "done", "done", "ask"]);
+  assert.match(journal[1][2], /outcome: failed\nreason: .*offline/);
   const stuck = notice("notify-build%2Fstuck-1");
   assert.match(stuck, /Brief too large/);
   assert.doesNotMatch(JSON.stringify([hub.calls, stuck]), /PRIVATE|Message exceeds/);

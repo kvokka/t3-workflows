@@ -73,12 +73,25 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("missing", { ci: "shop-build --check", ciCycles: 5 }), /no progress.*2\/5/);
   const suites = 'echo "test result: ok. 23 passed; 0 failed; 0 ignored"; test -f "$HOME/second" && echo "error: image download" || echo "error: database refused"; touch "$HOME/second"; exit 1';
   await assert.rejects(run("suites", { ci: suites, ciCycles: 5 }), /no progress.*3\/5/);
+  // The names of tests that passed say nothing of the failure.
+  const named = 'for n in 400 401 403 404 410 429; do echo "ok $n - handles errors for HTTP"; echo "test handles::error_$n ... ok"; done; ';
+  const store = 'test -f "$HOME/named" && echo "store: error with an image" || echo "store: error with a table"; touch "$HOME/named"; exit 1';
+  await assert.rejects(run("named", { ci: named + store, ciCycles: 5 }), /no progress.*3\/5/);
+  // Two suites side by side fail in another order the second time.
+  const beside = 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8';
+  await assert.rejects(run("beside", { ci: beside, ciCycles: 5 }), /no progress.*2\/5/);
   // The reporter of Node marks the test that failed, and counts at the end.
   const node = `env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${join(tmp, "flaky.test.mjs")}'`;
+  const handles = `for (const n of [400, 401, 403, 404, 410, 429]) test("handles errors for HTTP " + n, () => {});`;
   writeFileSync(join(tmp, "flaky.test.mjs"), `import { appendFileSync, readFileSync } from "node:fs"; import { test } from "node:test";
     appendFileSync(new URL("tries", import.meta.url), "."); const tries = readFileSync(new URL("tries", import.meta.url), "utf8").length;
-    test("adds tax", () => { if (tries === 1) throw "wrong"; }); test("includes shipping", () => { if (tries === 2) throw "wrong"; });`);
+    ${handles} test("adds tax", () => { if (tries === 1) throw "wrong"; }); test("includes shipping", () => { if (tries === 2) throw "wrong"; });`);
   assert.equal((await run("reporter", { ci: node, ciCycles: 5 })).ciCycles, 3);
+  // The same failure in a random order of the tests, and in another folder each time.
+  writeFileSync(join(tmp, "wrong.test.mjs"), `import { test } from "node:test"; ${handles} test("adds tax", () => { throw "wrong"; });`);
+  const random = `echo . >>"$HOME/seeds"; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec --test-randomize --test-random-seed=$(wc -l <"$HOME/seeds") '${join(tmp, "wrong.test.mjs")}'`;
+  await assert.rejects(run("random", { ci: random, ciCycles: 5 }), /no progress.*2\/5/);
+  await assert.rejects(run("folder", { ci: 'cat "$(TMPDIR= mktemp -d)/prices.json"', ciCycles: 5 }), /no progress.*2\/5/);
 });
 
 test("an unchanged green checkpoint survives the loss of its temporary files, a new check still runs, and asking for CI again is no progress", async () => {

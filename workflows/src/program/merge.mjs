@@ -13,7 +13,7 @@ import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { ancestor, freeIn, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { forward, goingAlong, switchTo } from "../runs/worktrees.mjs";
 import { answersOf, closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home, startable } from "./places.mjs";
@@ -81,6 +81,7 @@ const candidates = (places, branch, epic, merging) =>
       const dirty = current.dirty && !(switched && (yield* goingAlong(path)));
       if (dirty || (!switched && current.branch !== epic.branch))
         return yield* Effect.fail(withAdvice(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
+      if (merging && !switched) yield* freeIn(project, branch, path);
       // Even an unchanged member may have a pending post-checkout hook.
       const accepted = switched && current.head === head;
       pending.push({ project, path, head, switched, accepted });

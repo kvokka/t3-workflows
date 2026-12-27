@@ -1,7 +1,7 @@
 // The look at a program before a run goes on with it: it finds the commits and the repositories the run itself would
 // (`resumeOf`), and moves nothing while it looks.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -11,6 +11,7 @@ import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { comment } = await import("../../workflows/src/github/comments.mjs");
 const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
+const { MARK, markOf } = await import("../../workflows/src/git/holders.mjs");
 const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const { programIssue } = await import("../../workflows/src/program/issue.mjs");
@@ -45,11 +46,17 @@ const product = (t) => {
   // A run asks for an address on GitHub before it opens an issue. Behind this one is the folder.
   writeFileSync(join(dir, "ssh"), `#!/bin/sh\nexec sh -c "$(echo "$2" | sed "s#'/#'${dir}/#")"\n`, { mode: 0o755 });
   for (const [key, value] of Object.entries({ "core.sshCommand": join(dir, "ssh"), "ssh.variant": "simple", "remote.origin.url": "ssh://git@github.com/o/shop.git" })) git(shop, "config", key, value);
-  commands.on = (file, args) => file === "t3" && args.slice(0, 3).join(" ") === "workflow store list" && args[4] === "--json"
-    ? [...records].filter(([key]) => key.startsWith(args[3])).map(([key, value]) => ({ key, value })) : undefined;
+  const runs = []; // the program's, each `{ runId, status, input }`
+  commands.on = (file, args) => {
+    if (file !== "t3") return;
+    const line = args.join(" ");
+    if (line.startsWith("workflow store list ") && args[4] === "--json") return [...records].filter(([key]) => key.startsWith(args[3])).map(([key, value]) => ({ key, value }));
+    if (line.startsWith("workflow list --status ")) return runs.filter((run) => run.status === args[3] && args[5] === "program-p").map((run) => ({ workflow: "program", retired: false, ...run }));
+    if (line.startsWith("workflow show ")) return { run: runs.find((run) => run.runId === args[2]), steps: [] };
+  };
   const refs = () => [shop, api].map((path) => git(path, "show-ref"));
   return {
-    dir, shop, api, hub, refs,
+    dir, shop, api, hub, refs, runs,
     record: (name, sha, path, fields) => hub.comment(issue, recordOf(name, sha, path), fields),
     // What the look finds, having moved no ref and written no record.
     look: async (options) => {
@@ -222,10 +229,52 @@ test("a program whose branch another checkout has is refused before a run, as by
   for (const path of [shop, api]) git(path, "branch", branch);
   for (const path of [shop, api]) git(path, "push", "-q", `${path}.git`, branch);
   git(shop, "switch", "-q", branch);
-  await assert.rejects(look({ issue }), /o\/shop has program\/p, and the program works on it in \S+\/shop\/program-p\. Switch that checkout to another branch/);
+  await assert.rejects(look({ issue }), /o\/shop has program\/p, and the run works on that in \S+\/shop\/program-p\. Switch that checkout to another branch/);
   git(shop, "switch", "-q", "main");
-  git(shop, "worktree", "add", "-q", join(dir, ".t3/worktrees/shop/program-p"), branch);
+  const own = join(dir, ".t3/worktrees/shop/program-p");
+  git(shop, "worktree", "add", "-q", own, branch);
+  await assert.rejects(look({ issue }), /program-p was not created by program\/p\. Put that worktree back, or save your work/);
+  writeFileSync(join(git(own, "rev-parse", "--absolute-git-dir"), MARK), markOf(own, branch));
   assert.equal((await look({ issue })).issue, issue);
+  assert.ok(await resume());
+});
+
+test("a program that an earlier run holds, or whose worktree has work of a person, is refused before a run", async (t) => {
+  const { api, dir, look, record, resume, runs, shop } = product(t);
+  record("platform", head(shop), ".");
+  record("api", head(api), "../api");
+  const own = join(dir, ".t3/worktrees/shop/program-p");
+  git(shop, "worktree", "add", "-qb", branch, own);
+  git(own, "commit", "-q", "--allow-empty", "-m", "docs: plan");
+  writeFileSync(join(git(own, "rev-parse", "--absolute-git-dir"), MARK), markOf(own, branch));
+  git(shop, "push", "-q", `${shop}.git`, branch);
+  const good = async () => assert.equal((await look({ issue })).issue, issue);
+  await good();
+  for (const status of ["running", "waiting", "paused"]) {
+    runs.push({ runId: "earlier", status, input: { issue } });
+    await assert.rejects(look({ issue }), new RegExp(`The program p is still under way: the run earlier is ${status}${status === "paused" ? "\\. Resume it with t3 workflow resume earlier" : "$"}`));
+    // One of another issue only has its id, and T3 goes on with none whose version is gone.
+    runs[0].input.issue = `${issue}0`;
+    await good();
+    runs.splice(0, 1, { runId: "earlier", status, retired: true, input: { issue } });
+    await good();
+    runs.pop();
+  }
+  writeFileSync(join(own, "draft"), "mine");
+  await assert.rejects(look({ issue }), /Expected a clean program\/p in \S+program-p, found 1 uncommitted paths\. Move your work away/);
+  git(own, "switch", "-qc", "milestone/p-m1"); // the next run takes that work into a stash
+  await good();
+  git(own, "switch", "-qc", "personal");
+  await assert.rejects(look({ issue }), /Unexpected branch personal in \S+program-p\. Switch back to program\/p/);
+  rmSync(join(own, "draft"));
+  git(own, "switch", "-q", branch);
+  assert.throws(() => git(own, "-c", "user.name=t", "-c", "user.email=t@example.org", "rebase", "-q", "--exec", "false", "HEAD~1", "--force-rebase"));
+  await assert.rejects(look({ issue }), /Nobody has ended the rebase of program\/p in \S+program-p\. Finish the rebase of program\/p there/);
+  git(own, "rebase", "--abort");
+  renameSync(own, `${own}-away`);
+  await assert.rejects(look({ issue }), /Missing worktree \S+program-p\. Put it back there\. If it is gone for good, run git -C/);
+  renameSync(`${own}-away`, own);
+  await good();
   assert.ok(await resume());
 });
 

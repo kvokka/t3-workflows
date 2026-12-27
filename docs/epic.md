@@ -165,7 +165,8 @@ When one loop needs more rounds, continue it in the worktree of the epic.
 1. Wait until the old epic ended. If its version [retired](follow.md#states), cancel it and each of its loops.
 2. Start a new epic with the same `issue`, `base` and other settings. Give the whole `task` again unless the
    issue contains it.
-3. Describe the earlier work in `begun`. This text goes to the sessions and stays out of GitHub.
+3. Describe the earlier work in `begun`. This text goes to the sessions and stays out of GitHub. A later `/t3 resume` passes
+   it on.
 
    ```json
    {
@@ -198,4 +199,4 @@ Pass these fields as JSON to `t3 workflow start epic`. Give paths in absolute fo
 | `roles` | [The settings](settings.md) | Another client, model, or effort by role. The loops use them too |
 
 Plans, requests and `worktrees` use the short names of `engineering/platform.toml`. The platform repository has the
-name `platform`. The workflows set `parent` and `writers` for each other. Leave them out.
+name `platform`. The workflows set `parent`, `writers`, and `given` for each other. Leave them out.

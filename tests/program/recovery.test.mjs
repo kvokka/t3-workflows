@@ -18,6 +18,8 @@ const { settle } = await import("../../workflows/src/program/merge.mjs");
 const { home, setupOf } = await import("../../workflows/src/program/places.mjs");
 const { syncProgram } = await import("../../workflows/src/program/publish.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { noted } = await import("../../workflows/src/runs/words.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const settings = settingsFrom("", "settings.toml");
@@ -281,19 +283,88 @@ test("a program leaves a branch that somebody rebases, in its own worktree or in
     const at = own ? setup.worktree : theirs, before = git(at, "rev-parse", "HEAD");
     assert.throws(() => execFileSync("git", ["rebase", "-q", "--exec", "false", "--root"], { cwd: at, stdio: "pipe", env: { ...process.env, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" } }));
     const resume = () => resumeOf("p", branch, s.project, "main", issue, [], "next").run();
-    const waits = async (text) => assert.rejects(resume(), ({ message, advice }) => new RegExp(`program/p can't go ahead to its commit on origin, since ${at} has it`).test(message) && text.test(advice));
-    await waits(/Finish the rebase of program\/p there with git -C .* rebase --continue\. To take it back, first copy .* rebase --abort/);
+    const waits = async (text, why = own ? `Nobody has ended the rebase of program/p in ${at}` : `${at} has program/p, and the run works on that in ${setup.worktree}`) =>
+      assert.rejects(resume(), ({ message, advice }) => (assert.equal(message, why), assert.match(advice, text), true));
+    await waits(/^Finish the rebase (?:of program\/p )?there: .* git -C '\S+' rebase --continue\. To take it back, first copy .* rebase --abort/);
     assert.equal(git(s.project, "rev-parse", branch), before);
-    if (own) await assert.rejects(home(at, branch, [], "next").run(), /Finish the rebase of program\/p there with git -C '\S+' rebase --continue\. .* rebase --abort, then run t3 workflow resume next/);
+    if (own) await assert.rejects(home(at, branch, [], "next").run(), /Finish the rebase of program\/p there: .* rebase --abort, then run t3 workflow resume next/);
     git(at, "rebase", "--abort");
     if (!own) {
-      await waits(/^Switch that checkout to another branch, and \S+program-p back to program\/p if that worktree is there$/);
+      await waits(/^Switch that checkout to another branch$/);
       git(theirs, "switch", "-q", "--detach");
       git(setup.worktree, "switch", "-q", branch);
     }
     await resume();
     assert.equal(git(s.project, "rev-parse", branch), next);
   }
+});
+
+// Somebody at work in the folder `theirs`, by the way that Git keeps `branch` for them, with what the advice says and how they end it.
+const author = { GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" };
+const begin = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe", env: { ...process.env, ...author } });
+const stuck = (cwd, ...args) => assert.throws(() => begin(cwd, ...args));
+for (const [what, take, advice, end] of [
+  ["a bisection of it", ({ project, theirs, branch }) => { git(project, "worktree", "add", "-q", theirs, branch); begin(theirs, "bisect", "start", "HEAD", "HEAD~1"); },
+    /^End the bisection there with git -C '\S+theirs' bisect reset\. Then switch that checkout to another branch$/, ({ theirs }) => { begin(theirs, "bisect", "reset"); git(theirs, "switch", "-q", "--detach"); }],
+  ["a rebase of a branch that follows it", ({ project, theirs, branch }) => { git(project, "worktree", "add", "-qb", "feature", theirs, branch); commit(theirs, "feature", "on"); stuck(theirs, "rebase", "-q", "--update-refs", "--exec", "false", "--root"); },
+    /^Finish the rebase there: .* git -C '\S+theirs' rebase --abort\. Then switch that checkout to another branch$/, ({ theirs }) => begin(theirs, "rebase", "--abort")],
+  ["a rebase in a folder that is away", ({ project, theirs, branch }) => { git(project, "worktree", "add", "-q", theirs, branch); stuck(theirs, "rebase", "-q", "--exec", "false", "--root"); renameSync(theirs, `${theirs}-away`); },
+    /^Put that worktree back\. If it is gone for good, run git -C '\S+store' worktree remove --force --force '\S+theirs'$/, ({ theirs }) => { renameSync(`${theirs}-away`, theirs); begin(theirs, "rebase", "--abort"); git(theirs, "switch", "-q", "--detach"); }],
+  ["a second checkout of it", ({ project, theirs, branch, own }) => { git(own, "switch", "-q", branch); git(project, "worktree", "add", "-q", "--force", theirs, branch); },
+    /^Switch that checkout to another branch$/, ({ theirs }) => git(theirs, "switch", "-q", "--detach")],
+]) test(`a program leaves its branch where it is while somebody has ${what}, and goes on once they have ended that`, async () => {
+  const s = store(), branch = "program/p";
+  const { worktree: own } = await setupOf(s.project, branch, "main", "next", undefined, issue).run();
+  const before = commit(own, "notes", "one");
+  git(own, "push", "-q", "origin", branch);
+  const other = join(s.dir, "o", "author");
+  git(s.dir, "clone", "-qb", branch, `${s.project}.git`, other);
+  const next = commit(other, "ROADMAP.md", "# Plan");
+  git(other, "push", "-q", "origin", branch);
+  git(own, "switch", "-q", "--detach");
+  const at = { project: s.project, theirs: join(s.dir, "o", "theirs"), branch, own };
+  take(at);
+  const resume = () => resumeOf("p", branch, s.project, "main", issue, [], "next").run();
+  await assert.rejects(resume(), (cause) => (assert.match(cause.message, /theirs has program\/p, and the run works on that in \S+program-p$/), assert.match(cause.advice, advice), true));
+  assert.equal(git(s.project, "rev-parse", branch), before);
+  assert.equal(existsSync(at.theirs) ? git(at.theirs, "status", "--porcelain") : "", "");
+  end(at);
+  await resume();
+  assert.equal(git(s.project, "rev-parse", branch), next);
+});
+
+test("the draft of a stopped milestone stays where it is while the main checkout has the program's branch, and goes to a stash after that", async () => {
+  const s = store(), branch = "program/p", build = "milestone/p-m1";
+  const { worktree } = await setupOf(s.project, branch, "main", "next", undefined, issue).run();
+  git(worktree, "switch", "-qc", build);
+  writeFileSync(join(worktree, "draft"), "work");
+  git(s.project, "switch", "-q", branch);
+  const back = () => home(worktree, branch, [build], "next").run();
+  await assert.rejects(back(), /o\/store has program\/p, and the run works on that in \S+program-p\. Switch that checkout to another branch, then run t3 workflow resume next/);
+  assert.deepEqual([readFileSync(join(worktree, "draft"), "utf8"), git(worktree, "stash", "list")], ["work", ""]);
+  git(s.project, "switch", "-q", "main");
+  await back();
+  assert.equal(git(worktree, "show", "stash^3:draft"), "work");
+});
+
+test("what Git ignored by a rule that came with a rebase goes into no stash once a person has taken that back", async () => {
+  const s = store(), branch = "program/p", build = "milestone/p-m1";
+  const { worktree } = await setupOf(s.project, branch, "main", "next", undefined, issue).run();
+  git(worktree, "switch", "-qc", "rules");
+  writeFileSync(join(worktree, ".gitignore"), "*.local\n");
+  git(worktree, "add", ".gitignore");
+  commit(worktree, "cart", "theirs");
+  git(worktree, "switch", "-qc", build, branch);
+  commit(worktree, "cart", "ours");
+  await noted("one", { worktree, branch: build }, await tree(worktree).run()).run();
+  stuck(worktree, "rebase", "-q", "rules");
+  writeFileSync(join(worktree, "draft.local"), "private");
+  const back = () => home(worktree, branch, [build], "next").run();
+  const { message } = await back().then(assert.fail, (cause) => cause);
+  const [, abort] = /To take it back, first copy what you need from there, since Git resets each changed file, .*Then run (git -C '\S+' rebase --abort)/.exec(message) ?? assert.fail(message);
+  execFileSync("sh", ["-ec", abort], { stdio: "pipe" });
+  await assert.rejects(back(), /Git ignored draft\.local in \S+program-p, and the rule for that has gone/);
+  assert.deepEqual([readFileSync(join(worktree, "draft.local"), "utf8"), git(worktree, "stash", "list")], ["private", ""]);
 });
 
 test("starting records that are damaged, name another place or are missing for an existing branch stop the recovery", async () => {

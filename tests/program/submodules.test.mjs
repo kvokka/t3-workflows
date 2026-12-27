@@ -308,3 +308,47 @@ test("a commit in a submodule waits for its author also beside a draft, and the 
     assert.match(git(own, "branch", "--contains", head), /left-/);
   }
 });
+
+test("a submodule stays where it is while a person rebases in it, and while a file there waits for them after its hook had failed", async (t) => {
+  const { s, own, at } = parted(t, () => {});
+  const back = () => home(s.root, PROGRAM, [at.stored.branch], "next").run();
+  git(own, "switch", "-qc", "personal");
+  commit(own, "private");
+  const head = git(own, "rev-parse", "HEAD");
+  s.git("commit", "-qam", "feat: take it");
+  execFileSync("git", ["-c", "sequence.editor=sed -i 1s/pick/edit/", "-c", "user.name=t", "-c", "user.email=t@example.org", "rebase", "-qi", "HEAD~1"], { cwd: own, stdio: "pipe" });
+  await assert.rejects(back(), /Nobody has ended the rebase in the submodule part of \S+\. Finish the rebase there: .* git -C '\S+part' rebase --continue\./);
+  assert.equal(git(own, "rev-parse", "HEAD"), head);
+  git(own, "rebase", "--quit");
+  git(own, "switch", "-q", "personal");
+  const hook = join(git(own, "rev-parse", "--absolute-git-dir"), "hooks/post-checkout");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+  await assert.rejects(back(), /git checkout of the submodule/);
+  writeFileSync(hook, "#!/bin/sh\ngit show HEAD:work >work\n", { mode: 0o755 });
+  writeFileSync(join(own, "work"), "mine");
+  await assert.rejects(back(), /The submodule part in \S+ has uncommitted changes\. Commit them there or move them away/);
+  assert.equal(readFileSync(join(own, "work"), "utf8"), "mine");
+  git(own, "restore", "work");
+  await back();
+  assert.deepEqual([s.git("status", "--porcelain"), git(own, "rev-parse", "personal")], ["", head]);
+});
+
+test("a drop asks nobody about a commit of a submodule that a merge alone names", async (t) => {
+  const { s, own, at, go } = parted(t, () => {});
+  const ours = git(own, "rev-parse", "HEAD");
+  s.git("switch", "-qc", "beside", `${at.stored.branch}~1`);
+  git(own, "switch", "-q", "--detach", `${ours}~1`);
+  commit(own, "three");
+  s.git("commit", "-qam", "feat: move the part elsewhere");
+  s.git("switch", "-q", at.stored.branch);
+  assert.throws(() => s.git("merge", "-q", "beside"));
+  git(own, "switch", "-q", "--detach", ours);
+  commit(own, "both");
+  const head = git(own, "rev-parse", "HEAD");
+  s.git("add", "part");
+  s.git("commit", "-qm", "feat: merge both");
+  at.stored.repos[0].head = s.git("rev-parse", "HEAD");
+  assert.equal(await go(), "drop");
+  assert.equal(git(own, "rev-parse", `refs/t3-workflows/${head}`), head);
+});

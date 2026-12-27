@@ -68,6 +68,8 @@ const FIELDS = { 1: 8, u: 10, "?": 1 }; // those before the path, by the kind of
 export const changedIn = (stdout) => {
   return stdout.split("\0").filter((row) => Object.hasOwn(FIELDS, row[0])).map((row) => ({ row, path: row.split(" ").slice(FIELDS[row[0]]).join(" ") }));
 };
+// A submodule at another commit, with no change of its own.
+export const movedAlone = ({ row }) => /^1 \.M SC\.\. /.test(row);
 export const textOf = (bytes) => Buffer.from(bytes, "latin1").toString();
 export const stateOf = (stdout, cwd) => {
   const [head, branch] = ["# branch.oid ", "# branch.head "].map((name) => stdout.split("\0").find((row) => row.startsWith(name))?.slice(name.length));

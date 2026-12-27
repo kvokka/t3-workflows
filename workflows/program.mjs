@@ -7,7 +7,6 @@
 //
 // How it works and its input: docs/program.md.
 import { exec } from "./src/engine/exec.mjs";
-import { wanted } from "./src/engine/executions.mjs";
 import { cancellation, forgetAddress, publicStep } from "./src/engine/links.mjs";
 import { notify, pendingNotice } from "./src/engine/notices.mjs";
 import { forPeople } from "./src/engine/secrets.mjs";
@@ -19,7 +18,7 @@ import { marker } from "./src/github/gh.mjs";
 import { abandon, isClosed, sign, watchIssue } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
-import { recordRestart, remember } from "./src/github/saved-input.mjs";
+import { keepInput, recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
 import { architect } from "./src/program/architect.mjs";
 import { buildOf } from "./src/program/build.mjs";
@@ -112,6 +111,8 @@ export default workflow(
         yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       });
+      // This machine or GitHub can lack something, and the next run needs the input all the same.
+      if (input.issue && !input.chain) yield* keepInput("keep-request", { workflow: PROGRAM, id, run: run.id, issue: input.issue }, ProgramInput, input);
       const host = yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: true, pushes: true, identity }));
       if (host.outcome === "failed") return yield* refuse(input.issue, host.reason, publicStep(run.id, "host", "This machine lacks something the program needs"));
       const left = input.milestones ?? 10;
@@ -186,7 +187,7 @@ export default workflow(
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "stand", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
       );
-      const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, setup: null };
+      const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, goalFile: name?.file, setup: null };
       const { tell, status, publish, land, end, endIfClosed, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
@@ -250,7 +251,7 @@ export default workflow(
       const ticket = yield* step(
         `gh-milestone-${n}`,
         { returns: S.NullOr(S.String) },
-        Effect.andThen(wanted(run.id), milestoneIssue(
+        milestoneIssue(
           run.id,
           input.project,
           issue,
@@ -258,7 +259,7 @@ export default workflow(
           `Milestone ${n}: ${milestone.title}`,
           `${milestone.task}\n\nMilestone ${n} of the program \`${id}\`, ${issue}.` +
             (before ? `\n\nThe milestone before it, ${before.issue}, was built in part and left out: ${before.rest}` : ""),
-        )),
+        ),
       );
       if (ticket === null)
         return yield* end(

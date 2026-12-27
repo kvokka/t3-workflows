@@ -152,7 +152,7 @@ export const architect = (c) =>
           const said = `Milestone ${n} is still open at ${again.ticket}. Plan it again, including verification of any work already on ${branch}.${restore}`;
           return back(last, said, said);
         }
-        if (!draft.done && !prd) return {};
+        if (!draft.done && !prd && !c.goalFile) return {};
         const there = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, creator: branch }, files.heads[repo]))));
         const reaches = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY, asks: true }, unlessMoved(there, checkGoal(c, draft, files.heads)));
         if (reaches.outcome === "failed") return back(last, `The workflow refused this plan. ${reaches.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));

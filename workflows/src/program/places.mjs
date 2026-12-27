@@ -6,13 +6,13 @@ import { git, gitAfter, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
-import { checkRoadmap, goalFile } from "../project/goal.mjs";
+import { checkRoadmap, goalStands } from "../project/goal.mjs";
 import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { askingAway, forgetWord, ignoredBefore, noted, stashed, stashName } from "../runs/checkouts.mjs";
-import { asLeft, onBranch, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
+import { asLeft, freeIn, onBranch, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo, takeAlong } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
@@ -44,6 +44,7 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
       yield* asked(takeAlong(path)); // a stop can come between the switch and that
       current = yield* tree(path);
     }
+    if (current.branch !== branch) yield* asLeft(id, freeIn(path, branch, path)); // the work there stays until the switch can come
     for (const build of builds) yield* check(build, current);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
@@ -73,8 +74,8 @@ export const checkMap = ({ project, base }, head, setup, branch) => tryPromise(a
 export const startable = (c, repos) => Effect.gen(function* () {
   const { places } = c.setup, { head } = repos.find((r) => r.repo === PLATFORM);
   if (yield* git(places[PLATFORM], "diff", "--name-only", `refs/heads/${c.branch}`, head, "--", MAP)) yield* checkMap(c.input, head, c.setup, c.branch);
-  const goal = (at) => tryPromise(() => goalFile(c.input.project, c.input.goal, at));
-  if ((yield* goal(`refs/heads/${c.branch}`)) && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} is gone at ${head}, and the program has not reached that goal`));
+  const goal = (at) => tryPromise(() => goalStands(c.input.project, c.input.goal, at));
+  if ((yield* goal(`refs/heads/${c.branch}`)) && !(yield* goal(head))) return yield* Effect.fail(new Error(`${c.input.goal} has no text at ${head}, and the program has not reached that goal`));
   yield* tryPromise(() => checkGates(Object.fromEntries(repos.map((r) => [r.repo, { path: places[r.repo], base: r.head }]))));
 });
 

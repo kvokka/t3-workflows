@@ -142,4 +142,10 @@ test("a hint of a member without a copy of its platform ends with the next commi
   assert.equal(await recall(session("moved")), "(none)");
   tip("1");
   assert.match(await recall(session("back")), /acceptance/);
+  // Its sessions read the platform there in an epic too, whatever the epic changed in its own checkout of it.
+  const copy = repo("copy");
+  const inEpic = (id) => session(id, { parent: { epic: { platform: copy } } });
+  assert.match(await recall(inEpic("epic")), /acceptance/);
+  tip("2");
+  assert.equal(await recall(inEpic("epic moved")), "(none)");
 });

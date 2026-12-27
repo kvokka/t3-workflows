@@ -10,6 +10,7 @@ import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.
 
 after(cleanup);
 const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { planAnswersOf } = await import("../../workflows/src/epic/schema.mjs");
 const { buildOf } = await import("../../workflows/src/program/build.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
@@ -87,6 +88,34 @@ test("an epic that goes on from another one and ends before it begins leaves the
   const { stored } = await buildOf({ input: { project }, settings, setup: { loop: false, worktree: project, places: { platform: project }, repos: {}, left: null }, branch: "main", run: { id: "parent" }, id: "p", m: "m1", n: 1,
     issue: p.issue, ticket: p.issue, milestone: { title: "Export", task: "Export", heads: {} }, prompts: { task: "{{task}}" } })("/qa2", "Repair it", { built: { runId: "first" }, stored: { branch: "epic/first", repos: [built] } }).run();
   assert.deepEqual([stored.disposition, stored.branch, stored.repos], ["stopped", "epic/first", [built]]);
+});
+
+test("each epic that builds a milestone again gets what the owner told the ones before it, once, and where their loops stood", async () => {
+  const p = product();
+  const { project } = p;
+  provenTo(project, "main");
+  const settings = settingsFrom("", "settings.toml");
+  const inputs = [], names = ["first", "second", "third"];
+  T3.start = fakeStart(async ({ name: workflow }, input, { key }) => {
+    const id = names[inputs.push(input) - 1], branch = `epic/${id}`;
+    git(project, "switch", "-qc", branch);
+    git(project, "commit", "-q", "--allow-empty", "-m", "feat: built");
+    p.runs.push({ id, title: "Built", workflow, key, status: "completed", endedAt: "now" });
+    await planAnswersOf(id).keep("plan-1", `Keep the columns of ${id}.`).run();
+    records.set(`run-results/${id}`, { disposition: "passed", outcome: "built", branch, summary: "Built",
+      repos: [{ repo: "platform", path: project, worktree: project, head: git(project, "rev-parse", "HEAD"), issue: null, pull: null }] });
+    commands.runs[id] = { run: { runId: id, workflow, status: "completed", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
+    return { runId: id };
+  });
+  const left = { common: "Before this run.", repos: { platform: "A stash" }, planAnswers: "Keep the header." };
+  const build = buildOf({ input: { project }, settings, setup: { loop: false, worktree: project, places: { platform: project }, repos: {}, left }, branch: "main", run: { id: "parent" }, id: "p", m: "m1", n: 1,
+    issue: p.issue, ticket: p.issue, milestone: { title: "Export", task: "Export", heads: {} }, prompts: { task: "{{task}}" } });
+  const one = await build("").run();
+  const two = await build("/qa1", "Repair it", one).run();
+  await build("/qa2", "Repair it", two).run();
+  assert.deepEqual(inputs.map(({ begun }) => begun.planAnswers.split("\n")),
+    [["Keep the header."], ["Keep the header.", "Keep the columns of first."], ["Keep the header.", "Keep the columns of first.", "Keep the columns of second."]]);
+  for (const { begun } of inputs) assert.deepEqual([begun.common.startsWith("Before this run."), begun.repos.platform], [true, "A stash"]);
 });
 
 test("nothing of a program's branch goes to origin beside what the run accepted: neither the commit of a person nor a refused one of the architect", async () => {

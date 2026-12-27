@@ -7,6 +7,7 @@ import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
 const { epicChanges, programChanges } = await import("../../workflows/src/planning/changes.mjs");
+const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
 const { dir, repo, cleanup } = sandbox("changes");
 after(cleanup);
 
@@ -52,6 +53,33 @@ test("planning may commit the documents the repositories share, a program its ro
   }
   // The platform's own loop reviews everything since the epic began.
   assert.equal(await ofEpic("platform"), "");
+});
+
+test("whoever plans can put the text of the start back into an empty goal, and no other text", async () => {
+  write("PRD.md", "\n");
+  const from = commit();
+  write("PRD.md", "# Another");
+  commit();
+  assert.match(await ofProgram({ prd: true, from }), /^Planning changed PRD\.md\./);
+  write("PRD.md", files["PRD.md"]);
+  commit();
+  assert.equal(await ofProgram({ prd: true, from }), "");
+});
+
+test("the file of a goal keeps its text while the program goes on, also where planning may change that file", async () => {
+  const goal = "engineering/map.md";
+  const said = async (goalFile = goal) => (await checkGoal({ input: { project: path, goal }, branch: "main", setup: { worktree: path, heads: { platform: base } }, goalFile }, { done: false },
+    { platform: git(path, "rev-parse", "HEAD") }).run().then((none) => none, ({ message }) => message));
+  write(goal, "A clearer map.");
+  commit();
+  assert.equal(await said(), null);
+  for (const change of [() => git(path, "mv", goal, "engineering/plan.md"), () => write(goal, " \n")]) {
+    git(path, "reset", "-q", "--hard", base);
+    change();
+    commit();
+    assert.match(await said(), /Restore the open goal in engineering\/map\.md before planning more work/);
+    assert.equal(await said(null), null); // a goal in words can look like the name of a file
+  }
 });
 
 test("a link, an executable and a file moved to a document's name are no documents of planning", async () => {

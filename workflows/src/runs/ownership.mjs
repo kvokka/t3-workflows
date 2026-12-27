@@ -1,15 +1,16 @@
 // A paused run keeps its checkout. A T3 pool alone returns the slot on pause and on
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { afterOthers, exec, quoted, traceOf } from "../engine/exec.mjs";
+import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
+import { bearsMark, endOf, heldFrom } from "../git/holders.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
 import { besideCommits, git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
-import { noted } from "./words.mjs";
+import { keepIgnored, noted } from "./words.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
@@ -34,24 +35,20 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
   return common;
 });
 
-// A claim allows a writer in a borrowed tree too. So whoever makes a worktree leaves a proof of it in Git's private folder
-// for this checkout: `markOf` in the file `MARK` there. Removing and recreating the checkout loses that proof.
-export const MARK = "t3-workflow";
-export const markOf = (path, creator) => `${creator}\n${path}`;
 // Git's private folder for this checkout, once nothing works there any more: neither a post-checkout hook nor a script that
 // outlived its worker. What a caller sees of the checkout after that is no half of something.
 export const privateDir = (path) => Effect.flatMap(Effect.andThen(placeAt(path), afterOthers(path, "git", ["rev-parse", "--absolute-git-dir"])), ({ code, stdout, out }) =>
   code === 0 ? Effect.succeed(stdout.replace(/\n$/, "")) : Effect.fail(noRepository(out)
     ? lost(`${path} is no worktree any more`, "Put the one of the run back") : new Error(`git rev-parse in ${path}: ${out.trim()}`)));
 export const madeFor = (path, creator) => Effect.gen(function* () {
-  const file = join(yield* privateDir(path), MARK);
-  return yield* tryPromise(async () => (await readFile(file, "utf8").catch(optional)) === markOf(path, creator));
+  const dir = yield* privateDir(path);
+  return yield* tryPromise(() => bearsMark(dir, path, creator));
 });
 // For the `check` of a script that had to wait for its turn: whether the checkout is still the same one (`creator`) and as the run
 // saw it. The shell of the script has the lock by then, so this doesn't wait for it.
 export const stillHere = ({ worktree, creator }, seen, id) => async () => {
   const dir = creator && (await read(worktree, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, "");
-  if (creator && (await readFile(join(dir, MARK), "utf8").catch(optional)) !== markOf(worktree, creator))
+  if (creator && !await bearsMark(dir, worktree, creator))
     throw forPerson(new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then run t3 workflow resume ${id}`));
   await stillAt(worktree, seen, id)();
 };
@@ -64,7 +61,7 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
-export const rebasing = (worktree, branch) => Effect.gen(function* () {
+const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
     const file = yield* git(worktree, "rev-parse", "--path-format=absolute", "--git-path", `${state}/head-name`);
     if ((yield* tryPromise(() => readFile(file, "utf8").catch(optional)))?.trim() === `refs/heads/${branch}`) return true;
@@ -73,11 +70,15 @@ export const rebasing = (worktree, branch) => Effect.gen(function* () {
 });
 // How a person gets the checkout there back to `branch`, the first of `branches`, where one of them can be in a rebase.
 export const wayBack = (worktree, branches) => Effect.gen(function* () {
-  for (const branch of branches) if (yield* rebasing(worktree, branch))
-    return `Finish the rebase of ${branch} there with git -C ${quoted(worktree)} rebase --continue. To take it back, first copy the files you need that Git ignores there, ` +
-      `since Git can write over them or show them as new ones. Then run git -C ${quoted(worktree)} rebase --abort`;
+  for (const branch of branches) if (yield* rebasing(worktree, branch)) {
+    yield* keepIgnored(worktree, branch); // the rule for a file can go with the rebase
+    return endOf("rebase", worktree, branch);
+  }
   return branches.length > 1 ? "Switch back" : `Switch back to ${branches[0]}`;
 });
+
+// Fails while the worktree `own` can't get `branch`, before anything there changes for it (`heldFrom`).
+export const freeIn = (repo, branch, own) => Effect.flatMap(tryPromise(() => heldFrom(repo, branch, own)), (held) => held ? Effect.fail(withAdvice(held.why, held.advice)) : Effect.void);
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
 // worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. With

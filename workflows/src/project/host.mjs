@@ -5,6 +5,7 @@ import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
+import { checkPushAddress } from "./platform.mjs";
 import { call, checkPrograms } from "./programs.mjs";
 
 // Whom Git names as the author of a commit in `path`.
@@ -28,7 +29,7 @@ export const checkPush = async (path, tries = 1) => {
   const { code, stderr } = await call("sh", ["-c", 'exec timeout --verbose --kill-after=10 "$@"', "sh",
     String(SECONDS), "git", "push", "--dry-run", "--no-follow-tags", "origin", `HEAD:${REF}`],
   { cwd: path, timeout: 0, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  if (code === 0) return;
+  if (code === 0) return checkPushAddress(path);
   const lines = stderr.split("\n").filter((line) => line.trim());
   if (code === 124 || code === 137) throw new Error(`A push from ${path} to its origin takes longer than the ${SECONDS} seconds a run gives it, its pre-push hook included`);
   // Git says of a failure of SSH no more than that it could not read.

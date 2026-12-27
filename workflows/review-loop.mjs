@@ -261,13 +261,18 @@ export default workflow(
         issue: input.issue,
         thread: input.thread,
         where,
+        briefed: true, // each brief has all answers
         heard: (name, word) => {
           answers.push(`### The owner, after a session of ${who} gave no result\n${word}`);
           return keep(name);
         },
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
-      const endIfClosed = (name) => root ? Effect.flatMap(isClosed(name, input.project, root), (yes) => yes ? end("", setup) : Effect.void) : Effect.void;
+      // `now`: the worktree, where a phase knows a newer state of it.
+      const endIfClosed = (name, now) => root ? Effect.flatMap(isClosed(name, input.project, root), (yes) => {
+        if (yes) at = now ?? at;
+        return yes ? end("", setup) : Effect.void;
+      }) : Effect.void;
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +

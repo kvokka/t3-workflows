@@ -1,7 +1,7 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { lookingAgain } from "../engine/network.mjs";
-import { watch } from "../engine/executions.mjs";
+import { wanted, watch } from "../engine/executions.mjs";
 import { forPerson, READ_RETRY, step } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
@@ -36,7 +36,9 @@ export const closedNow = (cwd, issue) => Effect.map(anywhere(cwd, STATE_OF, issu
 export const isClosed = (name, cwd, issue) => Effect.map(step.try(name, { returns: S.Boolean, retry: READ_RETRY }, closedNow(cwd, issue)), ({ value }) => value === true);
 // The same for whatever the run `id` begins from here on, also in a step that had to wait for a person (`wanted`).
 export const watchIssue = (id, cwd, issue) => watch(id, issue, Effect.flatMap(Effect.orElseSucceed(closedNow(cwd, issue), () => false), (closed) => closed
-  ? Effect.fail(forPerson(new Error(`Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`))) : Effect.void));
+  ? Effect.fail(Object.assign(forPerson(new Error(`Somebody closed ${issue}, which ends the work on it. Open it again, then run t3 workflow resume ${id}. To give the run up, run t3 workflow cancel ${id}`)), { closed: true })) : Effect.void));
+// For a `step.try` whose write waits for such a person, while the run goes on after any other failure (`asks`).
+export const endsWork = (cause) => !!cause?.closed;
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
@@ -205,6 +207,7 @@ const ATTACH = `mutation($parent: ID!, $child: ID!) {
 // made of them since stays, also when the step runs again. Gives its address.
 export const subIssue = (run, cwd, parent, mark, title, body) =>
   lookingAgain(Effect.gen(function* () {
+    yield* wanted(run);
     const words = { title: title.slice(0, 200).trim(), body: marked(body, mark) };
     const held = yield* issueUnder(run, cwd, mark, words.title, body);
     const { url } = held;
