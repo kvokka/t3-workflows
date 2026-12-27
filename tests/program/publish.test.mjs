@@ -144,7 +144,7 @@ test("a hook that leaves an edit at the switch stops the merge there, and one at
   assert.equal(git(api, "rev-parse", branch), s.initial.bases.api);
   s.hook("post-checkout");
   rmSync(join(api, "dirty"));
-  s.hook("post-checkout", `test "$(git rev-parse HEAD)" != ${s.heads.api} || touch dirty`);
+  s.hook("post-merge", "touch dirty");
   await assert.rejects(s.settle(), /1 uncommitted paths/);
   assert.equal(git(api, "rev-parse", branch), s.heads.api);
   assert.ok(!s.published("platform"));

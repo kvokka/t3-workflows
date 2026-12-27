@@ -5,10 +5,10 @@ import { basename, join } from "node:path";
 import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { isAncestor, optional } from "../git/read.mjs";
+import { changedIn, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
-import { git, gitRegistering, hasBranch, newerPath, stillFit, tree } from "../git/tree.mjs";
+import { git, gitAfter, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { forgetWord, noted } from "./checkouts.mjs";
 import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
@@ -32,6 +32,13 @@ const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(funct
   if (result.code) return yield* Effect.fail(new Error(`git worktree add ${path} exited ${result.code}: ${result.out.trim()}`));
 });
 
+// Git leaves the folder of a submodule at its commit when the checkout goes to another one, and shows that as a change. This takes each one along that is
+// there and has no other change. Git can do that itself, but not in a linked worktree.
+export const takeAlong = (path) => Effect.gen(function* () {
+  const moved = changedIn(yield* tryPromise(() => statusIn(path))).filter(({ row }) => /^1 \.M SC\.\. /.test(row)).map((one) => textOf(one.path));
+  if (moved.length) yield* git(path, "submodule", "update", "--no-fetch", "--checkout", "--recursive", "--", ...moved);
+});
+
 // A checkout hook runs after Git moves HEAD. Keep the pending flag in this
 // checkout's private directory until Git exits successfully, under the same lock.
 // `creator`: who made the worktree, undefined for one that a person lent. Another worktree in its place stays on its branch.
@@ -46,21 +53,19 @@ export const switchTo = (path, branch, from, creator) => Effect.gen(function* ()
     test "$current" = "$2" || { echo "Expected $2, found $current" >&2; exit 1; }
     if test "$current" != "$1" || test -d "$pending"; then
       mkdir -p "$pending"
-      ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore --recurse-submodules "$1"
+      ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore "$1"
       rmdir "$pending"
     fi
-  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`, true), shared: { path: common, reads: true } });
+  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`, "after"), shared: { path: common, reads: true } });
   if (result.refusal) return yield* Effect.fail(result.refusal);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
+  yield* takeAlong(path);
   return yield* onBranch({ worktree: path, branch, clean: true });
 });
 
-// Moves the checked-out `branch` ahead to the commit `to`, where the run `id` has seen the checkout as `seen`. A fast-forward by `git merge` would leave each
-// submodule where it is, and Git would show that as a change.
-export const forward = (path, branch, to, { seen, id }) => gitRegistering({ reads: true, hooks: true, check: stillFit(path, seen, id, async () => {
-  if (!await isAncestor(path, seen.head, to)) throw new Error(`${branch} in ${path} at ${seen.head} can't move ahead to ${to}`);
-  await beforeMove(path, to, true);
-}) }, path, path, "switch", "--no-overwrite-ignore", "--recurse-submodules", "-C", branch, to);
+// Moves the checked-out branch ahead to the commit `to`, where the run `id` has seen the checkout as `seen`.
+export const forward = (path, to, { seen, id }) => Effect.andThen(
+  gitAfter({ seen, id, check: () => beforeMove(path, to, "after") }, path, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(path));
 
 // Who the mark of a worktree names. An epic has its whole id there, since the branch has only the beginning.
 const creatorOf = (branch, { id }) => branch.startsWith("epic/") ? `epic/${id}` : branch;

@@ -258,14 +258,15 @@ export const beforeRemoval = async (cwd) => {
   }
 };
 
-// Before a clean checkout goes to the tree or commit `to`. `along`: Git moves each submodule along, and writes over what that ignores. By default
+// Before a clean checkout goes to the tree or commit `to`. `along`: `true` where Git moves each submodule along, and writes over what that ignores, or
+// "after" where an update of those with another commit follows (`takeAlong` in runs/worktrees.mjs). By default
 // the setting of a person says so. It holds for the submodules of a submodule too.
 export const beforeMove = async (cwd, to, along) => {
   await nothingBegun(cwd);
   const changes = fields(await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD", to, "--"]));
   await nothingHidden(cwd, "hS", new Set(changes.filter((_, i) => i % 2)));
   const known = new Set(await indexOf(cwd));
-  const recurses = along ?? (await bytesOf(cwd, ["config", "--type=bool", "--get", "submodule.recurse"], { most: 1 })).trim() === "true";
+  const recurses = along === true || (await bytesOf(cwd, ["config", "--type=bool", "--get", "submodule.recurse"], { most: 1 })).trim() === "true";
   const fails = (path, advice) => refuse(`Git would write over ${nameOf(path)} in ${cwd}, and has no copy of it`, advice);
   for (let i = 0; i < changes.length; i += 2) {
     const [before, after, , commit] = changes[i].slice(1).split(" ");
@@ -275,11 +276,11 @@ export const beforeMove = async (cwd, to, along) => {
       // Git leaves the folder of a submodule alone, unless a file comes to its place.
       if (after !== SUBMODULE && after !== ABSENT) {
         if (names.length) fails(path, EMPTIED);
-      } else if (recurses && names.includes(".git")) {
+      } else if ((recurses || (along && after !== ABSENT)) && names.includes(".git")) {
         const at = placeOf(cwd, path).toString();
         const target = after === ABSENT ? (await bytesOf(at, ["hash-object", "-t", "tree", "--stdin"], { input: "" })).trim() : commit; // a tree without a file
         // Without that commit Git itself refuses.
-        if (after === ABSENT || await bytesOf(at, ["cat-file", "-e", commit]).then(() => true, () => false)) await beforeMove(at, target, true);
+        if (after === ABSENT || await bytesOf(at, ["cat-file", "-e", commit]).then(() => true, () => false)) await beforeMove(at, target, recurses || along);
       }
       continue;
     }
@@ -293,5 +294,5 @@ export const beforeMerge = async (cwd, from) => {
   // A conflict gives the exit code 1 as well, and the merge then writes the files of this tree too.
   const [merged] = (await bytesOf(cwd, ["merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", from], { most: 1 })).split("\0");
   if (!merged) throw new Error(`Git can't merge ${from} in ${cwd}`);
-  await beforeMove(cwd, merged);
+  await beforeMove(cwd, merged, "after");
 };

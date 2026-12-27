@@ -11,6 +11,7 @@ import { stillAsLeft } from "../runs/checkouts.mjs";
 import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
+import { takeAlong } from "../runs/worktrees.mjs";
 import { begunFor } from "../sessions/brief.mjs";
 import { builtOf, loopBranch, LoopIntent, milestonePlan, tagOf } from "./keys.mjs";
 
@@ -39,9 +40,11 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from, true)) }, path, path, "switch", "--no-overwrite-ignore", "--recurse-submodules", ...(exists ? [name] : ["-c", name, from]));
+    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from, "after")) }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
+    yield* takeAlong(path);
     const seen = yield* onBranch({ worktree: path, branch: name, clean: true });
     if (exists) yield* gitAfter({ seen, id: parent, check: () => beforeMerge(path, from) }, path, "merge", "--no-overwrite-ignore", "--no-edit", from);
+    if (exists) yield* takeAlong(path);
     const commits = yield* git(path, "rev-list", "--count", `${from}..${name}`);
     // What was not committed on it went to a stash named after it (`home` of places.mjs).
     const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));

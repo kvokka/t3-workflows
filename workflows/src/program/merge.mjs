@@ -99,7 +99,7 @@ const mergeOf = (id, input, setup, branch, epic) =>
       yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
-      if (!accepted) yield* forward(path, branch, head, { seen, id });
+      if (!accepted) yield* forward(path, head, { seen, id });
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;

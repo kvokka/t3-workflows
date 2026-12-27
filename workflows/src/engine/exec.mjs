@@ -100,11 +100,11 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended, sha
 // A command of the workflow itself. A transfer, a checkout and a commit with hooks get more time than a local read, and so
 // does a wait for a lock. A shell runs a checkout under such a lock.
 export const execSeconds = (file, args) => ["gh", "flock", "sh"].includes(file) || (file === "git" &&
-  ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "commit", "merge"].includes(args[0])) ? 600 : 60;
+  ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "submodule", "commit", "merge"].includes(args[0])) ? 600 : 60;
 // `check()`: as `runScript` takes it. What it threw comes back as `refusal`, and the command never began then. `shared`: as `writer` takes it, for
 // a command whose `check` has to come after that lock too.
 export const exec = (file, args, cwd, env, lock, { encoding, check, shared } = {}) => Effect.promise(async () => {
-  const writes = check || (file === "git" && (["add", "commit", "merge", "rm", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push")));
+  const writes = check || (file === "git" && (["add", "commit", "merge", "rm", "submodule", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push")));
   const seconds = execSeconds(file, args);
   const turn = check && turnOf(check);
   const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env }, { ...turn, shared })

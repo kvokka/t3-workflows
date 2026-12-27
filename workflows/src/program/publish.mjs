@@ -74,7 +74,7 @@ const advance = (path, branch, self, tip, local) =>
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       const seen = yield* onBranch({ worktree: cwd, branch, clean: true }, local);
-      yield* forward(cwd, branch, tip, { seen, id: self });
+      yield* forward(cwd, tip, { seen, id: self });
     }
   });
 

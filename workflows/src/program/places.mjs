@@ -13,7 +13,7 @@ import { checkGates, gateIn } from "../project/scripts.mjs";
 import { askingAway, forgetWord, ignoredBefore, noted, stashed, stashName } from "../runs/checkouts.mjs";
 import { asLeft, onBranch, verifyMade, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
-import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
+import { prepareWorktree, switchTo, takeAlong } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { beforeTaking, leftOf } from "./left.mjs";
@@ -36,7 +36,11 @@ export const shelve = (path, current, id) =>
 export const home = (path, branch, builds, id, check = () => Effect.void) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
-    const current = yield* tree(path);
+    let current = yield* tree(path);
+    if (current.branch === branch && current.dirty) {
+      yield* takeAlong(path); // a stop can come between the switch and that
+      current = yield* tree(path);
+    }
     for (const build of builds) yield* check(build, current);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
