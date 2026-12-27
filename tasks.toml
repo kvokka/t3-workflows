@@ -3,11 +3,7 @@ description = "Install the packages of the checks and of the workflows, and the 
 run = [
   "npm ci --ignore-scripts",
   "npm ci --ignore-scripts --prefix workflows",
-  # A hooks path of the machine already hands both stages to prek.
-  "git config core.hooksPath > /dev/null || prek install",
-  """for hook in pre-commit commit-msg; do
-  git hook list "$hook" > /dev/null 2>&1 || test -x "$(git rev-parse --git-path hooks)/$hook" || { echo "The hooks folder $(git rev-parse --git-path hooks) has no $hook. Call prek from there, or unset core.hooksPath and run this again." >&2; exit 1; }
-done""",
+  "tests/hooks.sh",
   "prek prepare-hooks",
 ]
 

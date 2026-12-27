@@ -23,7 +23,8 @@ Install [mise](https://mise.jdx.dev/) and run this command in the checkout.
 mise run setup
 ```
 
-It installs the packages of the checks and of the workflows. The pinned tools, T3 included, come from `mise.toml`. The
+It installs the packages of the checks and of the workflows, and the Git hooks. Your Git can take its hooks from another folder. The setup
+leaves that folder alone and fails when it lacks a hook. The pinned tools, T3 included, come from `mise.toml`. The
 system must supply `git`, `flock`, `timeout`, and `tail`.
 
 To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, [600 seconds](decisions.md#time-for-the-checks) unless your
