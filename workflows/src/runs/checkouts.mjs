@@ -8,6 +8,7 @@ import { ciLogs } from "../engine/files.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, resultIn, tryPromise, withAdvice } from "../engine/step.mjs";
 import { optional, textOf } from "../git/read.mjs";
+import { isStill } from "../git/holders.mjs";
 import { commonAt } from "../git/registry.mjs";
 import { git, Tree, tree, uncommitted, vanished } from "../git/tree.mjs";
 import { partOf } from "../git/work.mjs";
@@ -62,7 +63,7 @@ export const stillAsLeft = (self, place, at) => Effect.tap(asLeftOn(self, place,
 // The same after the run `child`, which `self` started and waited for. `before`: the checkout as that one got it (`lent`), for a child that
 // never began to work.
 export const leftByChild = (self, child, place, before) => Effect.gen(function* () {
-  const word = yield* lastWord(place.worktree, place.branch);
+  const word = yield* lastWord(place.worktree, place.branch, place);
   return yield* takenOver(self, place, word && [self, child].includes(word.run) ? word : { run: child, at: before });
 });
 
@@ -82,8 +83,8 @@ const lackingOf = (cwd, branch, { at, time, away = [] }, found, end) => Effect.g
 });
 // What Git ignores in the checkout and shows once a stash has taken `current`, the uncommitted work there: a file with such a rule can be a part of that. No
 // later stash may take these files, so this fails for a person while Git shows one.
-export const ignoredBefore = (worktree, branch, current) => Effect.gen(function* () {
-  const paths = uncommitted(current), { ignored = [] } = (yield* lastWord(worktree, branch)) ?? {};
+export const ignoredBefore = ({ worktree, ...place }, current) => Effect.gen(function* () {
+  const paths = uncommitted(current), { ignored = [] } = (yield* lastWord(worktree, place.branch, place)) ?? {};
   const untracked = (current.work ?? []).map(partOf).filter(({ letters }) => letters === "??").map(({ path }) => textOf(path));
   const shown = ignored.filter((at) => untracked.some((path) => isIn([at], path)));
   if (shown.length) return yield* Effect.fail(forPerson(withAdvice(forPeople(`Git ignored ${shown.join(", ")} in ${worktree}, and the rule for that has gone`),
@@ -94,8 +95,9 @@ const CLEAN = { dirty: 0, work: undefined };
 // Runs a check before a stash of `current`, the uncommitted work of `place`. Its error can ask a person to take something out, which then is no loss. The
 // rule for what Git ignores there can go with that, also one of a commit.
 export const askingAway = (id, place, current, check) => Effect.catch(check, (cause) => Effect.gen(function* () {
-  if (cause?.forPerson) {
-    const word = yield* lastWord(place.worktree, place.branch);
+  // What lies in another checkout that has come there is no part of that.
+  if (cause?.forPerson && (yield* tryPromise(() => isStill(place.worktree, place)))) {
+    const word = yield* lastWord(place.worktree, place.branch, place);
     const ignored = union(word?.ignored, yield* Effect.catch(ignoredIn(place.worktree), () => Effect.succeed([])));
     if (word || ignored.length) yield* noted(word?.run ?? id, place, word?.at ?? { ...current, ...CLEAN }, word?.writer, { ...(word?.time && { time: word.time }), away: union(word?.away, cause.away), ignored });
   }
@@ -103,15 +105,15 @@ export const askingAway = (id, place, current, check) => Effect.catch(check, (ca
 }));
 // The work of `place` is in a stash now, so nobody misses it there. What the stash has left and Git shows, Git ignored before.
 export const stashed = (id, place) => Effect.gen(function* () {
-  const word = yield* lastWord(place.worktree, place.branch);
+  const word = yield* lastWord(place.worktree, place.branch, place);
   const { ignored = [] } = word ?? {};
   const left = word ? (yield* marked(place.worktree, "? ")).filter((path) => !isIn(ignored, path)) : [];
-  yield* ignored.length || left.length ? noted(id, place, { ...word.at, ...CLEAN }, undefined, { ignored: union(ignored, left) }) : forgetWord(place.worktree, place.branch);
+  yield* ignored.length || left.length ? noted(id, place, { ...word.at, ...CLEAN }, undefined, { ignored: union(ignored, left) }) : forgetWord(place.worktree, place.branch, place);
 });
 // The last word on the work of `branch` in `worktree`, where that left something uncommitted; null for none. A loop of an earlier version kept it
 // with its own position.
-const uncommittedBy = (worktree, branch) => Effect.gen(function* () {
-  const word = (yield* lastWord(worktree, branch)) ?? (yield* earlierWord(worktree, branch));
+const uncommittedBy = (worktree, branch, repo = commonAt(worktree)) => Effect.gen(function* () {
+  const word = (yield* lastWord(worktree, branch, { common: repo })) ?? (yield* earlierWord(worktree, branch, repo));
   return word?.at?.dirty ? word : null;
 });
 // The words on the work of `branch` whose checkout has another branch now or has gone from its place, where a part of that work is missing. Each comes
@@ -119,10 +121,11 @@ const uncommittedBy = (worktree, branch) => Effect.gen(function* () {
 // `branch`.
 export const strayed = (branch, places) => Effect.gen(function* () {
   const found = [];
-  const words = new Map((yield* wordsOn(branch)).filter(([, { at }]) => at?.dirty));
+  const words = (yield* wordsOn(branch)).filter(([, { at }]) => at?.dirty);
   for (const { repo, path } of places) {
-    const word = words.has(path) ? null : yield* uncommittedBy(path, branch);
-    if (word) words.set(path, { ...word, repo });
+    if (words.some(([cwd, word]) => cwd === path && (word.repo ?? repo) === repo)) continue;
+    const word = yield* uncommittedBy(path, branch, repo);
+    if (word) words.push([path, { ...word, repo }]);
   }
   for (const [cwd, word] of words) {
     const home = word.repo ?? places.find(({ path }) => path === cwd)?.repo;
@@ -136,10 +139,10 @@ export const strayed = (branch, places) => Effect.gen(function* () {
   return found;
 });
 const SHOWN = 8000; // characters of a result that `t3 workflow show` gives
-const earlierWord = (worktree, branch) => Effect.gen(function* () {
+const earlierWord = (worktree, branch, repo) => Effect.gen(function* () {
   let last = null;
   for (const { key, value } of yield* T3.store.entries("review-loop/runs/", Schema.Unknown)) {
-    if (value.worktree !== worktree || value.branch !== branch || !value.at) continue;
+    if (value.worktree !== worktree || value.branch !== branch || !value.at || (repo && value.common && value.common !== repo)) continue;
     const id = key.split("/").at(-1);
     const shown = yield* showRun(id);
     if (!last || shown.run.startedAt > last.run.startedAt) last = { id, value, ...shown };

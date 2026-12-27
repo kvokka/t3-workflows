@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
+import { isStill } from "./holders.mjs";
 import { bytesOf, changedIn, stateOf, statusIn, textOf, TREE_STATUS, whereThere } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 import { executable, keptAs, keptWork, partOf } from "./work.mjs";
@@ -29,9 +30,9 @@ export const gitRegistering = ({ check, ...options }, worktree, cwd, ...args) =>
   Effect.flatMap(tryPromise(() => commonOf(cwd)), (common) => check ? under([], worktree, cwd, args, check, { path: common, reads: options.reads })
     : under(registering(common, options), worktree, cwd, args));
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
-// A command of the run `id` that can delete work, and that belongs on the checkout as the run has seen it, `seen`. `check()` looks at the checkout
+// A command of the run `id` that can delete work, and that belongs on the checkout `place` as the run has seen it, `seen`. `check()` looks at the checkout
 // right before it, once nothing else works there, and throws where the command may not begin (obstacles.mjs).
-export const gitAfter = ({ seen, id, check }, cwd, ...args) => under([], cwd, cwd, args, stillFit(cwd, seen, id, check));
+export const gitAfter = ({ place, seen, id, check }, ...args) => under([], place.worktree, place.worktree, args, stillFit(place, seen, id, check));
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 // `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest, the two
@@ -81,12 +82,14 @@ const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
 const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, { encoding: "latin1" }), (r) =>
   r.code === 0 ? Effect.succeed(r.stdout) : failed(cwd, `git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
-// For the `check` of a script or a command of the run `id` that had to wait: whether the checkout is still as the run saw it.
-export const stillAt = (cwd, seen, id) => async () => {
-  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw forPerson(new Error(`${cwd} changed while a command waited for its turn. Move your work away, then run t3 workflow resume ${id}`));
+// For the `check` of a script or a command of the run `id` that had to wait: whether the checkout is still the same one (`isStill`) and as the run saw it.
+export const stillHere = ({ worktree, creator, common }, seen, id) => async () => {
+  if (!await isStill(worktree, { creator, common })) throw forPerson(new Error(`Another worktree took the place of ${worktree} while a command waited for its turn. ` +
+    `Put that of ${creator ?? "the run"} back, then run t3 workflow resume ${id}`));
+  if (!isDeepStrictEqual(await treeIn(worktree), seen)) throw forPerson(new Error(`${worktree} changed while a command waited for its turn. Move your work away, then run t3 workflow resume ${id}`));
 };
-export const stillFit = (cwd, seen, id, check) => async () => {
-  await stillAt(cwd, seen, id)();
+export const stillFit = (place, seen, id, check) => async () => {
+  await stillHere(place, seen, id)();
   await check();
 };
 

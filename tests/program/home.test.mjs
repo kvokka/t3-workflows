@@ -2,7 +2,7 @@
 // taken away. Nothing that Git ignored goes into a stash.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { program, store } from "../support/left.mjs";
@@ -298,4 +298,25 @@ test("a file that Git ignored before a stash took the rule for it goes to no lat
     const stashes = s.git("stash", "list", "--format=%H").split("\n");
     assert.deepEqual(stashes.map((stash) => s.git("stash", "show", "--include-untracked", "--name-only", stash)), [i ? ".gitignore" : "late", ".gitignore"]);
   }
+});
+
+// The names that a check has given to the folder of its copies, one of them by an earlier version.
+for (const [what, act] of [
+  ["goes on", async (s, going) => { await going(); assert.equal(s.git("show", "stash^3:notes"), "work"); }],
+  ["waits for a person", async (s, going) => {
+    mkdirSync(join(s.path, "nested"));
+    git(join(s.path, "nested"), "init", "-q");
+    s.write("nested/work", "mine");
+    await assert.rejects(going(), /No stash can keep nested/);
+  }],
+]) test(`a recovery that ${what} leaves in Git's folder what others keep there, and nothing of its own`, async () => {
+  const s = store();
+  s.branch("epic/11111111", "one");
+  s.git("switch", "-q", "epic/11111111");
+  s.write("notes", "work");
+  mkdirSync(join(s.path, ".git/t3-stash/files"), { recursive: true });
+  s.write(".git/t3-stash/files/mine", "personal");
+  await act(s, () => home(s.path, program, ["epic/11111111"], "next").run());
+  assert.deepEqual(readdirSync(join(s.path, ".git")).filter((name) => name.startsWith("t3-stash")), ["t3-stash"]);
+  assert.equal(readFileSync(join(s.path, ".git/t3-stash/files/mine"), "utf8"), "personal");
 });

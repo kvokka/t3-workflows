@@ -87,7 +87,7 @@ for (const recurse of [false, true]) for (const there of [true, false]) test(`in
   assert.equal(text(), there ? "two" : undefined);
   assert.equal((await switchTo(linked, "other", "ahead").run()).dirty, 0);
   assert.equal(text(), there ? "one" : undefined);
-  await forward(linked, "ahead", { seen: await tree(linked).run(), id: "run" }).run();
+  await forward({ worktree: linked }, "ahead", { seen: await tree(linked).run(), id: "run" }).run();
   assert.deepEqual([text(), git(linked, "status", "--porcelain"), git(linked, "rev-parse", "other")], [there ? "two" : undefined, "", git(linked, "rev-parse", "ahead")]);
 });
 

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
 import { program, store } from "../support/left.mjs";
-import { wordKey } from "../support/records.mjs";
+import { stopWrites, wordKey } from "../support/records.mjs";
 import { submoduleGone } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
@@ -279,12 +279,8 @@ test("a recovery that stopped right after its stash, or after the way home, asks
     s.write("draft", "work");
     records.set(wordKey(s.path, built), { run: "loop3", at: await tree(s.path).run(), time: Date.now() });
     const taking = () => home(s.path, program, [built], "next", (build, current) => beforeTaking("next", s.path, build, current)).run();
-    const { entry } = T3.store;
     let broken = true;
-    const mock = t.mock.method(T3.store, "entry", (key, schema) => {
-      const stored = entry(key, schema);
-      return { ...stored, set: (value) => broken && key === wordKey(s.path, program) ? Effect.fail(new Error("stopped")) : stored.set(value) };
-    });
+    const mock = stopWrites(t, (key) => broken && key === wordKey(s.path, program));
     if (where === "switch") commands.on = (file, args) => file === "sh" && args.some((arg) => arg.includes("git switch")) ? refused("stopped") : undefined;
     await assert.rejects(taking(), /stopped/);
     assert.equal(s.git("branch", "--show-current"), where === "switch" ? built : program);

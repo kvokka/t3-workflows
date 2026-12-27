@@ -24,6 +24,7 @@ const url = "https://github.com/o/product", issue = url + "/issues/1";
 // The checkout is played: a clean tree of the program's branch, made by the program, that holds the report.
 writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
 mkdirSync(project, { recursive: true });
+writeFileSync(join(project, ".git"), `gitdir: ${dir}\n`);
 commands.on = (file, args) => {
   if (file === "flock" && args.includes("--absolute-git-dir")) return dir;
   if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args) || args[0] === "workflow", file);

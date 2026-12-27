@@ -57,3 +57,12 @@ export const loseRecords = () => { for (const key of [...records.keys()]) if (ke
 export const forgetLooks = () => { for (const key of [...records.keys()]) if (/^(?:left|scripts)\//.test(key)) records.delete(key); };
 // The key under which the store has the last word on the work of `branch` in a checkout.
 export const wordKey = (worktree, branch = "main") => `checkouts/${encodeURIComponent(branch)}${worktree}`;
+// The server stops at each write to the store of which `stops(key, value)` says so, for the test `t`.
+export const stopWrites = (t, stops) => {
+  const { entry } = T3.store;
+  return t.mock.method(T3.store, "entry", (key, schema) => {
+    const stored = entry(key, schema);
+    const kept = (value) => { if (stops(key, value)) throw new Error("stopped"); return value; };
+    return { ...stored, set: (value) => Effect.sync(() => stored.set(kept(value)).run()), update: (change) => stored.update((prior) => kept(change(prior))) };
+  });
+};

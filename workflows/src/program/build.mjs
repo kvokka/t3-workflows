@@ -5,11 +5,12 @@ import { tagOf } from "../engine/keys.mjs";
 import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { Begun, buildOptions, EpicResult, joined } from "../epic/schema.mjs";
+import { requireStill } from "../git/holders.mjs";
 import { beforeMerge, beforeMove } from "../git/obstacles.mjs";
-import { git, gitAfter, gitRegistering, hasBranch, stillFit, tree } from "../git/tree.mjs";
+import { git, gitAfter, gitRegistering, hasBranch, stillFit } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { stillAsLeft } from "../runs/checkouts.mjs";
-import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { onBranch, treeOfOwn, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
 import { takeAlong } from "../runs/worktrees.mjs";
@@ -27,7 +28,7 @@ const S = Schema;
 const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, input: { project }, run: { id: parent } }, key) =>
   Effect.gen(function* () {
     const name = loopBranch(key);
-    yield* verifyTree(project, path);
+    const place = { worktree: path, creator: base, common: yield* verifyTree(project, path) };
     yield* verifyMade(path, base);
     const intent = T3.store.entry(`${base}/loops/${m}`, LoopIntent);
     const owner = Option.getOrNull(yield* intent.get);
@@ -37,16 +38,17 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
     const from = yield* git(path, "rev-parse", `refs/heads/${base}`);
     if (from !== milestone.heads[PLATFORM])
       return yield* Effect.fail(withAdvice(`Expected ${base} at the planned commit ${milestone.heads[PLATFORM]}, found ${from}`, "Move that branch back"));
-    const current = yield* tree(path);
+    const current = yield* treeOfOwn(place);
     if (current.dirty || (current.branch !== base && !(owner && current.branch === name)))
       return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from)) }, path, path, "switch", "--no-overwrite-ignore", "--no-recurse-submodules", ...(exists ? [name] : ["-c", name, from]));
-    yield* takeAlong(path);
-    const seen = yield* onBranch({ worktree: path, branch: name, clean: true });
-    if (exists) yield* gitAfter({ seen, id: parent, check: () => beforeMerge(path, from) }, path, "merge", "--no-overwrite-ignore", "--no-edit", from);
-    if (exists) yield* takeAlong(path);
+    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(place, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from)) }, path, path, "switch", "--no-overwrite-ignore", "--no-recurse-submodules", ...(exists ? [name] : ["-c", name, from]));
+    const along = takeAlong(path, () => requireStill(path, place));
+    yield* along;
+    const seen = yield* onBranch({ project, ...place, branch: name, clean: true });
+    if (exists) yield* gitAfter({ place, seen, id: parent, check: () => beforeMerge(path, from) }, "merge", "--no-overwrite-ignore", "--no-edit", from);
+    if (exists) yield* along;
     const commits = yield* git(path, "rev-list", "--count", `${from}..${name}`);
     // What was not committed on it went to a stash named after it (`home` of places.mjs).
     const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));

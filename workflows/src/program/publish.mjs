@@ -65,12 +65,12 @@ const advance = (path, branch, self, tip, local) =>
     yield* freeIn(path, branch, cwd);
     if (!(yield* worktrees(path)).some((entry) => entry.branch === branch)) yield* git(path, "update-ref", `refs/heads/${branch}`, tip, local);
     else {
-      yield* verifyTree(path, cwd);
+      const place = { worktree: cwd, creator: branch, common: yield* verifyTree(path, cwd) };
       yield* claim(cwd, { id: self });
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
-      const seen = yield* asLeft(self, onBranch({ worktree: cwd, branch, clean: true }, local));
-      yield* forward(cwd, tip, { seen, id: self });
+      const seen = yield* asLeft(self, onBranch({ project: path, ...place, branch, clean: true }, local));
+      yield* forward(place, tip, { seen, id: self });
     }
   });
 

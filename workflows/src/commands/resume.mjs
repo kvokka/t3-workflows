@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { exec, quoted } from "../engine/exec.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { beforeStash } from "../git/obstacles.mjs";
+import { stashing } from "../git/obstacles.mjs";
 import { STATUS } from "../git/read.mjs";
 import { commonAt } from "../git/registry.mjs";
 import { git, tree } from "../git/tree.mjs";
@@ -13,7 +13,7 @@ import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
 import { askingAway, ignoredBefore, noted, stashed, stashName, strayed } from "../runs/checkouts.mjs";
-import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { afterRun, claim, madeFor, treeOfOwn, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -103,21 +103,22 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
     for (const { project: path, path: cwd, branch } of checkouts) {
       const i = branches.indexOf(branch);
       if (i < 0) continue;
-      yield* verifyTree(path, cwd);
+      const common = yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
       const owned = yield* madeFor(cwd, `epic/${ids[i]}`);
-      const current = yield* tree(cwd);
+      const place = { worktree: cwd, common, ...(owned && { creator: `epic/${ids[i]}` }) };
+      const current = yield* treeOfOwn(place);
       if (current.branch !== branch)
         return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
       yield* beforeTaking(self, cwd, branch, current);
       if (owned) {
-        yield* shelve(cwd, current, self);
+        yield* shelve(place, current, self);
         if (current.dirty) yield* stashedBy(self).update((known) => [...new Set([...(Option.getOrNull(known) ?? []), cwd])]);
-        yield* stashed(self, { worktree: cwd, branch });
+        yield* stashed(self, { ...place, branch });
       } else if (current.dirty) {
-        const ignored = yield* ignoredBefore(cwd, branch, current);
-        yield* askingAway(self, { worktree: cwd, branch }, current, tryPromise(() => beforeStash(cwd, { other: true })));
-        yield* noted(self, { worktree: cwd, branch }, current, undefined, { ignored }); // what the commit or the stash of the person has to have
+        const ignored = yield* ignoredBefore({ ...place, branch }, current);
+        yield* askingAway(self, { ...place, branch }, current, stashing(self, cwd, (check) => tryPromise(() => check({ other: true }))));
+        yield* noted(self, { ...place, branch }, current, undefined, { ignored }); // what the commit or the stash of the person has to have
         return yield* Effect.fail(new Error(
           `Uncommitted changes in ${cwd} on ${branch}, which the new epic takes over from a commit or a stash. Commit them, or run git -C ${quoted(cwd)} stash push --include-untracked ` +
           `--message ${quoted(stashName(branch))}, then resume.\n${forPeople(yield* git(cwd, ...STATUS, "--porcelain"))}`,

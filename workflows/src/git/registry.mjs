@@ -11,14 +11,16 @@ import { git, whereThere } from "./read.mjs";
 // The folder that all worktrees of a repository share. It carries the lock, which ends with the last process under it.
 export const commonOf = async (cwd) =>
   realpath((await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).replace(/\n$/, ""));
-// The same without a command, for a write of the store. Undefined where nothing of Git is.
-export const commonAt = (cwd) => {
+// Git's private folder of the checkout `cwd`, without a command. Undefined where nothing of Git is.
+export const privateAt = (cwd) => {
   const own = join(cwd, ".git");
   if (!existsSync(own)) return undefined;
-  if (statSync(own).isDirectory()) return realpathSync(own);
-  const folder = resolve(cwd, readFileSync(own, "utf8").replace(/^gitdir: /, "").replace(/\n$/, ""));
-  const common = join(folder, "commondir");
-  return existsSync(common) ? realpathSync(resolve(folder, readFileSync(common, "utf8").replace(/\n$/, ""))) : folder;
+  return statSync(own).isDirectory() ? realpathSync(own) : resolve(cwd, readFileSync(own, "utf8").replace(/^gitdir: /, "").replace(/\n$/, ""));
+};
+// The same for the folder that its worktrees share, such as for a write of the store.
+export const commonAt = (cwd) => {
+  const folder = privateAt(cwd), common = folder && join(folder, "commondir");
+  return common && existsSync(common) ? realpathSync(resolve(folder, readFileSync(common, "utf8").replace(/\n$/, ""))) : folder;
 };
 
 // What goes in front of a command that changes the registrations, or with `reads` only reads them. `hooks`: the command can

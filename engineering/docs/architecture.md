@@ -145,7 +145,8 @@ another script of that name there. `scriptOf` in `runs/runs.mjs` keeps the check
 commit than that, or with unfinished work of the coder in it, the result counts as unstable. The work then goes back to the coder.
 
 A run can end in any step, and the next one goes on in the same checkout. For this reason, the store has the last word on it
-(`runs/checkouts.mjs`): one record for each branch that some work needs there. It gives the repository, the run, the state that this run knew last, and the
+(`runs/checkouts.mjs`): one record for each branch that some work needs there, with a word for each repository. Somebody can put a checkout of another repository
+there and return the first one later, and neither then loses the word about its own. A word gives the repository, the run, the state that this run knew last, and the
 `writer`: the session or script that has had the checkout since then. The look right before a session or a script adds the writer. The look at
 what it left takes that out again. A run also writes the record when it makes, borrows, or takes over a checkout. All this happens before T3 has
 the result of the step, so a cancellation between two steps loses nothing. The journal can't give this state, since
@@ -287,7 +288,9 @@ script needs.
 Git deletes a file it ignores, or a whole folder, without a word where it has to write a tracked file. `git/obstacles.mjs` looks for
 such a place. `gitAfter` runs that check once the command has the lock of the checkout, right before it. With the
 [lock of the registrations](#worktrees-of-one-repository) the check comes after that one too. It also compares the checkout with what the run
-saw before the wait, since a command on another branch would change the work of somebody else. The error gives the path and the work for a person, and the run pauses until then.
+saw before the wait, since a command on another branch would change the work of somebody else. Another clone can have the same branch, commit, and files. For this
+reason, `isStill` in `git/holders.mjs` also compares the creator and the repository. A recovery does the same right after its first look at the
+checkout, before it notes anything. The error gives the path and the work for a person, and the run pauses until then.
 
 | Before | What waits for a person |
 | --- | --- |
@@ -308,7 +311,8 @@ A stash can't bring back these:
 - A folder in the place of a file that the index still has, unless a person stages its files. Also a link in the place of a folder
 - A new file that the index has and the folder no longer
 - A file that Git ignores under the name of a tracked one, once the index has lost that. The run waits before Git reads it, since the stash would take it
-- A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
+- A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory, on the same file system.
+  This copy has a [record](#private-files-of-a-run) like the other files of a run. The check leaves alone what others keep there.
   An uncommitted `.gitattributes` beside other files leaves the way open, so it waits too
 
 A switch and a merge leave the folder of a submodule at its old commit, and Git shows that as a change. `takeAlong` in `runs/worktrees.mjs` then updates each
@@ -490,12 +494,12 @@ workflows never delete a value marked *stays*.
 | --- | --- | --- | --- |
 | `children/<workflow>/<key>` | `runs` | The reservation of a child and its run id. `<key>` includes the random word | Until the parent has seen its end |
 | `started-by/<workflow>/<key>` | `runs` | The run that started the one with this key. That means its parent or the run of the milestone before | Stays |
-| `scratch/<run>/<name>` | `engine` | A private file, folder, or copy that a run made, with what identifies it | Until the clean-up has removed it |
+| `scratch/<run>/<name>` | `engine` | A private file, folder, or copy that a run made, with what identifies it. `<name>` stands for the whole path of one outside the folder of the run | Until the clean-up has removed it |
 | `worktrees<path>` | `runs` | The chain of runs that hold a checkout | Until the last holder ends. A cancelled holder stays until the next one has checked its cleanup |
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
 | `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began and the issue in its input | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
-| `checkouts/<branch><path>` | `runs` | The last word on the work of a branch in a checkout. A run gives the state that it knew last there, and who has had the checkout since then | Until a recovery or a drop has put the work into a stash, or an epic removes the worktree. Stays for a checkout that a person lent |
+| `checkouts/<branch><path>` | `runs` | The last word on the work of a branch in a checkout. A run gives the state that it knew last there, and who has had the checkout since then. `others` has the words about other repositories with a checkout at that path | Until a recovery or a drop has put the work into a stash, or an epic removes the worktree. Stays for a checkout that a person lent |
 | `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
 | `review-loop/receipt/<run>` | `hints` | The last write of hints, to recognize a repeated one | Until the run ends |
@@ -554,8 +558,8 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 
 #### Private files of a run
 
-`scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
-store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
+`scratch/` holds long briefs, revision files, and copies of a commit. The copies for the look before a stash lie in the private Git directory of
+the checkout. `engine/scratch.mjs` records each of them in the store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
 Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
 of the file or folder: its inode number and the time of its creation. For a file, the record also gets the digest of the text.
 The clean-up removes a file with this same text. An edit by a person stays, and so does

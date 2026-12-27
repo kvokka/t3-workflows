@@ -7,7 +7,7 @@
 // what tells it from every other file and folder. Where the server stopped before that was known, it stays as well.
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rm, rmdir, unlink } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { identityOf, readingCopy, readingFolder, scratchFolder } from "./files.mjs";
 import { tryPromise } from "./step.mjs";
 
@@ -22,10 +22,15 @@ const Made = S.Union([
   S.Struct({ copy: S.Struct({ common: S.String, mark: S.String }) }),
 ]);
 const recordsOf = (run) => `scratch/${run}/`;
-const recordOf = (run, path) => T3.store.entry(recordsOf(run) + relative(scratchFolder(run), path), Made);
+// By the name in the folder of the run, and by the whole path elsewhere.
+const recordOf = (run, path) => {
+  const name = relative(scratchFolder(run), path);
+  return T3.store.entry(recordsOf(run) + (name.startsWith("..") ? path : name), Made);
+};
 const room = (run) => mkdir(scratchFolder(run), { recursive: true, mode: 0o700 });
 const digestOf = (text) => createHash("sha256").update(text).digest("hex");
-const statsOf = (path) => lstat(path, { bigint: true }).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
+// A file can stand where a folder above it was.
+const statsOf = (path) => lstat(path, { bigint: true }).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
 
 // A new file of the run with this text, that nobody else can read. `name` stands at its beginning and `type` at its end.
 // The text goes in at once, before anybody can have written there. A stop before the run has recorded both leaves the file.
@@ -51,9 +56,9 @@ export const privateFile = (run, name, type, text) => Effect.gen(function* () {
   return path;
 });
 export const inputFile = (run, text) => privateFile(run, "brief", "md", text);
-// A new folder of the run.
-export const workingCopy = (run, name) => Effect.gen(function* () {
-  const path = join(scratchFolder(run), `${name}-${randomUUID()}`);
+// A new folder of the run. `parent`: where it lies, for one that needs another file system.
+export const workingCopy = (run, name, parent = scratchFolder(run)) => Effect.gen(function* () {
+  const path = join(parent, `${name}-${randomUUID()}`);
   const record = recordOf(run, path);
   yield* record.set({ folder: {} });
   const id = yield* tryPromise(async () => {
@@ -71,7 +76,7 @@ export const copyRecord = (run, name) => recordOf(run, readingCopy(run, name));
 // earlier version. What it is about can't be told from others and stays, and the clean-up goes on.
 const known = ({ file, folder, copy }) => [file, folder, copy].some((made) => made && typeof made === "object");
 export const scratchOf = (run) => Effect.map(T3.store.entries(recordsOf(run), S.Json), (all) => all.map(({ key, value }) => {
-  const path = join(scratchFolder(run), key.slice(recordsOf(run).length));
+  const path = resolve(scratchFolder(run), key.slice(recordsOf(run).length));
   return { path, made: known(value) ? value : { file: {} }, record: recordOf(run, path) };
 }));
 // Removes a file or a folder that the run made. Another one in its place stays, and so does a file with any other text than
@@ -91,6 +96,11 @@ export const discardCopy = (run, path) => Effect.gen(function* () {
   yield* removeScratch(path, made);
   yield* record.delete;
 });
+
+// `use(path)` with a new folder of the run in `parent` that is gone afterwards. Where that fails, or the server stops before it, the clean-up of the run has
+// the record.
+export const withWorkingCopy = (run, name, parent, use) => Effect.flatMap(workingCopy(run, name, parent), (path) =>
+  Effect.ensuring(use(path), Effect.catch(discardCopy(run, path), () => Effect.void)));
 
 // Removes the folders of the run that are empty by now. Gives what others put into them, which stays.
 const emptied = async (folder) => {

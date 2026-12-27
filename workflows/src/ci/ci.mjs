@@ -8,11 +8,11 @@ import { live } from "../engine/live.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
-import { Tree } from "../git/tree.mjs";
+import { stillHere, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { noted } from "../runs/checkouts.mjs";
-import { afterThis, asLeft, asRecorded, belowBase, foundAfter, onBranch, privateDir, stillHere } from "../runs/ownership.mjs";
+import { afterThis, asLeft, asRecorded, belowBase, foundAfter, onBranch, privateDir } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;

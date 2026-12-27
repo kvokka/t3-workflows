@@ -2,7 +2,7 @@
 // does, and a refusal has to give an advice that works.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -10,9 +10,13 @@ import { commands, git } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("obstacles");
 after(cleanup);
-const { beforeMerge, beforeMove, beforeRemoval, beforeStash } = await import("../../workflows/src/git/obstacles.mjs");
+const { workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
+const { tryPromise } = await import("../../workflows/src/engine/step.mjs");
+const { beforeMerge, beforeMove, beforeRemoval, stashing } = await import("../../workflows/src/git/obstacles.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { shelve } = await import("../../workflows/src/program/places.mjs");
+const { finishWork } = await import("../../workflows/src/runs/runs.mjs");
+const beforeStash = (path, options) => stashing("next", path, (check) => tryPromise(() => check(options))).run();
 const FILES = { file: "base", other: "base", "folder/one": "base", "folder/two": "base" };
 const part = repo("part", { files: { work: "x", ".gitignore": "ignored\n" } });
 
@@ -151,7 +155,7 @@ for (const [what, change] of Object.entries({
     put(s.at("other"), "work");
     assert.equal(s.run("check-ignore", "file"), "file");
     const own = s.run("hash-object", "--no-filters", "file");
-    const shelved = async () => shelve(s.path, await tree(s.path).run(), "next").run();
+    const shelved = async () => shelve({ worktree: s.path }, await tree(s.path).run(), "next").run();
     const cause = await shelved().then(assert.fail, (cause) => cause);
     assert.deepEqual([cause.message, cause.advice], [`Git ignores file in ${s.path}, and a stash would take it, since the last commit has a file of that name`, "Move it away, or commit that removal"]);
     const inside = () => { try { s.run("cat-file", "-e", own); return s.run("cat-file", "blob", own); } catch { return null; } };
@@ -171,7 +175,7 @@ for (const [what, [where, change, mend]] of Object.entries(LOST)) test(`a stash 
   assert.equal(await returns(lost), false);
   change(kept);
   const before = await stateOf(kept.path);
-  const shelved = async () => shelve(kept.path, await tree(kept.path).run(), "next").run();
+  const shelved = async () => shelve({ worktree: kept.path }, await tree(kept.path).run(), "next").run();
   const cause = await shelved().then(assert.fail, (cause) => cause);
   if (where) assert.ok(cause.message.startsWith(`No stash can keep ${where} in ${kept.path} and bring it back, since `), cause.message);
   else assert.match(cause.message, /^Git can't take an uncommitted file in \S+: .*CRLF would be replaced by LF in new/s);
@@ -187,7 +191,7 @@ test("a stash takes a file that the index only means to have, as an untracked on
   put(s.at("it's [new]"));
   s.run("add", "--intent-to-add", ".");
   assert.throws(() => s.run("stash", "push", "-q", "--include-untracked"), /not uptodate/);
-  await shelve(s.path, await tree(s.path).run(), "next").run();
+  await shelve({ worktree: s.path }, await tree(s.path).run(), "next").run();
   assert.equal((await tree(s.path).run()).dirty, 0);
   s.run("stash", "apply", "-q", "--index");
   assert.deepEqual([s.run("status", "--porcelain"), readFileSync(s.at("it's [new]"), "utf8")], ['?? "it\'s [new]"', "mine"]);
@@ -200,7 +204,7 @@ test("a folder that comes to the place of a file while a filter works on the cop
   s.ignore("file/");
   rmSync(s.at("file"));
   put(s.at("new.bin"));
-  await assert.rejects(shelve(s.path, await tree(s.path).run(), "next").run(), /No stash can keep file in \S+ and bring it back/);
+  await assert.rejects(shelve({ worktree: s.path }, await tree(s.path).run(), "next").run(), /No stash can keep file in \S+ and bring it back/);
   assert.deepEqual([readFileSync(s.at("file/local"), "utf8"), s.run("stash", "list")], ["mine\n", ""]);
 });
 
@@ -224,13 +228,22 @@ test("a stash waits for a person because of a repository without a checkout, whi
   assert.match(kept.run("--git-dir=dep", "log", "--format=%s"), /./);
 });
 
-test("a check leaves no copy, also none of one that was cut short", async () => {
+test("a check leaves no copy, the end of its run takes one that was cut short, and what others keep beside them stays", async () => {
   const s = checkout();
   put(s.at("new"));
-  mkdirSync(s.at(".git/t3-stash/files"), { recursive: true });
-  put(s.at(".git/t3-stash/files/old"));
+  // A folder that an earlier version could have left has no proof, and neither has one that took the place of the run's own.
+  const [cut, moved] = [await workingCopy("next", "t3-stash", s.at(".git")).run(), await workingCopy("next", "t3-stash", s.at(".git")).run()];
+  put(join(cut, "index"));
+  rmSync(moved, { recursive: true });
+  for (const folder of [s.at(".git/t3-stash"), moved]) { mkdirSync(folder); put(join(folder, "mine")); }
+  const copies = () => readdirSync(s.at(".git")).filter((name) => name.startsWith("t3-stash")).map((name) => s.at(join(".git", name))).sort();
   await beforeStash(s.path);
-  assert.equal(existsSync(s.at(".git/t3-stash")), false);
+  s.run("add", "--intent-to-add", "new");
+  await assert.rejects(beforeStash(s.path, { other: true }), /which the index only means to have/);
+  assert.deepEqual(copies(), [s.at(".git/t3-stash"), cut, moved].sort());
+  await finishWork({ id: "next", outcome: "completed" }).run();
+  assert.deepEqual(copies(), [s.at(".git/t3-stash"), moved].sort());
+  for (const folder of copies()) assert.equal(readFileSync(join(folder, "mine"), "utf8"), "mine");
 });
 
 test("a credential in the name of a file stays out of the error and its advice", async (t) => {
@@ -270,7 +283,7 @@ test("a folder that comes to the place of a file while the stash waits for its t
     mkdirSync(s.at("file"));
     put(s.at("file/local"));
   };
-  await assert.rejects(shelve(s.path, await tree(s.path).run(), "next").run(), /changed while a command waited for its turn\. Move your work away, then run t3 workflow resume next/);
+  await assert.rejects(shelve({ worktree: s.path }, await tree(s.path).run(), "next").run(), /changed while a command waited for its turn\. Move your work away, then run t3 workflow resume next/);
   assert.equal(commands.on, null);
   assert.deepEqual([readFileSync(s.at("file/local"), "utf8"), s.run("stash", "list")], ["mine", ""]);
 });

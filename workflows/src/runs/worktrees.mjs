@@ -9,13 +9,13 @@ import { patiently } from "../engine/network.mjs";
 import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { changedIn, isAncestor, movedAlone, optional, statusIn, textOf } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
-import { endOf, gone, MARK, markOf, underWay } from "../git/holders.mjs";
+import { endOf, gone, MARK, markOf, requireStill, underWay } from "../git/holders.mjs";
 import { beforeMove, beforeRemoval } from "../git/obstacles.mjs";
-import { git, gitAfter, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
+import { git, gitAfter, gitRegistering, hasBranch, newerPath, stillHere, tree } from "../git/tree.mjs";
 import { authorIn } from "../project/host.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { forgetWord, noted } from "./checkouts.mjs";
-import { asLeft, canonical, claim, madeFor, onBranch, placeAt, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { asLeft, canonical, claim, madeFor, onBranch, placeAt, privateDir, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
@@ -55,12 +55,14 @@ const keepCommit = (path, part, at) => Effect.gen(function* () {
   yield* git(at, "update-ref", `refs/t3-workflows/${head}`, head);
 });
 const has = (at, commit) => Effect.map(exec("git", ["cat-file", "-e", `${commit}^{commit}`], at), ({ code }) => !code);
-export const takeAlong = (path) => Effect.gen(function* () {
+// `still()`: throws where another checkout has taken the place of the one that the caller knows.
+export const takeAlong = (path, still) => Effect.gen(function* () {
   const list = yield* alongIn(path);
   const begun = JSON.parse((yield* tryPromise(() => readFile(list, "utf8").catch(optional))) || "[]");
   const moved = changedIn(yield* tryPromise(() => statusIn(path))).filter(movedAlone).map((one) => textOf(one.path));
   const parts = new Set([...begun, ...moved]);
   if (!parts.size) return;
+  yield* tryPromise(still);
   if (moved.length) yield* tryPromise(() => writeFile(list, JSON.stringify([...parts])));
   const going = [];
   for (const part of parts) {
@@ -84,10 +86,10 @@ export const takeAlong = (path) => Effect.gen(function* () {
       if (!(yield* has(at, commit)))
         return yield* Effect.fail(withAdvice(`The submodule ${part} in ${path} lacks its commit ${commit}`, `Fetch that commit there, such as with git -C ${quoted(at)} fetch origin`));
     }
-    const { refusal, code, out } = yield* exec("git", ["checkout", "--quiet", "--detach", "--no-recurse-submodules", commit], at, undefined, path, { check: () => beforeMove(at, commit) });
+    const { refusal, code, out } = yield* exec("git", ["checkout", "--quiet", "--detach", "--no-recurse-submodules", commit], at, undefined, path, { check: async () => { await still(); await beforeMove(at, commit); } });
     if (refusal) return yield* Effect.fail(refusal);
     if (code) return yield* Effect.fail(new Error(`git checkout of the submodule ${part} in ${path} exited ${code}: ${out.trim()}`));
-    yield* takeAlong(at);
+    yield* takeAlong(at, still);
   }
   yield* tryPromise(() => rm(list, { force: true }));
 });
@@ -120,13 +122,13 @@ export const switchTo = (path, branch, from, creator, ahead) => Effect.gen(funct
   `, "checkout", branch, from, common, creator ? markOf(path, creator) : "", ahead ?? ""], path, undefined, path, { check, shared: { path: common, reads: true } });
   if (result.refusal) return yield* Effect.fail(result.refusal);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
-  yield* takeAlong(path);
-  return yield* onBranch({ worktree: path, branch, clean: true });
+  yield* takeAlong(path, () => requireStill(path, { creator, common }));
+  return yield* onBranch({ worktree: path, branch, clean: true, creator });
 });
 
-// Moves the checked-out branch ahead to the commit `to`, where the run `id` has seen the checkout as `seen`.
-export const forward = (path, to, { seen, id }) => Effect.andThen(
-  gitAfter({ seen, id, check: () => beforeMove(path, to) }, path, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(path));
+// Moves the checked-out branch ahead to the commit `to`, where the run `id` has seen the checkout `place` as `seen`.
+export const forward = (place, to, { seen, id }) => Effect.andThen(
+  gitAfter({ place, seen, id, check: () => beforeMove(place.worktree, to) }, "merge", "--no-overwrite-ignore", "--ff-only", to), takeAlong(place.worktree, () => requireStill(place.worktree, place)));
 
 const lockOf = (creator) => `T3 worktree setup ${creator}`; // the reason of the lock during a setup
 // Who the mark of a worktree names. An epic has its whole id there, since the branch has only the beginning.
@@ -253,7 +255,7 @@ export const worktreeOf = (repo, branch, base, place, owner) =>
 export const removeWorktree = ({ path, worktree, head }, branch, id) =>
   Effect.gen(function* () {
     yield* claim(worktree, { id });
-    yield* verifyTree(path, worktree);
+    const common = yield* verifyTree(path, worktree);
     const creator = creatorOf(branch, { id });
     const owned = yield* madeFor(worktree, creator);
     const current = yield* tree(worktree);
@@ -262,10 +264,10 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
     // Nothing in a clean worktree needs that word any more.
-    yield* forgetWord(worktree, branch);
+    yield* forgetWord(worktree, branch, { common });
     // The wait for the locks can take long, and somebody can have changed the worktree or put another one there.
     const check = async () => {
-      await stillHere({ worktree, creator }, current, id)();
+      await stillHere({ worktree, creator, common }, current, id)();
       await beforeRemoval(worktree);
     };
     return yield* gitRegistering({ check }, worktree, path, "worktree", "remove", worktree);

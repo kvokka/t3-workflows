@@ -10,11 +10,11 @@ import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
-import { withSnapshot } from "../git/tree.mjs";
+import { stillHere, withSnapshot } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { PLATFORM, repoVariable } from "../project/platform.mjs";
-import { asLeft, onBranch, stillHere, unlessMoved, whileThere } from "../runs/ownership.mjs";
+import { asLeft, onBranch, unlessMoved, whileThere } from "../runs/ownership.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
 import { Ran } from "./keys.mjs";
 

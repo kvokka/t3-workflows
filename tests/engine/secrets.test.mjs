@@ -58,12 +58,12 @@ test("a hook or an alias of Git that prints its environment puts no credential i
 });
 
 test("a Git status that fails before a script keeps the cause that Git printed to standard output", async (t) => {
-  const { stillAt, tree } = await import("../../workflows/src/git/tree.mjs");
+  const { stillHere, tree } = await import("../../workflows/src/git/tree.mjs");
   const bin = join(dir, "status");
   mkdirSync(bin);
   writeFileSync(join(bin, "git"), '#!/bin/sh\necho "le disque est plein à présent $NPM_TOKEN"\nexit 1\n', { mode: 0o755 });
   t.mock.property(process, "env", { ...process.env, PATH: `${bin}:${process.env.PATH}` });
-  for (const look of [stillAt(shop, {}, "run"), () => tree(shop).run()]) {
+  for (const look of [stillHere({ worktree: shop }, {}, "run"), () => tree(shop).run()]) {
     process.env.NPM_TOKEN = "clé-synthétique";
     await assert.rejects(look(), /le disque est plein à présent \[secret\]$/);
   }

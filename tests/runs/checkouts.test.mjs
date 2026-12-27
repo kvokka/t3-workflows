@@ -5,14 +5,14 @@ import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { wordKey } from "../support/records.mjs";
+import { stopWrites, wordKey } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
-const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
+const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, strayed, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
 const { asRecorded } = await import("../../workflows/src/runs/ownership.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { dir, repo, cleanup } = sandbox("checkouts");
@@ -59,12 +59,8 @@ for (const [what, prefix, step] of [
   }],
   ["script", "scripts/", () => ciOf(1, { logs: ciLogs("one"), setup: place(), budgets: { ci: 30 }, run: "one", at: start, ci: "echo work > draft" })],
 ]) test(`the store has both records of what a ${what} left, or none`, async (t) => {
-  const { entry } = T3.store;
   let broken = null;
-  t.mock.method(T3.store, "entry", (key, schema) => {
-    const stored = entry(key, schema);
-    return { ...stored, set: (value) => broken?.(key, value) ? Effect.fail(new Error("stopped")) : stored.set(value) };
-  });
+  stopWrites(t, (key, value) => broken?.(key, value));
   const found = () => [...records].filter(([key, value]) => (key.startsWith(prefix) || key.startsWith("checkouts/")) && (value.at ?? value).dirty).length;
   for (const at of [prefix, "checkouts/"]) {
     broken = (key, value) => key.startsWith(at) && (value.at ?? value).dirty;
@@ -391,4 +387,70 @@ test("a recovery knows what a loop of an earlier version left, by the last one t
   await noted("one", place(), start).run();
   assert.equal(await gone(), null);
   assert.ok(records.has(wordKey(worktree)));
+});
+
+// Two repositories with a linked worktree each on the branch `work`. `swap()` gives the place `at` of the first one to the second, or back.
+const exchanged = () => {
+  const [one, two] = ["one", "two"].map((name) => {
+    const path = repo(`${name}-${runs}`, { files: { f: `${name}\n` } }), tree = join(dir, `${name}-tree-${runs}`);
+    git(path, "worktree", "add", "-q", "-b", "work", tree);
+    return { path, tree };
+  });
+  const at = one.tree, places = [[one, join(dir, `aside-${runs}`)], [two, two.tree]];
+  return { one: one.path, two: two.path, at, swap: () => {
+    const [[now, aside], [next, from]] = places;
+    git(now.path, "worktree", "move", at, aside);
+    git(next.path, "worktree", "move", from, at);
+    places.reverse();
+    places[1][1] = aside;
+  } };
+};
+const lack = async (at) => (await takenAway(at, "work", await tree(at).run()).run())?.paths ?? null;
+
+test("two repositories that take turns in one place keep a last word each, through writes, a clean-up and the return of the first", async () => {
+  const { one, two, at, swap } = exchanged();
+  const note = async (run) => noted(run, { worktree: at, branch: "work" }, await tree(at).run()).run();
+  writeFileSync(join(at, "draft"), "work");
+  await note("one");
+  rmSync(join(at, "draft"));
+  assert.deepEqual(await lack(at), ["draft"]);
+  swap();
+  assert.equal(await lack(at), null);
+  await note("two");
+  assert.equal((await lastWord(at, "work").run()).run, "two");
+  swap();
+  assert.deepEqual(await lack(at), ["draft"]);
+  // The run of the second one can come late with a word, and knows its repository.
+  await noted("two", { worktree: at, branch: "work", project: two }, { ...start, branch: "work" }).run();
+  assert.deepEqual([await lack(at), (await lastWord(at, "work").run()).run], [["draft"], "one"]);
+  swap();
+  assert.equal((await lastWord(at, "work").run()).at.head, start.head);
+  await forgetWord(at, "work").run();
+  assert.equal(await lastWord(at, "work").run(), null);
+  swap();
+  assert.deepEqual(await lack(at), ["draft"]);
+  // The search for work that a checkout has no more finds it as well, whoever wrote there last.
+  swap();
+  await note("two");
+  const checkouts = [one, two].map((path) => ({ repo: join(path, ".git"), path, branch: "main" }));
+  assert.deepEqual((await strayed("work", checkouts).run()).map(({ cwd, run }) => [cwd, run]), [[at, "one"]]);
+  swap();
+  writeFileSync(join(at, "draft"), "work");
+  assert.equal(await lack(at), null);
+  await forgetWord(at, "work").run();
+  await forgetWord(at, "work").run();
+  swap();
+  await forgetWord(at, "work").run();
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("checkouts/")), []);
+});
+
+test("what a loop of an earlier version left counts in its own repository alone", async () => {
+  const { one, at, swap } = exchanged();
+  writeFileSync(join(at, "draft"), "work");
+  commands.runs.old = { run: { runId: "old", startedAt: "2026-12-02", status: "cancelled", endedAt: new Date(Date.now() - 5000).toISOString() }, steps: [] };
+  records.set("review-loop/runs/old", { worktree: at, branch: "work", common: join(one, ".git"), task: "Work", at: await tree(at).run() });
+  rmSync(join(at, "draft"));
+  assert.deepEqual(await lack(at), ["draft"]);
+  swap();
+  assert.equal(await lack(at), null);
 });

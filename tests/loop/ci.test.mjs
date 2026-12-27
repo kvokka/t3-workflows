@@ -380,7 +380,7 @@ test("no script begins in another worktree that took the place of its own while 
       renameSync(worktree, `${worktree}-own`);
       execFileSync("git", ["clone", "-qb", program, `${worktree}-own`, worktree], { stdio: "pipe" });
     };
-    await assert.rejects(run(), /Another worktree took the place of \S+ while a script waited for its turn/);
+    await assert.rejects(run(), /Another worktree took the place of \S+ while a command waited for its turn/);
     commands.on = null;
     assert.ok(!existsSync(join(worktree, "../ran")));
     rmSync(worktree, { recursive: true });

@@ -1,8 +1,10 @@
 // The program's branches and the worktrees its milestones are built in.
 import { forPerson, tryPromise } from "../engine/step.mjs";
-import { beforeStash } from "../git/obstacles.mjs";
+import { requireStill } from "../git/holders.mjs";
+import { stashing } from "../git/obstacles.mjs";
+import { commonOf } from "../git/registry.mjs";
 import { selectSource } from "../git/source.mjs";
-import { git, gitAfter, tree } from "../git/tree.mjs";
+import { git, gitAfter } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
@@ -12,24 +14,27 @@ import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { askingAway, forgetWord, ignoredBefore, noted, stashed, stashName } from "../runs/checkouts.mjs";
-import { asLeft, freeIn, onBranch, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
+import { asLeft, freeIn, onBranch, treeOfOwn, verifyMade, wayBack, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo, takeAlong } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { beforeTaking, leftOf } from "./left.mjs";
 
-// Keep unfinished work in a stash named for its branch so leftOf can find it.
-export const shelve = (path, current, id) =>
+// Keep unfinished work in a stash named for its branch so leftOf can find it. `own`: the checkout, its creator and the folder of its repository. `current`: its
+// state by `treeOfOwn`.
+export const shelve = (own, current, id) =>
   Effect.gen(function* () {
     const { branch, dirty } = current;
     if (!dirty) return;
-    const ignored = yield* ignoredBefore(path, branch, current);
-    const place = { worktree: path, branch };
-    yield* askingAway(id, place, current, tryPromise(() => beforeStash(path, { look: true })));
-    // A person can have changed the work, or said that it can go on without a part. The stash has it as it is now, for an attempt after a stop as well.
-    yield* noted(id, place, current, undefined, { ignored });
-    yield* askingAway(id, place, current, gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch)));
+    const { worktree: path } = own, place = { ...own, branch };
+    const ignored = yield* ignoredBefore(place, current);
+    yield* stashing(id, path, (check) => Effect.gen(function* () {
+      yield* askingAway(id, place, current, tryPromise(() => check({ look: true })));
+      // A person can have changed the work, or said that it can go on without a part. The stash has it as it is now, for an attempt after a stop as well.
+      yield* noted(id, place, current, undefined, { ignored });
+      yield* askingAway(id, place, current, gitAfter({ place, seen: current, id, check }, "stash", "push", "--include-untracked", "--message", stashName(branch)));
+    }));
     yield* stashed(id, place);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
@@ -37,25 +42,26 @@ export const shelve = (path, current, id) =>
 export const home = (path, branch, builds, id, check = () => Effect.void) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
+    const own = { worktree: path, creator: branch, common: yield* tryPromise(() => commonOf(path)) };
     // What a person has in the way of a switch shows only behind it, such as a file that the other branch ignores.
     const asked = (effect) => Effect.catch(effect, (cause) => cause.forPerson ? Effect.fail(cause) : asLeft(id, Effect.fail(cause)));
-    let current = yield* tree(path);
+    let current = yield* treeOfOwn(own);
     if (current.branch === branch && current.dirty) {
-      yield* asked(takeAlong(path)); // a stop can come between the switch and that
-      current = yield* tree(path);
+      yield* asked(takeAlong(path, () => requireStill(path, own))); // a stop can come between the switch and that
+      current = yield* treeOfOwn(own);
     }
     if (current.branch !== branch) yield* asLeft(id, freeIn(path, branch, path)); // the work there stays until the switch can come
     for (const build of builds) yield* check(build, current);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
         return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. ${yield* wayBack(path, [branch, ...builds])}, then run t3 workflow resume ${id}`)));
-      yield* shelve(path, current, id);
+      yield* shelve(own, current, id);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
     const going = asked(switchTo(path, branch, current.branch, branch));
-    const at = yield* current.branch === branch ? going : askingAway(id, { worktree: path, branch: current.branch }, current, going);
-    yield* noted(id, { worktree: path, branch }, at);
-    for (const build of builds) yield* forgetWord(path, build);
+    const at = yield* current.branch === branch ? going : askingAway(id, { ...own, branch: current.branch }, current, going);
+    yield* noted(id, { ...own, branch }, at);
+    for (const build of builds) yield* forgetWord(path, build, own);
     return at;
   });
 

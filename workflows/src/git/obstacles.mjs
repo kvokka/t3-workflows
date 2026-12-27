@@ -2,11 +2,12 @@
 // a switch and a merge bring others. All of them delete what is in their way without a word, where Git ignores it or has no copy of it. Git
 // 2.56.1 keeps to `--no-overwrite-ignore` in a fast-forward and a switch alone, and there not for a submodule. Each check here throws an
 // error for a person, who has to act first. `gitAfter` runs it once the command has its turn.
-import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { quoted } from "../engine/exec.mjs";
+import { withWorkingCopy } from "../engine/scratch.mjs";
 import { forPeople } from "../engine/secrets.mjs";
-import { forPerson, withAdvice } from "../engine/step.mjs";
+import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { bytesOf, changedIn, textOf, TREE_STATUS } from "./read.mjs";
 import { contentOf, placeOf, statsOf } from "./tree.mjs";
 
@@ -127,31 +128,29 @@ const nothingBegun = async (cwd) => {
   if (conflicts.length) refuse(`Git stashes nothing in ${cwd} beside the conflicts in ${conflicts.map(nameOf).join(", ")}`, "Resolve them and stage these files");
 };
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
-// index and the files back. `other`: a person makes the stash, so the index stays as it is. `look`: the same for a look that comes before.
-export const beforeStash = async (cwd, { other, look } = {}) => {
+// index and the files back. `room`: a folder on the file system of the checkout, for copies of the index and the files. `other`: a person makes the stash, so
+// the index stays as it is. `look`: the same for a look that comes before.
+const beforeStash = async (cwd, room, { other, look } = {}) => {
   await nothingBegun(cwd);
   await nothingHidden(cwd, "h");
-  // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
-  const [own, index] = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "index"])).split("\n");
-  const folder = join(own, "t3-stash");
-  await rm(folder, { recursive: true, force: true });
-  await mkdir(folder);
-  try {
-    const env = { ...process.env, GIT_INDEX_FILE: join(folder, "index") };
-    await copyFile(index, env.GIT_INDEX_FILE);
-    // A stash fails with such a file. Out of the index it stays in the folder, and the stash takes it as an untracked one.
-    const intended = await intendedIn(cwd);
-    const forget = (env) => bytesOf(cwd, ["update-index", "--force-remove", "-z", "--stdin"], { input: listed(intended), env });
-    if (intended.length && other) refuse(`A stash in ${cwd} fails with ${intended.map(nameOf).join(", ")}, which the index only means to have`, `Run git -C ${quoted(cwd)} --literal-pathspecs rm --cached --quiet -- ${intended.map(wordOf).join(" ")}`);
-    if (intended.length) await forget(env);
-    await stashable(cwd, folder, env);
-    // A filter can take its time over the copies.
-    await stashable(cwd, null, env);
-    if (intended.length && !look) await forget();
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+  const index = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"])).replace(/\n$/, "");
+  const folder = await mkdtemp(join(room, "check-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(folder, "index") };
+  await copyFile(index, env.GIT_INDEX_FILE);
+  // A stash fails with such a file. Out of the index it stays in the folder, and the stash takes it as an untracked one.
+  const intended = await intendedIn(cwd);
+  const forget = (env) => bytesOf(cwd, ["update-index", "--force-remove", "-z", "--stdin"], { input: listed(intended), env });
+  if (intended.length && other) refuse(`A stash in ${cwd} fails with ${intended.map(nameOf).join(", ")}, which the index only means to have`, `Run git -C ${quoted(cwd)} --literal-pathspecs rm --cached --quiet -- ${intended.map(wordOf).join(" ")}`);
+  if (intended.length) await forget(env);
+  await stashable(cwd, folder, env);
+  // A filter can take its time over the copies.
+  await stashable(cwd, null, env);
+  if (intended.length && !look) await forget();
 };
+// `use(check)` with that check, `check({ other, look })`, for the run `id`. The copies lie in Git's private folder of the checkout, under a name that the run
+// has recorded before (engine/scratch.mjs), since others can keep something there as well.
+export const stashing = (id, cwd, use) => Effect.flatMap(tryPromise(() => bytesOf(cwd, ["rev-parse", "--absolute-git-dir"])), (own) =>
+  withWorkingCopy(id, "t3-stash", textOf(own).replace(/\n$/, ""), (room) => use((options) => beforeStash(cwd, room, options))));
 // `env`: with another index than that of the checkout. `folder`: for copies of files, null for a look without them.
 const stashable = async (cwd, folder, env) => {
   const rows = await rowsIn(cwd, env);

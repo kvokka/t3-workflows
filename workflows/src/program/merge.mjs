@@ -13,7 +13,7 @@ import { close, endsWork } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, freeIn, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { ancestor, freeIn, onBranch, treeOfOwn, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { forward, goingAlong, switchTo } from "../runs/worktrees.mjs";
 import { answersOf, closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home, startable } from "./places.mjs";
@@ -73,9 +73,9 @@ const candidates = (places, branch, epic, merging) =>
     for (const { repo, head, path: project } of epic.repos) {
       const path = places[repo];
       if (!path) return yield* Effect.fail(new Error(`Missing the worktree for ${repo}`));
-      yield* verifyTree(project, path);
+      const common = yield* verifyTree(project, path);
       yield* verifyMade(path, branch);
-      const current = yield* tree(path);
+      const current = yield* treeOfOwn({ worktree: path, creator: branch, common });
       const switched = merging && current.branch === branch;
       // An update of the submodules that a hook of one has cut short goes on with the merge.
       const dirty = current.dirty && !(switched && (yield* goingAlong(path)));
@@ -104,7 +104,7 @@ const mergeOf = (id, input, setup, branch, epic) =>
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch, head);
       // The checkout can stand on that branch already, such as by the hand of a person.
-      if (switched && !accepted) yield* forward(path, head, { seen, id });
+      if (switched && !accepted) yield* forward({ worktree: path, creator: branch }, head, { seen, id });
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;

@@ -5,10 +5,10 @@ import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
-import { bearsMark, endOf, heldFrom } from "../git/holders.mjs";
-import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
+import { bearsMark, endOf, heldFrom, isStill } from "../git/holders.mjs";
+import { commonDir, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { besideCommits, git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree } from "../git/tree.mjs";
+import { besideCommits, git, headAt, lacks, lost as wentAfter, newerPath, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 import { keepIgnored, noted } from "./words.mjs";
 
@@ -44,19 +44,13 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
   const dir = yield* privateDir(path);
   return yield* tryPromise(() => bearsMark(dir, path, creator));
 });
-// For the `check` of a script that had to wait for its turn: whether the checkout is still the same one (`creator`) and as the run
-// saw it. The shell of the script has the lock by then, so this doesn't wait for it.
-export const stillHere = ({ worktree, creator }, seen, id) => async () => {
-  const dir = creator && (await read(worktree, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, "");
-  if (creator && !await bearsMark(dir, worktree, creator))
-    throw forPerson(new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then run t3 workflow resume ${id}`));
-  await stillAt(worktree, seen, id)();
-};
 // A person can have put another worktree at the place of one that a workflow made.
-export const verifyMade = (path, creator) => Effect.gen(function* () {
-  if (!(yield* madeFor(path, creator)))
-    return yield* Effect.fail(forPerson(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`)));
-});
+const foreign = (path, creator) => Effect.fail(forPerson(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`)));
+export const verifyMade = (path, creator) => Effect.flatMap(madeFor(path, creator), (made) => made ? Effect.void : foreign(path, creator));
+// The state of the checkout `place`, whose creator or repository the caller has just verified. That can have gone right before this look at its files, and
+// what the run then takes for its own work would be of somebody else.
+export const treeOfOwn = ({ worktree, creator, common }) => Effect.tap(tree(worktree), () => Effect.flatMap(tryPromise(() => isStill(worktree, { creator, common })), (still) =>
+  still ? Effect.void : creator ? foreign(worktree, creator) : Effect.fail(lost(`${worktree} is in another repository now`, "Restore the original repository there"))));
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 // Why the work of a run can't go on from `head`, null for nothing: it belongs on top of `base`.
@@ -88,12 +82,13 @@ export const freeIn = (repo, branch, own) => Effect.flatMap(tryPromise(() => hel
 // `mended` a person can have committed some of them, and no other can be missing. `rebase`: also in the middle of a rebase of that branch, as a
 // session that was cut short can leave it.
 export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, mended, creator, rebase }, head) => Effect.gen(function* () {
+  let actual;
   if (project) {
-    const actual = yield* verifyTree(project, worktree);
+    actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(lost(`${worktree} is in another repository now`, "Restore the original repository there"));
   } else yield* placeAt(worktree);
   if (creator) yield* verifyMade(worktree, creator);
-  const current = yield* tree(worktree);
+  const current = yield* treeOfOwn({ worktree, creator, common: actual });
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const { work = [] } = current;
   const since = left && mended && current.head !== left.head ? yield* besideCommits(worktree, current, left) : null;

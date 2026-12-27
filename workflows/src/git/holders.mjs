@@ -2,14 +2,24 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { quoted } from "../engine/exec.mjs";
+import { withAdvice } from "../engine/step.mjs";
 import { bytesOf, git, optional } from "./read.mjs";
-import { worktreesIn } from "./registry.mjs";
+import { commonAt, privateAt, worktreesIn } from "./registry.mjs";
 
 // A claim allows a writer in a borrowed tree too. So whoever makes a worktree leaves a proof of it in Git's private folder
 // for this checkout: `markOf` in the file `MARK` there. Removing and recreating the checkout loses that proof.
 export const MARK = "t3-workflow";
 export const markOf = (path, creator) => `${creator}\n${path}`;
 export const bearsMark = async (dir, path, creator) => (await readFile(join(dir, MARK), "utf8").catch(optional)) === markOf(path, creator);
+// Whether the checkout at `path` is still the one that `creator` made, of the repository with the folder `common`. Each counts where the caller knows it. A
+// person can have put another one there, also with the same branch, commit, and files.
+export const isStill = async (path, { creator, common }) => {
+  const own = privateAt(path);
+  return !!own && (!creator || await bearsMark(own, path, creator)) && (!common || commonAt(path) === common);
+};
+export const requireStill = async (path, place) => {
+  if (!await isStill(path, place)) throw withAdvice(`Another worktree took the place of ${path}`, `Put that of ${place.creator ?? "the run"} back`);
+};
 export const gone = (repo, at) => `If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(at)}`;
 
 // What somebody has begun in the checkout `cwd` and not ended, beside a merge: "rebase" or "bisect"; undefined for nothing. HEAD is on no branch meanwhile.
