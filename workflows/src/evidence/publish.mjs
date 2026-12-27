@@ -8,6 +8,7 @@ import { publicStep } from "../engine/links.mjs";
 import { discardCopy, workingCopy } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
+import { checkOrigin } from "../project/host.mjs";
 import { ancestor } from "../runs/ownership.mjs";
 import { validPair } from "./pair.mjs";
 
@@ -62,6 +63,7 @@ export const commitEvidence = (runId, project, folder, hashes, branch) => Effect
 });
 export const publish = (run, root, { path, head }, branch) => Effect.gen(function* () {
   yield* wanted(run);
+  yield* checkOrigin(run, root);
   const remote = yield* git(root, "remote", "get-url", "origin");
   yield* git(path, "push", "--no-follow-tags", "-q", remote, `${head}:refs/heads/${branch}`);
 });

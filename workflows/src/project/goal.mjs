@@ -1,7 +1,7 @@
 // The documents of a program in its repository: the goal it was given and the plan it keeps.
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
-import { commitOf, regularPath, textAt } from "../git/read.mjs";
+import { commitOf, git, regularPath, textAt } from "../git/read.mjs";
 
 export const ROADMAP = "ROADMAP.md"; // the names of the document catalog of Engineering Principles
 export const PRD = "PRD.md";
@@ -22,12 +22,15 @@ export const goalFile = async (project, goal, commit) => {
   return { file, text: await textAt(project, commit, file) };
 };
 // Whether a goal in one line can't be meant as a text.
-const isPath = (goal) => !/^\w+:\/\//.test(goal) && (/^(?:\.{0,2}|~)\//.test(goal) || /^(?:\S+\.[a-z]\w*|\S*\/.*\.(?:mdx?|markdown|txt|rst|adoc|html?))$/i.test(goal));
-// Fails for the file of a goal without a word to plan by, and for one that nobody has committed. `base`: where a new program starts.
-export const checkGoalText = async (project, goal, base) => {
+const isPath = (goal) => !/^\w+:\/\//.test(goal) && (/^(?:\.{0,2}|~)\//.test(goal) || /^\S+\.[a-z]\w*$/i.test(goal));
+// Whether a program can have taken its goal away at `commit`, once it had reached that: the root PRD.md, and no other file.
+export const isRetired = async (project, goal, commit) => goalPath(project, goal) === PRD && !!await git(project, ["log", "-1", "--format=%H", commit, "--", PRD]);
+// Fails for the file of a goal without a word to plan by, and for one that nobody has committed. `base`: where the program starts. `going`: it goes on.
+export const checkGoalText = async (project, goal, base, going) => {
   const commit = await commitOf(project, base ?? "HEAD"), found = await goalFile(project, goal, commit);
   if (found && !found.text.trim()) throw new Error(`${found.file}, the goal of the program, has no text`);
-  const file = !found && goalPath(project, goal);
+  if (found || (going && await isRetired(project, goal, commit))) return;
+  const file = goalPath(project, goal);
   if (file && (isPath(goal.trim()) || (await stat(join(project, file)).catch(() => undefined))?.isFile()))
     throw new Error(`${file}, the goal of the program, is no file at ${commit}. Commit it first`);
 };

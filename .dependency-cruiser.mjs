@@ -7,7 +7,7 @@ const LAYERS = {
   github: ["engine", "git", "settings", "project"],
   runs: ["engine", "git", "settings", "project"],
   sessions: ["engine", "git", "settings", "project", "github", "runs"],
-  evidence: ["engine", "git", "runs"],
+  evidence: ["engine", "git", "project", "runs"],
   ci: ["engine", "git", "project", "runs"],
   hints: ["engine", "git", "project", "ci"],
   planning: ["engine", "git", "project", "runs", "sessions"],

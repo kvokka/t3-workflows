@@ -22,7 +22,7 @@ import { worktreesIn } from "../src/git/registry.mjs";
 import { goesOnFrom, programId, reportsNowhere } from "../src/program/preflight.mjs";
 import { budgetsIn } from "../src/project/budgets.mjs";
 import { inCopy, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
-import { checkRoadmap, goalFile, goalPath, PRD } from "../src/project/goal.mjs";
+import { checkRoadmap, goalFile, isRetired, PRD } from "../src/project/goal.mjs";
 import { authorIn, checkPush } from "../src/project/host.mjs";
 import { ghRepoOf, membersAt, PLATFORM } from "../src/project/platform.mjs";
 import { connectedTo, presetsIn, refsText, sessionsIn } from "../src/project/principles.mjs";
@@ -220,7 +220,7 @@ if (workflow === "program" && known) {
     if (goal === undefined) return "the goal is a text";
     const found = await goalFile(project, goal, commit);
     // A program removes this file with its last commit, once the goal is reached.
-    if (!found && program !== undefined && goalPath(project, goal) === PRD) return `${PRD} is gone at ${commit}, as after a goal that was reached`;
+    if (!found && program !== undefined && await isRetired(project, goal, commit)) return `${PRD} is gone at ${commit}, as after a goal that was reached`;
     if (!found?.text?.trim()) throw new Error(`${goal} is no file with text at ${commit}. Commit the goal first`);
     return `the goal is ${found.file}`;
   });

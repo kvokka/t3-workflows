@@ -218,13 +218,16 @@ test("the last work of a program that goes on gets to a pull request that somebo
   });
   const { on } = commands, seen = [];
   commands.on = (file, args, ...rest) => {
-    if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) seen.push(p.pull.isDraft);
-    return on(file, args, ...rest);
+    if (file !== "git" || args[0] !== "push" || args.includes("--dry-run")) return on(file, args, ...rest);
+    if (seen.push(p.pull.isDraft) > 1) return on(file, args, ...rest);
+    p.pull.isDraft = false; // once more, while the run waits for the push
+    return refused("the hook declined");
   };
   const { on: answers } = p.hub;
   p.hub.on = (...call) => { p.pull.headRefOid = git(p.origin, "rev-parse", branch); return answers(...call); };
+  await assert.rejects(next(p), /declined/);
   await next(p);
-  assert.deepEqual([seen, p.pull.isDraft], [[true], false]);
+  assert.deepEqual([seen, p.pull.isDraft], [[true, true], false]);
 });
 
 test("a program that goes on starts no session for a goal whose file its branch lacks, and changes no pull request", async () => {
@@ -232,10 +235,13 @@ test("a program that goes on starts no session for a goal whose file its branch 
   p.heal();
   assert.equal(await p.go(), "Export complete");
   mkdirSync(join(p.project, "docs"));
-  commit(p.project, "docs/goal.md", "Export CSV");
   T3.agent = p.history.agent(() => assert.fail("a session"));
-  await assert.rejects(next(p, { goal: "docs/goal.md" }), /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/);
-  assert.equal(p.pull.isDraft, false);
+  for (const goal of ["docs/goal.md", "PRD.md"]) {
+    commit(p.project, goal, "Export CSV");
+    p.next = undefined;
+    await assert.rejects(next(p, { goal }), new RegExp(`${goal}, the goal of the program, is no file at \\w{40}\\. Commit it first`));
+    assert.equal(p.pull.isDraft, false);
+  }
 });
 
 test("an architect that stops after it moved the goal publishes none of that, and the next run starts no session before the goal is back", async () => {
@@ -283,6 +289,8 @@ test("an architect without the file of the goal can ask for it, and stop the pro
   for (const [value, says] of [[{ title: "", task: "", question: "Which goal?" }, /owner ended/], [{ title: "", task: "", stop: "The owner asked for a stop." }, /The owner asked for a stop/]]) {
     const p = product();
     p.input.goal = "PRD.md";
+    commit(p.project, "PRD.md");
+    git(p.project, "rm", "-q", "PRD.md"), git(p.project, "commit", "-qm", "docs: end"); // as after an earlier goal
     let turns = 0, asked = 0;
     T3.agent = p.history.agent(() => (turns++ || commit(placeOf(p), "ROADMAP.md"), { outcome: "done", value: { done: false, note: "", ...value } }));
     T3.ask = () => Effect.sync(() => (asked++, { value: { choice: "stop" } }));
@@ -311,7 +319,7 @@ test("a plan whose push GitHub refuses, or that has no roadmap, is told without 
 test("a program without a word of a goal starts no session and writes nothing", async () => {
   for (const [goal, says] of [["", /The program has no goal/], [" \n", /The program has no goal/], ["PRD.md", /PRD\.md, the goal of the program, has no text/],
     ["./docs/goal.md", /docs\/goal\.md, the goal of the program, is no file at \w{40}\. Commit it first/], ["The goal", /The goal, the goal of the program, is no file at/],
-    ["./GOAL", /GOAL, the goal of the program, is no file at/], ["docs/My goal.md", /My goal\.md, the goal of the program, is no file at/]]) {
+    ["./GOAL", /GOAL, the goal of the program, is no file at/], ["./docs/My goal.md", /My goal\.md, the goal of the program, is no file at/]]) {
     const p = product();
     writeFileSync(join(p.project, "The goal"), "Export");
     writeFileSync(join(p.project, "PRD.md"), " \n");
@@ -325,7 +333,7 @@ test("a program without a word of a goal starts no session and writes nothing", 
 });
 
 test("a goal in words can name files, tools and addresses", async () => {
-  for (const goal of ["Read/write support for Node.js", "Do what docs/goal.md says", "https://example.org/goal.html"]) {
+  for (const goal of ["Read/write support for Node.js", "CI/CD instructions in README.md", "Do what docs/goal.md says", "https://example.org/goal.html"]) {
     const p = product();
     p.input.goal = goal;
     await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/, goal);

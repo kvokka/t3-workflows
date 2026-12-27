@@ -21,7 +21,6 @@ import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { keepInput, recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
-import { prdGoal } from "./src/program/completion.mjs";
 import { architect } from "./src/program/architect.mjs";
 import { buildOf } from "./src/program/build.mjs";
 import { verifyGoal } from "./src/program/completion.mjs";
@@ -197,8 +196,8 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
-      // The owner can name another goal for a program that goes on. The root PRD.md goes once a program has reached it.
-      const lacking = input.program && !input.chain && !prdGoal(input) && (yield* step.try("goal", { returns: S.Void, retry: READ_RETRY }, tryPromise(() => checkGoalText(input.project, input.goal, setup.heads[PLATFORM]))));
+      // The owner can name another goal for a program that goes on.
+      const lacking = input.program && !input.chain && (yield* step.try("goal", { returns: S.Void, retry: READ_RETRY }, tryPromise(() => checkGoalText(input.project, input.goal, setup.heads[PLATFORM], true))));
       if (lacking?.outcome === "failed") return yield* refuse(issue, lacking.reason, publicStep(run.id, "goal", `The branch \`${branch}\` has no file with that goal`));
       // An earlier run can have reached the goal, or ended while it delivered that. A merge from here on would take in the half of what this one plans and builds.
       if (input.program) yield* step("gh-drafts", { returns: S.Array(S.String) }, unready());

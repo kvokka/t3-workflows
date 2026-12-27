@@ -42,13 +42,12 @@ export const reporting = (c) => {
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
-      // No repository gets more work while the pull request of one is ready.
-      const drafts = published ? null : yield* delivery(goal, `gh-unready-${tag}`, S.Array(S.String), unready(goal));
       for (const [name, path] of [[PLATFORM, input.project], ...Object.entries(c.setup.repos)]) { // an object puts a name like 1 first
-        const result = drafts?.outcome === "failed" ? drafts : yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
+        const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
           const head = published ? published.find((r) => r.repo === name)?.head : goal ? goal.heads[name] : yield* known(name, path);
           if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
+          if (!published) yield* unready(goal); // no repository gets more work while the pull request of one is ready
           const changed = yield* (published ? hasCommits(path, head, base) : push(run.id, path, branch, base, head));
           return changed ? head : null;
         }));

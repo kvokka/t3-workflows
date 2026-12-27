@@ -236,11 +236,14 @@ test("a run holds on to the origin that it began with, whatever a step finds tha
   await begin("one");
   await checkOrigin("one", project).run();
   git(project, "remote", "set-url", "origin", fork);
-  for (const run of ["one", "two"]) await begin(run);
+  await begin("two");
   await checkOrigin("two", project).run();
-  await assert.rejects(checkOrigin("one", project).run(), /The origin of \S+shop was \S+\/shop when the run began, and is \S+\/fork now/);
+  for (const again of [() => begin("one"), () => checkOrigin("one", project).run()]) await assert.rejects(again(), /The origin of \S+shop was \S+\/shop when the run began, and is \S+\/fork now/);
   git(project, "remote", "set-url", "origin", was);
   await checkOrigin("one", project).run();
+  // The hook of a push can take minutes.
+  writeFileSync(join(project, ".git/hooks/pre-push"), `#!/bin/sh\ngit remote set-url origin '${fork}'\n`, { mode: 0o755 });
+  await assert.rejects(begin("three"), /The origin of \S+shop was \S+\/shop when the run began/);
 });
 
 test("a loop asks for an author in the checkout it works in, and an epic on the branch it switches that to", async (t) => {

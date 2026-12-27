@@ -3,7 +3,7 @@ import { parse } from "smol-toml";
 
 const PART = String.raw`(?:[\w-]+|"[^"]*"|'[^']*')`;
 const KEY = new RegExp(String.raw`^\s*(${PART}(?:\s*\.\s*${PART})*)\s*[=:]`), TABLE = /^\s*\[+\s*([^\]]*?)\s*(?:\]|$)/;
-const BARE = /^\s*([\w-]+(?:\.[\w-]+)*)\s+["'\w[{-]/;
+const BARE = new RegExp(String.raw`^\s*(${PART}(?:\s*\.\s*${PART})*)\s+["'\w[{-]`);
 const parses = (source) => {
   try {
     return !!parse(source);

@@ -44,12 +44,14 @@ const placeOf = async (path) => {
   return { common: await commonOf(path), host: hostIn(address) ?? "", name: nameOf(address) };
 };
 const keepOrigins = (id, paths) => Effect.gen(function* () {
-  const places = yield* tryPromise(() => Promise.all(paths.map(placeOf)));
+  const places = (yield* tryPromise(() => Promise.all(paths.map((path) => placeOf(path).catch(() => null))))).filter(Boolean); // the look at a push says what is wrong
   yield* originsOf(id).update((prior) => ({ ...Object.fromEntries(places.map(({ common, host, name }) => [common, `${host}/${name}`])), ...Option.getOrNull(prior) }));
 });
 export const checkOrigin = (id, path) => Effect.gen(function* () {
+  const all = Option.getOrNull(yield* originsOf(id).get);
+  if (!all) return;
   const { common, host, name } = yield* tryPromise(() => placeOf(path));
-  const known = Option.getOrNull(yield* originsOf(id).get)?.[common];
+  const known = all[common];
   if (known === undefined) return;
   const [was, ...rest] = known.split("/");
   if (rest.join("/").toLowerCase() !== name.toLowerCase() || !(yield* tryPromise(() => sameHost(was, host))))
@@ -82,10 +84,17 @@ export const checkPush = async (path, tries = 1) => {
 };
 
 // Each repository of `paths` takes a commit and, with `pushes`, a push. `run`: the id of the one that pushes there later (`checkOrigin`).
-export const accessOf = (paths, { pushes, run } = {}) => Effect.tap(tryPromise(async () => {
+export const accessOf = (paths, { pushes, run } = {}) => Effect.gen(function* () {
+  const known = pushes && run;
+  if (known) yield* keepOrigins(run, paths);
+  const said = yield* tryPromise(() => accessTo(paths, pushes));
+  if (known) for (const path of paths) yield* checkOrigin(run, path); // a hook of the push can take long
+  return said;
+});
+const accessTo = async (paths, pushes) => {
   const authors = await Promise.all(paths.map(authorIn));
   if (pushes) await Promise.all(paths.map((path) => checkPush(path)));
   return forPeople(authors.length ? `commits by ${[...new Set(authors)].join(", ")}` : "its programs are there");
-}), () => pushes && run ? keepOrigins(run, paths) : Effect.void);
+};
 export const hostOf = (paths, { pushes, run, ...needs }) =>
   Effect.andThen(tryPromise(() => checkPrograms(needs)), accessOf(paths, { pushes, run }));

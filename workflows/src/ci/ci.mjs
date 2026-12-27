@@ -23,13 +23,16 @@ const CI_FOUND = 40;
 export const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
 // How runners mark a test that failed, whose line need not say so. Jest marks what a file printed as well.
-const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b(?! *\()|ERROR: \w+ \(|ERROR (?:(?! - ).)*\.py::|--- FAIL\b)|\bFAILED$/;
+const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b(?! *\()|ERROR: \w+ \(|ERROR (?:(?! - ).)*(?:\.py::|\btest_\w*\.py\b|_test\.py\b)|--- FAIL\b)|\bFAILED$/;
+// What mise, turbo and their like put before each line of a task that runs beside others.
+const TASK = /^(?:\[[^\]\s]+\] |[\w@/-]+:[\w-]+: )/;
+const isFailed = (line) => FAILED.test(line.replace(TASK, ""));
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
 const found = (text) => {
-  const lines = text.split("\n").filter((line) => (RESULT_LINE.test(line) || FAILED.test(line)) && !/\bok$/.test(line.trim()));
+  const lines = text.split("\n").filter((line) => isFailed(line) || (RESULT_LINE.test(line) && !/\bok$/.test(line.trim())));
   // The tests that failed come first, since those that passed can have such a word in their names.
-  const last = (which, count) => count ? lines.flatMap((line, at) => FAILED.test(line) === which ? [at] : []).slice(-count) : [];
+  const last = (which, count) => count ? lines.flatMap((line, at) => isFailed(line) === which ? [at] : []).slice(-count) : [];
   const failed = last(true, CI_FOUND);
   return [...failed, ...last(false, CI_FOUND - failed.length)].sort((a, b) => a - b).map((at) => lines[at].slice(0, 300)).join("\n");
 };
@@ -95,8 +98,8 @@ export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
   const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
   const pick = (which, extra) => [...new Set(lines.filter(which).map((line) => without(extra, line)))].sort();
-  const failed = [...pick((line) => FAILED.test(line), ADDED), ...pick((line) => PLACE.test(line), CHANCE)];
-  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line), CHANCE).slice(0, NAMED);
+  const failed = [...pick(isFailed, [[TASK, ""], ...ADDED]), ...pick((line) => PLACE.test(line.replace(TASK, "")), CHANCE)];
+  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line.replace(TASK, "")), CHANCE).slice(0, NAMED);
   const diagnostic = timedOut || unreadable ? "" : (faults.length ? faults : lines.slice(-1).map((line) => without(CHANCE, line))).join("\n");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };

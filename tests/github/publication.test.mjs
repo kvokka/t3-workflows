@@ -7,6 +7,7 @@ import { commands, git, refused } from "../support/runtime.mjs";
 
 const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
 const { draftsAgain } = await import("../../workflows/src/github/pulls.mjs");
+const { accessOf } = await import("../../workflows/src/project/host.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
 
 test("epic: no write to GitHub goes out once somebody has closed its issue, also where GitHub failed for a moment or took one of several", async (t) => {
@@ -66,6 +67,12 @@ test("no more work of a program goes to a pull request that somebody gave anothe
   await assert.rejects(again(), /the issue is closed/);
   assert.deepEqual([hub.pulls.shop.isDraft, hub.pulls.api.isDraft], [false, false]);
   closed = false;
+  const address = git(paths.api, "remote", "get-url", "origin");
+  await accessOf([paths.platform, paths.api], { pushes: true, run: "later" }).run();
+  git(paths.api, "remote", "set-url", "origin", join(address, "../../fork/api.git"));
+  await assert.rejects(again(), /The origin of \S+api was \S*o\/api when the run began/);
+  git(paths.api, "remote", "set-url", "origin", address);
+  assert.deepEqual([hub.pulls.shop.isDraft, hub.pulls.api.isDraft], [false, false]);
   hub.pulls.api.baseRefName = "release";
   await assert.rejects(again(), /o\/api\/pull\/\d must be open from this repository's program\/demo at \w+ into its default branch/);
   hub.pulls.api.baseRefName = "main";

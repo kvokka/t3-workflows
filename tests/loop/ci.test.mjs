@@ -154,8 +154,10 @@ test("a script that has to wait for a place begins only where the checkout is st
 });
 
 test("a test that failed is told though many that passed have such a word in their names", async () => {
-  const ci = await ciWith('echo "not ok 1 - adds tax"; for i in $(seq 60); do echo "ok $i - retries failed request $i"; done; seq 3000; exit 1');
-  assert.match(ci.excerpt, /^not ok 1 - adds tax\n(?:ok \d+ - retries failed request \d+\n){39}\nThe end of the log:/m);
+  for (const line of ["not ok 1 - adds tax", "not ok 1 - an import ends ok", "ERROR tests/test_csv.py - ImportError: no csv"]) {
+    const ci = await ciWith(`echo "${line}"; for i in $(seq 60); do echo "ok $i - retries failed request $i"; done; seq 3000; exit 1`);
+    assert.match(ci.excerpt, new RegExp(`^${line}\\n(?:ok \\d+ - retries failed request \\d+\\n){39}\\nThe end of the log:`, "m"));
+  }
 });
 
 test("a check of a coder does not run again for the sake of a later one, which begins only in the worktree that the one before left", async () => {

@@ -155,6 +155,7 @@ export const cancelledPulls = (project, run) => Effect.gen(function* () {
 export const draftsAgain = (run, branch, paths, issue, heads) => Effect.gen(function* () {
   yield* wanted(run);
   const back = [];
+  for (const path of paths) yield* checkOrigin(run, path);
   for (const path of paths) {
     const pages = yield* queryPulls(path, LIST, `branch=${branch}`, "-f", `ref=refs/heads/${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;

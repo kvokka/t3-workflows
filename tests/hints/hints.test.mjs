@@ -195,8 +195,8 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
 });
 
 test("a hint ends with a change to the Git hooks that a checkout takes from its Git folder, a folder outside, or its configuration", async () => {
-  writeFileSync(join(project, ".git/info/exclude"), "_\n");
-  for (const folder of [join(project, ".git/hooks"), join(project, "_"), join(other, "tools")]) {
+  writeFileSync(join(project, ".git/info/exclude"), "_\npre-commit*\n");
+  for (const folder of [join(project, ".git/hooks"), join(project, "_"), project, join(other, "tools")]) {
     const hook = join(folder, "pre-commit");
     mkdirSync(folder, { recursive: true });
     writeFileSync(hook, "#!/bin/sh\n", { mode: 0o755 });

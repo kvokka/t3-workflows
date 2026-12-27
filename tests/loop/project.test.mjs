@@ -94,7 +94,7 @@ test("a repeated failure costs one retry: changing times, log paths and prose do
   await assert.rejects(run("errors", { ci: pytest("CSV", "ERROR"), ciCycles: 5 }), /no progress.*2\/5/);
   await assert.rejects(run("names", { ci: 'test -f "$HOME/first" && t=second || t=first; touch "$HOME/first"; ' + pytest("CSV - $t"), ciCycles: 5 }), /no progress.*3\/5/);
   // A log can name a program, and a folder can have a number, where one failure differs from another by that alone.
-  for (const [id, line] of [["log", "ERROR checkout.py - No stock of $t"], ["folder", "✖ tax (1ms)\\ntest at billing-$t/tax.test.mjs:1:33"]])
+  for (const [id, line] of [["log", "ERROR checkout.py - No stock of $t"], ["folder", "✖ tax (1ms)\\ntest at billing-$t/tax.test.mjs:1:33"], ["task", "[test] ✖ tax of $t (1ms)\\n[test] Error: wrong"]])
     await assert.rejects(run(id, { ci: `test -f "$HOME/${id}" && t=202502 || t=202501; touch "$HOME/${id}"; printf "${line}\\n"; exit 1`, ciCycles: 5 }), /no progress.*3\/5/, id);
   const python = 'test -f "$HOME/rate" && t=shipping || t=rate; touch "$HOME/rate"; echo "ERROR: test_$t (test_price.Price.test_$t)"; echo "FAILED (errors=1)"; exit 1';
   await assert.rejects(run("python", { ci: python, ciCycles: 5 }), /no progress.*3\/5/);

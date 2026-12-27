@@ -122,6 +122,19 @@ test("a program publishes to no fork that somebody gave its checkout as origin m
   assert.match(await go(), /merged into `program\/abcd1234`/);
 });
 
+test("the comparison of a milestone goes to no such fork either, and to the old address later", async () => {
+  for (const side of ["before", "after"]) writeFileSync(join(dir, `${side}.txt`), side);
+  const p = product({ pair: true });
+  const go = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
+  const fork = join(dir, "pair.git"), shots = `shots/${branch}/${run.id}`;
+  git(dir, "clone", "-q", "--bare", p.origin, fork);
+  once("comparison-push-platform", () => git(p.project, "remote", "set-url", "origin", fork));
+  assert.match(await go(), /^The origin of /);
+  git(p.project, "remote", "set-url", "origin", p.origin);
+  assert.match(await go(), /merged into `program\/abcd1234`/);
+  assert.deepEqual([git(fork, "branch", "--list", "shots/*"), git(p.origin, "show", `${shots}:after.txt`)], ["", "after"]);
+});
+
 test("a program whose push a hook refuses pushes nothing once somebody has closed its issue, and publishes its merge after a new start", async () => {
   const { p, go, close } = await waiting();
   const hook = join(p.project, ".git/hooks/pre-push");

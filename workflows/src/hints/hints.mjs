@@ -130,13 +130,14 @@ const POLICY = [
 const policyFiles = (cwd) => Effect.gen(function* () {
   // The project can keep its Git hooks in a folder of any name.
   const folder = (yield* git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "hooks")).trim();
-  const within = relative(cwd, folder); // "" for the root of the checkout, whose other files are no hooks
+  const within = relative(cwd, folder);
   const { stdout: set } = yield* exec("git", ["config", "--get-regexp", "^hook\\."], cwd);
   const list = yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY, ...(within && !within.startsWith("..") ? [`:(top,literal)${within}`] : []));
   const hooks = yield* tryPromise(async () => {
     const found = set ? [set] : [];
-    if (within) for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
-      if (name.endsWith(".sample")) continue; // of Git, which runs none of these
+    for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
+      // Git runs none of its samples. The root of the checkout can also be that folder, with other files.
+      if (name.endsWith(".sample") || (!within && !/^(?:pre|post|prepare|commit|applypatch)-/.test(name))) continue;
       const at = join(folder, name), info = await stat(at).catch(optional); // a link can lead nowhere
       if (info) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
     }
