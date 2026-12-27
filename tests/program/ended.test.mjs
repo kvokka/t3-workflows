@@ -333,7 +333,7 @@ test("a program without a word of a goal starts no session and writes nothing", 
 });
 
 test("a goal in words can name files, tools and addresses", async () => {
-  for (const goal of ["Read/write support for Node.js", "CI/CD instructions in README.md", "Do what docs/goal.md says", "https://example.org/goal.html"]) {
+  for (const goal of ["Read/write support for Node.js", "CI/CD instructions in README.md", "./gradlew test should pass on Java 21", "Do what docs/goal.md says", "https://example.org/goal.html"]) {
     const p = product();
     p.input.goal = goal;
     await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/, goal);

@@ -205,7 +205,7 @@ test("a hint ends with a change to the Git hooks that a checkout takes from its 
     await share("local");
     assert.match(await recall(session("same")), /acceptance/);
     symlinkSync("gone", join(folder, "pre-commit.old"));
-    writeFileSync(join(folder, "pre-commit.sample"), "");
+    for (const name of ["pre-commit.sample", "pre-commit.log"]) writeFileSync(join(folder, name), "");
     assert.match(await recall(session("beside")), /acceptance/);
     writeFileSync(hook, "#!/bin/sh\nexit 1\n");
     assert.equal(await recall(session("changed")), "(none)", folder);

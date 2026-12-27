@@ -22,7 +22,7 @@ export const goalFile = async (project, goal, commit) => {
   return { file, text: await textAt(project, commit, file) };
 };
 // Whether a goal in one line can't be meant as a text.
-const isPath = (goal) => !/^\w+:\/\//.test(goal) && (/^(?:\.{0,2}|~)\//.test(goal) || /^\S+\.[a-z]\w*$/i.test(goal));
+const isPath = (goal) => !/^\w+:\/\//.test(goal) && /^(?:\S+\.[a-z]\w*|(?:\.{0,2}|~)\/(?:\S+|.*\.[a-z]\w*))$/i.test(goal);
 // Whether a program can have taken its goal away at `commit`, once it had reached that: the root PRD.md, and no other file.
 export const isRetired = async (project, goal, commit) => goalPath(project, goal) === PRD && !!await git(project, ["log", "-1", "--format=%H", commit, "--", PRD]);
 // Fails for the file of a goal without a word to plan by, and for one that nobody has committed. `base`: where the program starts. `going`: it goes on.

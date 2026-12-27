@@ -46,6 +46,7 @@ Independent reviews of these fixes looked for the same mistakes elsewhere. Each 
 | `66d6fcd` | In an outage of GitHub, a run took a closed issue for an open one. A milestone still went to a pull request that somebody had made ready meanwhile. An epic refused its own unfinished files after `go on` |
 | `5456b6e` | A long list of passed tests hid the failed one, so two different failures counted as the same. A program went on with a goal whose file its branch lacked, and a coder began on the branch that the one before had left |
 | `4e97e5c` | The marks of failed tests behind the prefix of a task in mise didn't count. A push that went out again relied on an old look at the pull request, and a comparison could still go to a fork |
+| `f624d0b` | Tests of one name in two tasks of mise counted as the same failure. A goal in words could look like the path of a file, and the log of a Git hook ended the hints |
 
 ### Next
 

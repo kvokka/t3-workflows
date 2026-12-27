@@ -25,7 +25,7 @@ const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(err
 // How runners mark a test that failed, whose line need not say so. Jest marks what a file printed as well.
 const FAILED = /^\s*(?:[✖✗✘✕×]|●(?! Console\b)|not ok\b|FAIL(?:ED)?\b(?! *\()|ERROR: \w+ \(|ERROR (?:(?! - ).)*(?:\.py::|\btest_\w*\.py\b|_test\.py\b)|--- FAIL\b)|\bFAILED$/;
 // What mise, turbo and their like put before each line of a task that runs beside others.
-const TASK = /^(?:\[[^\]\s]+\] |[\w@/-]+:[\w-]+: )/;
+const TASK = /^(?:\[[^\]\s]+\] |[\w@/-]+:[a-z][\w-]*: )/;
 const isFailed = (line) => FAILED.test(line.replace(TASK, ""));
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
@@ -97,9 +97,14 @@ const without = (all, line) => all.reduce((text, [what, kept]) => text.replace(w
 export const failureKey = (run, ready) => {
   const { head, ci, code, timedOut, stable, dirty, excerpt, unreadable } = run;
   const lines = excerpt.replace(RESULT_HEADING, "").replaceAll(run.log, "").trim().split("\n");
-  const pick = (which, extra) => [...new Set(lines.filter(which).map((line) => without(extra, line)))].sort();
-  const failed = [...pick(isFailed, [[TASK, ""], ...ADDED]), ...pick((line) => PLACE.test(line.replace(TASK, "")), CHANCE)];
-  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line.replace(TASK, "")), CHANCE).slice(0, NAMED);
+  const pick = (which, change = (line) => without(CHANCE, line)) => [...new Set(lines.filter(which).map(change))].sort();
+  // Two tasks can have a test of the same name.
+  const named = (line) => {
+    const [task] = TASK.exec(line) ?? [""];
+    return task + without(ADDED, line.slice(task.length));
+  };
+  const failed = [...pick(isFailed, named), ...pick((line) => PLACE.test(line.replace(TASK, "")))];
+  const faults = failed.length ? failed : pick((line) => FAULT_LINE.test(line.replace(COUNTS, "")) && !PASSED.test(line.replace(TASK, ""))).slice(0, NAMED);
   const diagnostic = timedOut || unreadable ? "" : (faults.length ? faults : lines.slice(-1).map((line) => without(CHANCE, line))).join("\n");
   return JSON.stringify([head, ci, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
 };

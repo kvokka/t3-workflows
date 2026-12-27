@@ -136,10 +136,11 @@ const policyFiles = (cwd) => Effect.gen(function* () {
   const hooks = yield* tryPromise(async () => {
     const found = set ? [set] : [];
     for (const name of ((await readdir(folder).catch(optional)) ?? []).sort()) {
-      // Git runs none of its samples. The root of the checkout can also be that folder, with other files.
-      if (name.endsWith(".sample") || (!within && !/^(?:pre|post|prepare|commit|applypatch)-/.test(name))) continue;
+      // The folder can have other files, such as the log of a hook, and can also be the root of the checkout.
+      const hook = /^(?:(?:pre|post)-[a-z-]+|(?:prepare-)?commit-msg|applypatch-msg|reference-transaction)$/.test(name);
+      if (name.endsWith(".sample") || (!within && !hook)) continue;
       const at = join(folder, name), info = await stat(at).catch(optional); // a link can lead nowhere
-      if (info) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
+      if (info && (hook || info.mode & 0o111)) found.push([name, info.mode, info.isFile() && info.size <= 2 ** 22 ? digest(await readFile(at)) : null]);
     }
     return digest(JSON.stringify(found));
   });
