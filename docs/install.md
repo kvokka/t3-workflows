@@ -70,12 +70,15 @@ Otherwise the command talks to another server.
    cd t3-workflows
    ```
 
-2. Install the package that the workflows need. Do this before you start the server. The output starts with
-   `added 1 package`.
+2. Install the package that the workflows need, and the [skills](clients.md#give-your-agents-the-skills) that let your
+   agents start runs. Do this before you start the server. The output starts with `added 1 package` and names each skill.
 
    ```sh
-   npm ci --omit=dev --ignore-scripts --prefix workflows
+   ./install.sh
    ```
+
+   It replaces folders named `epic` and `review-loop` in `~/.claude/skills` and `~/.agents/skills`, with any edit you
+   made there. Your other skills remain.
 
 3. Turn workflows on. In a running T3 app, use **Settings → Labs → Workflows**. Without the app, stop the server
    and add the key to its settings.

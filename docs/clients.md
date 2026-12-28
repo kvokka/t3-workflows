@@ -40,15 +40,15 @@ review on Codex.
 
 ## Give your agents the skills
 
-The skills `review-loop` and `epic` let an agent start and follow runs from a chat. Copy them for each client you use.
+The skills `review-loop` and `epic` let an agent start and follow runs from a chat. `install.sh` copied them with the
+[installation](install.md#install), to `~/.claude/skills` for Claude Code and to `~/.agents/skills` for Codex. If a client lacks
+them, run it again in your clone.
 
 ```sh
-mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
-cp -R skills/review-loop skills/epic "$HOME/.claude/skills/"
-cp -R skills/review-loop skills/epic "$HOME/.agents/skills/"
+./install.sh
 ```
 
-Claude Code reads the first directory and Codex the second. Start a new session. Claude Code then offers
+Start a new session. Claude Code then offers
 `/review-loop` and `/epic`, and Codex lists both skills after `$`.
 
 ## Add project laws to each session

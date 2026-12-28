@@ -76,6 +76,17 @@ belongs to the T3 workflows and leaves general rules out.
 A copied rule and its original drift apart. Leave a rule that the plugin gives a session out of the prompts, and link to
 the plugin where a reader needs it.
 
+### Installation
+
+👑 This repository installs what belongs to it, the skills included. The configuration of a machine clones it and calls
+`install.sh`.
+
+A machine that copies parts by itself has to know their places, and breaks when they move. 🧩 The installation uses a
+script and no mise task. For a task, mise first installs every tool of the development here, another T3 among them. A
+person who runs the workflows needs none of them.
+
+- **Place:** [install.sh](../../install.sh), described in [Install](../../docs/install.md#install).
+
 ### Time for the checks
 
 👑 `mise run check` of this repository may take 600 seconds. `mise.toml` sets this as `CI_BUDGET_SECONDS`.
