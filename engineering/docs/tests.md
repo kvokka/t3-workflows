@@ -233,7 +233,7 @@ Run these commands in the checkout of this repository, where mise supplies `t3`.
 2. Start the server with the workflows of this checkout.
 
    ```sh
-   T3CODE_WORKFLOWS="$PWD/workflows" T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD=false \
+   T3CODE_WORKFLOWS="$PWD" T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD=false \
      t3 serve --host 127.0.0.1 --no-browser
    ```
 
@@ -241,7 +241,7 @@ Run these commands in the checkout of this repository, where mise supplies `t3`.
    port, add `--port` with a number from 1. T3 refuses 0. The second variable keeps T3 from adding the checkout as a
    project.
 
-The server takes over an edit in `workflows/` while it runs. See
+The server takes over an edit of a workflow while it runs. See
 [versions and unfinished runs](changing.md#versions-and-unfinished-runs).
 
 ### Start a run

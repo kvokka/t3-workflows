@@ -5,8 +5,8 @@ import { mapOf, GATE, sandbox } from "./repos.mjs";
 import { commands, fakeAgent, fakeStart, fakeStep, git, records, validate } from "./runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { default: epic } = await import("../../workflows/epic.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { default: epic } = await import("../../epic.mjs");
 
 export const names = ["platform", "prices", "stock", "web", "mobile"];
 export const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>

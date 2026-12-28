@@ -4,9 +4,9 @@ import { afterEach, beforeEach, test } from "node:test";
 import { commands, records, refused } from "../support/runtime.mjs";
 import { cwd, finished, shop, url } from "../support/texts.mjs";
 
-const { comment, markRead } = await import("../../workflows/src/github/comments.mjs");
-const { gh, ghResult, marker, signedIn } = await import("../../workflows/src/github/gh.mjs");
-const { sign } = await import("../../workflows/src/github/issues.mjs");
+const { comment, markRead } = await import("../../src/github/comments.mjs");
+const { gh, ghResult, marker, signedIn } = await import("../../src/github/gh.mjs");
+const { sign } = await import("../../src/github/issues.mjs");
 const TOKEN = "gho_synthetic+token/1";
 const SERVER = { GITHUB_TOKEN: "ghp_synthetic_of_the_server", NPM_TOKEN: "npm_synthetic", GH_HOST: "github.com" };
 beforeEach(() => {
@@ -81,7 +81,7 @@ test("a variable for a token with a value of one character damages no answer", a
   process.env.GH_ENTERPRISE_TOKEN = "1";
   t.after(() => { delete process.env.GH_ENTERPRISE_TOKEN; });
   hub.on = () => ({number:1});
-  const { json } = await import("../../workflows/src/github/gh.mjs");
+  const { json } = await import("../../src/github/gh.mjs");
   assert.deepEqual(await json(cwd,"issue","view",url).run(), {number:1});
 });
 
@@ -96,7 +96,7 @@ test("a number in the variable for a token damages no answer, and a cause on sta
   process.env.GH_ENTERPRISE_TOKEN = "123456";
   t.after(() => { delete process.env.GH_ENTERPRISE_TOKEN; });
   hub.on = () => ({ number: 1234567 });
-  const { json } = await import("../../workflows/src/github/gh.mjs");
+  const { json } = await import("../../src/github/gh.mjs");
   assert.deepEqual(await json(cwd, "issue", "view", url).run(), { number: 1234567 });
   commands.token = () => refused("", `${TOKEN}\nthe keyring is locked by ${TOKEN}`);
   await assert.rejects(signedIn(cwd).run(), /^Error: gh auth token: the keyring is locked by \[secret\]$/);
@@ -114,7 +114,7 @@ const faulty = (hub, which, times, { why = "HTTP 502: Bad Gateway (https://api.g
 };
 test("a look at GitHub outlasts a fault of a moment, and one that stays is told with the number of attempts", async () => {
   const hub = shop();
-  const { json } = await import("../../workflows/src/github/gh.mjs");
+  const { json } = await import("../../src/github/gh.mjs");
   const look = () => json(cwd, "issue", "view", url, "--json", "id").run();
   for (const why of [undefined, "error connecting to api.github.com", "read tcp: connection reset by peer", 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout']) {
     faulty(hub, "issue view", 2, { why });

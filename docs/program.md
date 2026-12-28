@@ -139,7 +139,7 @@ Review and merge the pull requests yourself.
 | Pull requests | One for each changed repository, from `program/<id>` into the default branch. Drafts until the program reaches the goal |
 
 Folded tables under the report of a milestone count the [hints](review-loop.md#hints-between-runs), the tokens, and the
-context of each session. To get them for any run, use this in the folder of the installed workflows:
+context of each session. To get them for any run, use this in the folder of the workflows:
 
 ```sh
 bin/usage.mjs <run>

@@ -5,11 +5,11 @@ import { basename, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
 import { sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
-const { default: program } = await import("../../workflows/program.mjs");
-const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
+const { default: program } = await import("../../program.mjs");
+const { inspectPair } = await import("../../src/evidence/comparison.mjs");
 
 const { dir, repo, cleanup } = sandbox("program");
 export { cleanup, dir };

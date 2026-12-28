@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
 import "../support/runtime.mjs";
 
-const { execSeconds, runScript } = await import("../../workflows/src/engine/exec.mjs");
+const { execSeconds, runScript } = await import("../../src/engine/exec.mjs");
 const { dir: tmp, cleanup } = sandbox("script-timeout");
 const cwd = join(tmp, "o", "project");
 mkdirSync(cwd, { recursive: true });

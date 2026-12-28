@@ -14,9 +14,9 @@ commands.on = (file, args) => {
   return file === "gh" ? refused() : "";
 };
 
-const { attemptOf, branchOf } = await import("../../workflows/src/program/keys.mjs");
-const program = (await import("../../workflows/program.mjs")).default;
-const { quoted } = await import("../../workflows/src/engine/exec.mjs");
+const { attemptOf, branchOf } = await import("../../src/program/keys.mjs");
+const program = (await import("../../program.mjs")).default;
+const { quoted } = await import("../../src/engine/exec.mjs");
 
 test("a cancelled run tells the thread that started it once, and records that it ended idle", async () => {
   const ended = (outcome, input = {}) => program.onEnd({ project: "/repo", goal: "g", ...input }, { id: "0f1e2d3c4b5a6978", outcome, reason: "why" }).run();

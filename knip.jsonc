@@ -1,17 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "workspaces": {
-    ".": {
-      "entry": ["tests/**/*.test.mjs", "tests/*.mjs", "tests/trial/*.mjs"],
-      "project": ["tests/**/*.mjs", "*.mjs"],
-      // tasks.toml runs it, and knip does not read that file.
-      "ignoreDependencies": ["dependency-cruiser"]
-    },
-    "workflows": {
-      "entry": ["*.mjs", "bin/*.mjs"],
-      "project": ["**/*.mjs"]
-    }
-  },
+  "entry": ["*.mjs", "bin/*.mjs", "tests/**/*.test.mjs", "tests/*.mjs", "tests/trial/*.mjs"],
+  "project": ["**/*.{mjs,cjs}"],
+  // tasks.toml runs it, and knip does not read that file.
+  "ignoreDependencies": ["dependency-cruiser"],
   // Programs of the machine, which mise.toml or the guides name.
   "ignoreBinaries": ["t3", "flock"]
 }

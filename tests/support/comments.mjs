@@ -5,9 +5,9 @@ import { keepSettings } from "./records.mjs";
 import { records, refused } from "./runtime.mjs";
 import { cwd, shop, url } from "./texts.mjs";
 
-const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
-const { comment } = await import("../../workflows/src/github/comments.mjs");
-const { marker } = await import("../../workflows/src/github/gh.mjs");
+const { readAsked } = await import("../../src/commands/commands.mjs");
+const { comment } = await import("../../src/github/comments.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
 
 export const KEY = "/keys/ours";
 export const trusted = (login) => login === "owner";

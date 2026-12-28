@@ -9,12 +9,12 @@ import { forgetLooks } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, records, refused, replay, threadShow } from "../support/runtime.mjs";
 
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { reporting } = await import("../../workflows/src/program/github.mjs");
-const { acknowledge, fresh, unread } = await import("../../workflows/src/github/comments.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { beginExecution, endExecution } = await import("../../workflows/src/engine/executions.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { architect } = await import("../../src/program/architect.mjs");
+const { reporting } = await import("../../src/program/github.mjs");
+const { acknowledge, fresh, unread } = await import("../../src/github/comments.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
+const { beginExecution, endExecution } = await import("../../src/engine/executions.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const { dir, cleanup } = sandbox("program-comments");
 after(cleanup);

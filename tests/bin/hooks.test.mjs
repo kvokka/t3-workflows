@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { parseToml } = await import("../../workflows/src/engine/toml.mjs");
+const { parseToml } = await import("../../src/engine/toml.mjs");
 const { dir, repo, cleanup } = sandbox("hooks");
 after(cleanup);
 const root = join(import.meta.dirname, "../..");

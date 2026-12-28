@@ -10,10 +10,10 @@ import { keepSettings } from "../support/records.mjs";
 import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(removeFiles);
-const { runTree } = await import("../../workflows/src/commands/resume.mjs");
-const { successorKey } = await import("../../workflows/src/program/stop.mjs");
-const { settingsPath } = await import("../../workflows/src/settings/file.mjs");
-const { endStuck } = await import("../../workflows/src/program/resume.mjs");
+const { runTree } = await import("../../src/commands/resume.mjs");
+const { successorKey } = await import("../../src/program/stop.mjs");
+const { settingsPath } = await import("../../src/settings/file.mjs");
+const { endStuck } = await import("../../src/program/resume.mjs");
 const tags = ["program-a1b2c3d4"];
 const issueOf = (...comments) => at(made("Goal.\n\n<!-- t3 program a1b2c3d4 -->"), comments);
 // The program's run r2 waits for the epic e1 of its milestone, whose loop l1 is paused by a failed step. Another

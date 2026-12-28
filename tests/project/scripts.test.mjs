@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { checkGates, gateIn, scriptsIn } = await import("../../workflows/src/project/scripts.mjs");
+const { checkGates, gateIn, scriptsIn } = await import("../../src/project/scripts.mjs");
 const ci = { name: "ci", command: "make check" };
 const project = (t, source) => {
   const { repo, cleanup } = sandbox("scripts");

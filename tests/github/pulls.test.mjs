@@ -8,11 +8,11 @@ import { accepted, checkouts, commit, issue, message, said, settings } from "../
 import { wordKey } from "../support/records.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
-const { setPulls } = await import("../../workflows/src/github/pulls.mjs");
-const { reporting } = await import("../../workflows/src/program/github.mjs");
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { finishOf } = await import("../../src/epic/finish.mjs");
+const { setPulls } = await import("../../src/github/pulls.mjs");
+const { reporting } = await import("../../src/program/github.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
 
 for (const type of ["program", "epic"]) {
   test(`${type}: a branch that moved after its review is not published`, async (t) => {
@@ -65,7 +65,7 @@ for (const type of ["program", "epic"]) {
     await assert.rejects(finish(), /unavailable/);
     hub.pulls.api.headRefOid = later;
     commands.runs[type] = { steps: [] };
-    const { default: workflow } = await import(`../../workflows/${type}.mjs`);
+    const { default: workflow } = await import(`../../${type}.mjs`);
     await workflow.onEnd({ project: paths.platform, issue }, { id: type, outcome: "cancelled" }).run();
     const [notice, ...more] = hub.reports;
     assert.deepEqual(more, []);

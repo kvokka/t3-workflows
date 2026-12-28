@@ -9,15 +9,15 @@ import { loseRecords, signedBody, signedIssue, vouchIssue } from "../support/rec
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { comment } = await import("../../workflows/src/github/comments.mjs");
-const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
-const { MARK, markOf } = await import("../../workflows/src/git/holders.mjs");
-const { closureMark } = await import("../../workflows/src/github/record.mjs");
-const { basePair } = await import("../../workflows/src/program/bases.mjs");
-const { programIssue } = await import("../../workflows/src/program/issue.mjs");
-const { goesOnFrom } = await import("../../workflows/src/program/preflight.mjs");
-const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { comment } = await import("../../src/github/comments.mjs");
+const { foundIssue, ownIssue } = await import("../../src/github/issues.mjs");
+const { MARK, markOf } = await import("../../src/git/holders.mjs");
+const { closureMark } = await import("../../src/github/record.mjs");
+const { basePair } = await import("../../src/program/bases.mjs");
+const { programIssue } = await import("../../src/program/issue.mjs");
+const { goesOnFrom } = await import("../../src/program/preflight.mjs");
+const { resumeOf } = await import("../../src/program/resume.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const branch = "program/p";
 const issue = "https://github.com/o/shop/issues/1";

@@ -7,7 +7,7 @@ import {
 } from "../support/review-loop.mjs";
 import { records } from "../support/runtime.mjs";
 
-const { board, declare, unseen } = await import("../../workflows/src/loop/board.mjs");
+const { board, declare, unseen } = await import("../../src/loop/board.mjs");
 const child = { parent };
 const handoffDone = { ...done, requests: [] };
 const simple = {

@@ -10,12 +10,12 @@ import { commands, git } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("obstacles");
 after(cleanup);
-const { workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
-const { tryPromise } = await import("../../workflows/src/engine/step.mjs");
-const { beforeMerge, beforeMove, beforeRemoval, stashing } = await import("../../workflows/src/git/obstacles.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { shelve } = await import("../../workflows/src/program/places.mjs");
-const { finishWork } = await import("../../workflows/src/runs/runs.mjs");
+const { workingCopy } = await import("../../src/engine/scratch.mjs");
+const { tryPromise } = await import("../../src/engine/step.mjs");
+const { beforeMerge, beforeMove, beforeRemoval, stashing } = await import("../../src/git/obstacles.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { shelve } = await import("../../src/program/places.mjs");
+const { finishWork } = await import("../../src/runs/runs.mjs");
 const beforeStash = (path, options) => stashing("next", path, (check) => tryPromise(() => check(options))).run();
 const FILES = { file: "base", other: "base", "folder/one": "base", "folder/two": "base" };
 const part = repo("part", { files: { work: "x", ".gitignore": "ignored\n" } });

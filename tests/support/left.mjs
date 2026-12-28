@@ -7,9 +7,9 @@ import { startedBy } from "./records.mjs";
 import { provenTo, sandbox } from "./repos.mjs";
 import { git, records } from "./runtime.mjs";
 
-const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { leftOf } = await import("../../workflows/src/program/left.mjs");
-const { begunFor } = await import("../../workflows/src/sessions/brief.mjs");
+const { keptKey } = await import("../../src/loop/continue.mjs");
+const { leftOf } = await import("../../src/program/left.mjs");
+const { begunFor } = await import("../../src/sessions/brief.mjs");
 
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));

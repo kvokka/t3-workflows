@@ -11,9 +11,9 @@ import { commands, git, NO_CONSENT, records, refused, replay } from "../support/
 
 const { repo, cleanup } = sandbox("left");
 after(cleanup);
-const { beginExecution, endExecution, startedIn } = await import("../../workflows/src/engine/executions.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
+const { beginExecution, endExecution, startedIn } = await import("../../src/engine/executions.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { attempt } = await import("../../src/sessions/brief.mjs");
 let parts = 0;
 
 // The log of Git has whole seconds. So the project and the work of a session get times of their own, minutes before its end.
@@ -293,7 +293,7 @@ test("the background work of a session is its own until its thread has nothing a
 
 test("a session whose end nobody could see at first gives the next attempt its own work, and nothing that came later", async (t) => {
   t.after(() => { commands.on = null; delete commands.threads.writer; });
-  const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+  const { persist } = await import("../../src/sessions/persist.mjs");
   T3.ask = () => Effect.succeed({ value: { choice: "again" } });
   // T3 can't show the thread at first, or it still has work in the background.
   for (const [n, [unseen, theirs]] of [[0, 1], [0, 0], [1, 1], [1, 0]].entries()) {
@@ -387,7 +387,7 @@ test("a commit in a worktree beside the session belongs to it until its end, and
 
 test("a draft that somebody deletes before the run can confirm the end of a failed session blocks the next attempt", async (t) => {
   t.after(() => { delete commands.threads.writer; });
-  const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+  const { persist } = await import("../../src/sessions/persist.mjs");
   // The draft is there from before the first attempt, or comes from it, and nobody can confirm the end of the last one at first.
   for (const attempts of [1, 2]) {
     const id = `draft-${attempts}`;

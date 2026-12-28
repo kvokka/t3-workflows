@@ -9,12 +9,12 @@ import { signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { basePair } = await import("../../workflows/src/program/bases.mjs");
-const { setupOf } = await import("../../workflows/src/program/places.mjs");
-const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
-const { settledAt } = await import("../../workflows/src/program/told.mjs");
-const { marked } = await import("../../workflows/src/github/gh.mjs");
-const { closureError, closureMark } = await import("../../workflows/src/github/record.mjs");
+const { basePair } = await import("../../src/program/bases.mjs");
+const { setupOf } = await import("../../src/program/places.mjs");
+const { resumeOf } = await import("../../src/program/resume.mjs");
+const { settledAt } = await import("../../src/program/told.mjs");
+const { marked } = await import("../../src/github/gh.mjs");
+const { closureError, closureMark } = await import("../../src/github/record.mjs");
 
 const ISSUE = "https://github.com/o/shop/issues/1";
 const at = (n) => `${ISSUE}${n}`; // the issue of milestone `n`

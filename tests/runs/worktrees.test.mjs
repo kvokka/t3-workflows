@@ -11,11 +11,11 @@ import { commands, git, NO_CONSENT, records, refused } from "../support/runtime.
 
 const { dir: tmp, repo, cleanup } = sandbox("worktrees");
 after(cleanup);
-const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
-const { setupOf } = await import("../../workflows/src/program/places.mjs");
-const { lastWord } = await import("../../workflows/src/runs/checkouts.mjs");
-const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { removeWorktree, worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
+const { worktreesIn } = await import("../../src/git/registry.mjs");
+const { setupOf } = await import("../../src/program/places.mjs");
+const { lastWord } = await import("../../src/runs/checkouts.mjs");
+const { claim } = await import("../../src/runs/ownership.mjs");
+const { removeWorktree, worktreeOf } = await import("../../src/runs/worktrees.mjs");
 
 beforeEach(() => {
   records.clear();

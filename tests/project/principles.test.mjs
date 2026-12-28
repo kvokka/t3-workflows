@@ -7,10 +7,10 @@ import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, principlesHooks, refused } from "../support/runtime.mjs";
 
-const { checkPresetsAt, NOT_INSTALLED, presetsIn, sessionsIn } = await import("../../workflows/src/project/principles.mjs");
-const { TESTED } = await import("../../workflows/src/project/programs.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
-const { presetOf, ROLES_OF } = await import("../../workflows/src/settings/roles.mjs");
+const { checkPresetsAt, NOT_INSTALLED, presetsIn, sessionsIn } = await import("../../src/project/principles.mjs");
+const { TESTED } = await import("../../src/project/programs.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
+const { presetOf, ROLES_OF } = await import("../../src/settings/roles.mjs");
 
 const { PATH } = process.env;
 afterEach(() => {

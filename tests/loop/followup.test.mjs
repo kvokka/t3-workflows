@@ -35,9 +35,9 @@ T3.step = fakeStep((name, opts, body) => {
 });
 T3.subject = () => Effect.void;
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const loop = (await import("../../workflows/review-loop.mjs")).default;
-const { gapsOf } = await import("../../workflows/src/epic/text.mjs");
-const { board, declare } = await import("../../workflows/src/loop/board.mjs");
+const loop = (await import("../../review-loop.mjs")).default;
+const { gapsOf } = await import("../../src/epic/text.mjs");
+const { board, declare } = await import("../../src/loop/board.mjs");
 const gaps = gapsOf([{ number: 3, provider: "api", consumers: ["web"], sides: new Map([["web", { gaps: ["unit", "quantity"] }]]) }], "web");
 const epic = { id: "trial", working: ["web", "api"], repo: "web", platform: "/work/platform", gaps };
 const parent = { tag: "milestone", run: "parent", key: "child", branch: "main" };

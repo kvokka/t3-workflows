@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { fakeGitHub } from "./github.mjs";
 import { records, refused } from "./runtime.mjs";
 
-const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
-const { pullRequest, setPulls } = await import("../../workflows/src/github/pulls.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
+const { ownIssue, subIssue } = await import("../../src/github/issues.mjs");
+const { pullRequest, setPulls } = await import("../../src/github/pulls.mjs");
 
 export const cwd = "/o/shop";
 export const url = "https://github.com/o/shop/issues/1";

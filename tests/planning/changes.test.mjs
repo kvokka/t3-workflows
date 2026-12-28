@@ -6,8 +6,8 @@ import { after, beforeEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { epicChanges, programChanges } = await import("../../workflows/src/planning/changes.mjs");
-const { openGoal } = await import("../../workflows/src/program/completion.mjs");
+const { epicChanges, programChanges } = await import("../../src/planning/changes.mjs");
+const { openGoal } = await import("../../src/program/completion.mjs");
 const { dir, repo, cleanup } = sandbox("changes");
 after(cleanup);
 

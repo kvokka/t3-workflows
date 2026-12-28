@@ -7,15 +7,15 @@ import { keepSettings, loseRecords } from "../support/records.mjs";
 import { records, signatureBy } from "../support/runtime.mjs";
 import { cwd, url } from "../support/texts.mjs";
 
-const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
-const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
-const { comment } = await import("../../workflows/src/github/comments.mjs");
-const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
-const { closureMark } = await import("../../workflows/src/github/record.mjs");
-const { remember } = await import("../../workflows/src/github/saved-input.mjs");
-const { leftOf } = await import("../../workflows/src/program/left.mjs");
-const { settledAt } = await import("../../workflows/src/program/told.mjs");
+const { readAsked } = await import("../../src/commands/commands.mjs");
+const { EpicInput } = await import("../../src/epic/schema.mjs");
+const { comment } = await import("../../src/github/comments.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
+const { digestOf, recordsKey } = await import("../../src/github/proven.mjs");
+const { closureMark } = await import("../../src/github/record.mjs");
+const { remember } = await import("../../src/github/saved-input.mjs");
+const { leftOf } = await import("../../src/program/left.mjs");
+const { settledAt } = await import("../../src/program/told.mjs");
 
 beforeEach(() => scene());
 

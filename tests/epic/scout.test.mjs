@@ -8,8 +8,8 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStart, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: epic } = await import("../../workflows/epic.mjs");
-const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
+const { default: epic } = await import("../../epic.mjs");
+const { begunBy } = await import("../../src/commands/resume.mjs");
 const { step } = T3;
 beforeEach(() => { // replay() puts its own in place
   T3.step = step;

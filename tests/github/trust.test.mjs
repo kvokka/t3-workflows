@@ -7,8 +7,8 @@ import { fakeGitHub } from "../support/github.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands } from "../support/runtime.mjs";
 
-const { strangerIn, trustedIn } = await import("../../workflows/src/github/trust.mjs");
-const { readIssue, readRequest, untrusted } = await import("../../workflows/src/github/issues.mjs");
+const { strangerIn, trustedIn } = await import("../../src/github/trust.mjs");
+const { readIssue, readRequest, untrusted } = await import("../../src/github/issues.mjs");
 const { dir, cleanup } = sandbox("trust");
 after(cleanup);
 

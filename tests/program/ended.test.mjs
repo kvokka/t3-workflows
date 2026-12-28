@@ -8,7 +8,7 @@ import { branch, cleanup, placeOf, product, run } from "../support/program.mjs";
 import { beforeStep, commands, fakeStart, git, records, refused } from "../support/runtime.mjs";
 
 after(cleanup);
-const { default: program } = await import("../../workflows/program.mjs");
+const { default: program } = await import("../../program.mjs");
 const commit = (path, file, text = "text") => {
   writeFileSync(join(path, file), text);
   git(path, "add", file);

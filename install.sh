@@ -1,15 +1,10 @@
 #!/bin/sh
-# Installs this clone for T3 Code: the workflows with the package they import into the folder where T3 looks for them, and
-# the skills for Claude Code and Codex. Run it after the clone and after each update. It replaces what it installed before.
+# Installs what the workflows need beside this clone, which T3 loads them from: the package they import, and the skills for
+# Claude Code and Codex. Run it after the clone and after each update. It replaces the skills it installed before.
 set -eu
 cd "$(dirname "$0")"
 
-bun install --frozen-lockfile --production --ignore-scripts --cwd workflows
-
-folder=${T3CODE_HOME:-$HOME/.t3}/workflows
-mkdir -p "$folder"
-cp -R workflows/. "$folder/"
-echo "Installed the workflows in $folder"
+bun install --frozen-lockfile --production --ignore-scripts
 
 give() {
   mkdir -p "$1"

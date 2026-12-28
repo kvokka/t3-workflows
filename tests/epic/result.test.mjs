@@ -10,12 +10,12 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: epic } = await import("../../workflows/epic.mjs");
-const { planAnswersOf } = await import("../../workflows/src/epic/schema.mjs");
-const { fromText } = await import("../../workflows/src/engine/step.mjs");
-const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { declare, seenBy } = await import("../../workflows/src/loop/board.mjs");
+const { default: epic } = await import("../../epic.mjs");
+const { planAnswersOf } = await import("../../src/epic/schema.mjs");
+const { fromText } = await import("../../src/engine/step.mjs");
+const { CHANGED_LAWS } = await import("../../src/epic/loops.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { declare, seenBy } = await import("../../src/loop/board.mjs");
 
 // The platform's CI fails on a decision that says so.
 const gate = '{"scripts":[{"name":"ci","command":"if grep -qx red engineering/decisions.md; then exit 42; fi"}]}';

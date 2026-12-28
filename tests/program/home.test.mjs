@@ -9,9 +9,9 @@ import { program, store } from "../support/left.mjs";
 import { wordKey } from "../support/records.mjs";
 import { git, records } from "../support/runtime.mjs";
 
-const { beforeTaking } = await import("../../workflows/src/program/left.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { home } = await import("../../workflows/src/program/places.mjs");
+const { beforeTaking } = await import("../../src/program/left.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { home } = await import("../../src/program/places.mjs");
 
 // `[what, make, advise]`: what a run left, and what a person does by the advice of each error in turn.
 const moveAway = (name) => (s, advice) => { assert.match(advice, /^Move it away/); renameSync(join(s.path, name), join(s.dir, `away-${name.replaceAll("/", "-")}`)); };

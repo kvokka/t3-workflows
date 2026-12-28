@@ -17,13 +17,13 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
 });
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { default: epic } = await import("../../workflows/epic.mjs");
-const { default: program } = await import("../../workflows/program.mjs");
-const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
-const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
-const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { loadSettings } = await import("../../workflows/src/settings/file.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { default: epic } = await import("../../epic.mjs");
+const { default: program } = await import("../../program.mjs");
+const { finishOf } = await import("../../src/epic/finish.mjs");
+const { loopsOf } = await import("../../src/epic/loops.mjs");
+const { keptKey } = await import("../../src/loop/continue.mjs");
+const { loadSettings } = await import("../../src/settings/file.mjs");
 
 // The platform and its member `api`, the issue of the epic, and the briefs of its sessions, which all fail.
 const stage = (t) => {
@@ -427,7 +427,7 @@ test("the repair of a side of a seam that the epic asked for counts as its own, 
 
 test("an epic waits for a person who renamed the branch of a member that its program lent", async (t) => {
   const { platform, api } = stage(t);
-  const { configOf } = await import("../../workflows/src/epic/config.mjs");
+  const { configOf } = await import("../../src/epic/config.mjs");
   const heads = Object.fromEntries(Object.entries({ platform, api }).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
   git(api, "branch", "-m", "personal");
   await assert.rejects(configOf(platform, "main", heads, "child").run(), (cause) => cause.forPerson && /found no such branch\. Move that branch back, then run t3 workflow resume child$/.test(cause.message));

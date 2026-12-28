@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { commands, git, records, refused, validate } from "../support/runtime.mjs";
 import { scenarios, stand, states, URL } from "../support/stand.mjs";
 
-const { fromText } = await import("../../workflows/src/engine/step.mjs");
-const { commitEvidence } = await import("../../workflows/src/evidence/publish.mjs");
-const { evidence, qaResult } = await import("../../workflows/src/program/qa.mjs");
+const { fromText } = await import("../../src/engine/step.mjs");
+const { commitEvidence } = await import("../../src/evidence/publish.mjs");
+const { evidence, qaResult } = await import("../../src/program/qa.mjs");
 
 const BRANCH = "qa/p/m1-1";
 // A milestone whose plan has one check, on a stand that writes each start and stop to a file and lacks a prerequisite

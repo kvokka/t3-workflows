@@ -7,18 +7,18 @@ import { test } from "node:test";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { git, validate } from "../support/runtime.mjs";
 
-const { commandOf } = await import("../../workflows/src/commands/commands.mjs");
-const { EpicInput, Payload: Epic } = await import("../../workflows/src/epic/schema.mjs");
-const { Payload: Loop } = await import("../../workflows/src/loop/schemas.mjs");
-const { Payload: Program, ProgramInput } = await import("../../workflows/src/program/keys.mjs");
-const { budgetsIn } = await import("../../workflows/src/project/budgets.mjs");
-const { membersAt } = await import("../../workflows/src/project/platform.mjs");
-const { connectedTo } = await import("../../workflows/src/project/principles.mjs");
-const { scriptsIn } = await import("../../workflows/src/project/scripts.mjs");
-const { loopLimits } = await import("../../workflows/src/runs/results.mjs");
-const { KEYS, settingsFrom } = await import("../../workflows/src/settings/file.mjs");
-const { CLIENTS, ROLES } = await import("../../workflows/src/settings/roles.mjs");
-const { namesIn } = await import("../../workflows/src/settings/trusted-users.mjs");
+const { commandOf } = await import("../../src/commands/commands.mjs");
+const { EpicInput, Payload: Epic } = await import("../../src/epic/schema.mjs");
+const { Payload: Loop } = await import("../../src/loop/schemas.mjs");
+const { Payload: Program, ProgramInput } = await import("../../src/program/keys.mjs");
+const { budgetsIn } = await import("../../src/project/budgets.mjs");
+const { membersAt } = await import("../../src/project/platform.mjs");
+const { connectedTo } = await import("../../src/project/principles.mjs");
+const { scriptsIn } = await import("../../src/project/scripts.mjs");
+const { loopLimits } = await import("../../src/runs/results.mjs");
+const { KEYS, settingsFrom } = await import("../../src/settings/file.mjs");
+const { CLIENTS, ROLES } = await import("../../src/settings/roles.mjs");
+const { namesIn } = await import("../../src/settings/trusted-users.mjs");
 
 const guide = (name) => readFileSync(new URL(`../../docs/${name}.md`, import.meta.url), "utf8");
 // The table whose heading row starts with the cells `head`, as rows of cells without their code marks.

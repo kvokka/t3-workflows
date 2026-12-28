@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { commands, refused } from "../support/runtime.mjs";
 
-const { startedIn } = await import("../../workflows/src/engine/executions.mjs");
-const { lastWordOf, showRun } = await import("../../workflows/src/runs/runs.mjs");
-const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+const { startedIn } = await import("../../src/engine/executions.mjs");
+const { lastWordOf, showRun } = await import("../../src/runs/runs.mjs");
+const { persist } = await import("../../src/sessions/persist.mjs");
 afterEach(() => { commands.on = null; });
 
 test("a look at a run or a thread goes out again after a short fault of T3, and a lasting one is named", async () => {

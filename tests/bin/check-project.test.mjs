@@ -10,10 +10,10 @@ import { requestOf } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
-const { recordsKey } = await import("../../workflows/src/github/proven.mjs");
-const { withRequest } = await import("../../workflows/src/github/said.mjs");
-const { basePair } = await import("../../workflows/src/program/bases.mjs");
-const TOOL = join(import.meta.dirname, "../../workflows/bin/check-project.mjs");
+const { recordsKey } = await import("../../src/github/proven.mjs");
+const { withRequest } = await import("../../src/github/said.mjs");
+const { basePair } = await import("../../src/program/bases.mjs");
+const TOOL = join(import.meta.dirname, "../../bin/check-project.mjs");
 const CONNECTED = 'platform = "o/shop"\nplatformPath = "../shop"\n';
 const STAND = '{"scripts":[{"name":"ci","command":"make check"},{"name":"stack-up","command":"up"},{"name":"stack-down","command":"down"}]}';
 

@@ -9,8 +9,8 @@ import { GATE, sandbox } from "../support/repos.mjs";
 import { beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: program } = await import("../../workflows/program.mjs");
-const { programChanges } = await import("../../workflows/src/planning/changes.mjs");
+const { default: program } = await import("../../program.mjs");
+const { programChanges } = await import("../../src/planning/changes.mjs");
 
 const { repo, cleanup } = sandbox("program-plan");
 after(cleanup);

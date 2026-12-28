@@ -2,7 +2,6 @@
 description = "Install the packages of the checks and of the workflows, and the Git hooks"
 run = [
   "bun install --frozen-lockfile --ignore-scripts",
-  "bun install --frozen-lockfile --ignore-scripts --cwd workflows",
   "tests/hooks.sh",
   "prek prepare-hooks",
 ]
@@ -18,7 +17,7 @@ run = ["bun run --bun eslint .", "bun tests/lines.mjs"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
-run = "bun run --bun depcruise --config .dependency-cruiser.mjs workflows tests"
+run = "bun run --bun depcruise --config .dependency-cruiser.mjs *.mjs src bin tests"
 
 [unused]
 description = "Find unused files, exports and packages"

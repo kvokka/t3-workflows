@@ -14,7 +14,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
-import { quoted } from "../workflows/src/engine/exec.mjs";
+import { quoted } from "../src/engine/exec.mjs";
 import "./support/environment.mjs";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { seed: { type: "string" }, name: { type: "string" } } });

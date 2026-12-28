@@ -9,10 +9,10 @@ import { keepSettings } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { build, closed, connect, head, link, names, review, row, single, stage, twin } from "../support/seams.mjs";
 
-const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
-const { sideResult, seamReview } = await import("../../workflows/src/epic/schema.mjs");
-const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
-const { mergeOrder } = await import("../../workflows/src/github/pulls.mjs");
+const { begunBy } = await import("../../src/commands/resume.mjs");
+const { sideResult, seamReview } = await import("../../src/epic/schema.mjs");
+const { verdictOf } = await import("../../src/epic/loops.mjs");
+const { mergeOrder } = await import("../../src/github/pulls.mjs");
 
 // The epic `id` of a program whose issue is as `state()` says.
 const whole = (t, id, state, options) => {

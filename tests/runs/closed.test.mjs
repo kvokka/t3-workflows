@@ -7,9 +7,9 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { GATE, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { publishHeads } = await import("../../workflows/src/program/publish.mjs");
-const { prepareWorktree } = await import("../../workflows/src/runs/worktrees.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { publishHeads } = await import("../../src/program/publish.mjs");
+const { prepareWorktree } = await import("../../src/runs/worktrees.mjs");
 const { dir, repo, cleanup } = sandbox("runs-closed");
 after(cleanup);
 let closed;

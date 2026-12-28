@@ -11,10 +11,10 @@ import { keepSettings } from "../support/records.mjs";
 import { beforeStep, commands, fakeAgent, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { toText } = await import("../../workflows/src/engine/step.mjs");
-const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
-const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const loop = (await import("../../workflows/review-loop.mjs")).default;
+const { toText } = await import("../../src/engine/step.mjs");
+const { loopsOf } = await import("../../src/epic/loops.mjs");
+const { claim } = await import("../../src/runs/ownership.mjs");
+const loop = (await import("../../review-loop.mjs")).default;
 
 const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
 const pass = { score: 10, review: "", findings: [], observations: [] };
@@ -168,7 +168,7 @@ test("a session gets the hints that hold at its start, whatever comes between th
 });
 
 test("a reviewer gets no hint that ended while its copy was made, and the report counts what each session got", async (t) => {
-  const { usage } = await import("../../workflows/bin/usage.mjs");
+  const { usage } = await import("../../bin/usage.mjs");
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);

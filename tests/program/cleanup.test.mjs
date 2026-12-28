@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { default: program } = await import("../../workflows/program.mjs");
-const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { endStuck } = await import("../../workflows/src/program/resume.mjs");
+const { default: program } = await import("../../program.mjs");
+const { claim } = await import("../../src/runs/ownership.mjs");
+const { endStuck } = await import("../../src/program/resume.mjs");
 
 const KEY = "stands/owner/p-m1";
 const NOTICE = "notifications/notice/owner/cancelled";

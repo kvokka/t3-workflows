@@ -16,13 +16,13 @@ T3.stop = (reason) => {
   stops.push(reason);
   return Effect.fail(new Error("stopped"));
 };
-const { runLink } = await import("../../workflows/src/engine/links.mjs");
-const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { launch } = await import("../../workflows/src/runs/runs.mjs");
-const { ROLES, ROLES_OF } = await import("../../workflows/src/settings/roles.mjs");
-const { sessionOf, settingsOf } = await import("../../workflows/src/settings/run.mjs");
-const { settingsFrom, settingsPath } = await import("../../workflows/src/settings/file.mjs");
-const workflows = await Promise.all(["review-loop", "epic", "program"].map(async (name) => (await import(`../../workflows/${name}.mjs`)).default));
+const { runLink } = await import("../../src/engine/links.mjs");
+const { claim } = await import("../../src/runs/ownership.mjs");
+const { launch } = await import("../../src/runs/runs.mjs");
+const { ROLES, ROLES_OF } = await import("../../src/settings/roles.mjs");
+const { sessionOf, settingsOf } = await import("../../src/settings/run.mjs");
+const { settingsFrom, settingsPath } = await import("../../src/settings/file.mjs");
+const workflows = await Promise.all(["review-loop", "epic", "program"].map(async (name) => (await import(`../../${name}.mjs`)).default));
 const [loop, epic, program] = workflows;
 
 const file = settingsPath();

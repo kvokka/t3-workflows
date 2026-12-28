@@ -77,7 +77,7 @@ def isolate():
     for tool in (source / "tests/trial/bin").iterdir():
         shutil.copy(tool, bin_dir)
     os.environ.update(
-        T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
+        T3CODE_HOME=str(base),
         PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",
         # T3 asks the login shell of its user for the PATH and waits for it. Without a name it takes the one of the person
         # who runs the trial. With their Zsh that took a fifth of a start.
@@ -96,12 +96,13 @@ def isolate():
 
 
 def install():
-    """The workflows as an installation copies them, with the doubles beside the folder T3 loads.
+    """The workflows where T3 looks for them, as a clone lies there after an installation, with the doubles in its tests.
 
     From here on the scenario reads nothing of the checkout, where somebody can be at work."""
-    shutil.copytree(source / "workflows", workflows)
-    for folder in ("trial", "support"):
-        shutil.copytree(source / "tests" / folder, base / "tests" / folder)
+    for folder in ("src", "bin", "prompts", "node_modules/smol-toml", "tests/trial", "tests/support"):
+        shutil.copytree(source / folder, workflows / folder)
+    for file in ("package.json", *(entry.name for entry in source.glob("[!.]*.mjs"))):
+        shutil.copy(source / file, workflows)
 
     def replace(file, original, text, first=""):
         script = workflows / "src" / file
@@ -110,7 +111,7 @@ def install():
         script.write_text(first + code.replace(original, text))
 
     def inject(file, original, fake, exported):
-        replace(file, original, fake, f'import {{ {exported} }} from "../../../tests/trial/fakes.mjs";\n')
+        replace(file, original, fake, f'import {{ {exported} }} from "../../tests/trial/fakes.mjs";\n')
 
     inject("sessions/brief.mjs", "T3.agent.try(", "agent(runId, ", "agent")
     inject("runs/runs.mjs", "T3.start(", "dispatch(", "dispatch")
@@ -123,7 +124,7 @@ def install():
 def play_github():
     """Starts the played GitHub, which stays when the T3 server crashes."""
     with (home / "github.log").open("w") as log:
-        subprocess.Popen(["bun", base / "tests/trial/gh.mjs"], cwd=home, stdout=log, stderr=log, start_new_session=True)
+        subprocess.Popen(["bun", workflows / "tests/trial/gh.mjs"], cwd=home, stdout=log, stderr=log, start_new_session=True)
 
 
 def configure(more=""):

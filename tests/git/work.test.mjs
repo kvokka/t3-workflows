@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { tree, vanished } = await import("../../workflows/src/git/tree.mjs");
+const { tree, vanished } = await import("../../src/git/tree.mjs");
 const { repo, cleanup } = sandbox("work");
 after(cleanup);
 const part = repo("part");

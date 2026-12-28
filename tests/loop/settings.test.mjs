@@ -23,8 +23,8 @@ beforeEach(() => {
   commands.on = null;
 });
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const loop = (await import("../../workflows/review-loop.mjs")).default;
-const { tree } = await import("../../workflows/src/git/tree.mjs");
+const loop = (await import("../../review-loop.mjs")).default;
+const { tree } = await import("../../src/git/tree.mjs");
 
 // One run over several passes, as T3 plays it again after a restart. `on` sees each session and may answer in its place.
 const started = (id, input = {}) => {

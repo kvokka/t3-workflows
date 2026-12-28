@@ -190,7 +190,7 @@ A repeated QA session gets a new directory beside the first, `evidence-<STAND_ID
 The captures also go to the branch `qa/<program>/m<n>-<k>` of the platform repository. The
 milestone's issue links them.
 
-To see which stands T3 still records, run this in the folder of the installed workflows:
+To see which stands T3 still records, run this in the folder of the workflows:
 
 ```sh
 bin/stand-report.mjs

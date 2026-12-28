@@ -8,7 +8,7 @@ import "../support/runtime.mjs";
 
 const { dir: home, cleanup } = sandbox("links");
 after(cleanup);
-const { cancellation, forgetAddress, openAt, publicStep, runLink } = await import("../../workflows/src/engine/links.mjs");
+const { cancellation, forgetAddress, openAt, publicStep, runLink } = await import("../../src/engine/links.mjs");
 const runtime = join(home, ".t3", "userdata", "server-runtime.json");
 
 test("a run is linked at the owner's own address, else where the server listens, else at T3's default", () => {

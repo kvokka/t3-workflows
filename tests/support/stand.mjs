@@ -7,12 +7,12 @@ import { fakeGitHub } from "./github.mjs";
 import { GATE, mapOf, provenTo, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { checkOf } = await import("../../workflows/src/program/stand.mjs");
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-const { MAP } = await import("../../workflows/src/project/platform.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { checkOf } = await import("../../src/program/stand.mjs");
+const { settle } = await import("../../src/program/merge.mjs");
+const { MAP } = await import("../../src/project/platform.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 const prompts = await readPrompts("program", ["qa", "e2e", "e2e-red", "stand-red"], "English").run();
 const settings = settingsFrom("", "settings.toml");
 

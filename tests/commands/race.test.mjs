@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, test } from "node:test";
-import { plainKey } from "../../workflows/src/engine/keys.mjs";
-import { versions } from "../../workflows/src/engine/versions.mjs";
-import { settingsPath } from "../../workflows/src/settings/file.mjs";
+import { plainKey } from "../../src/engine/keys.mjs";
+import { versions } from "../../src/engine/versions.mjs";
+import { settingsPath } from "../../src/settings/file.mjs";
 import { numbered, unedited, writtenOn } from "../support/github.mjs";
 import { startedBy, vouch, vouchIssue } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
@@ -75,9 +75,9 @@ Object.assign(T3, {
     return { runId: id };
   }),
 });
-const { default: command } = await import("../../workflows/github-comment.mjs");
-const { markerLine } = await import("../../workflows/src/github/markers.mjs");
-const { default: program } = await import("../../workflows/program.mjs");
+const { default: command } = await import("../../github-comment.mjs");
+const { markerLine } = await import("../../src/github/markers.mjs");
+const { default: program } = await import("../../program.mjs");
 const webhook = (id, text) => {
   const history = replay();
   const step = T3.step;

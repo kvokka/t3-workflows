@@ -14,8 +14,8 @@ import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import "./environment.mjs";
 import { Schema as real } from "effect";
-import { plainKey } from "../../workflows/src/engine/keys.mjs";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { plainKey } from "../../src/engine/keys.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 import { catalogs } from "./catalogs.mjs";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
@@ -325,7 +325,7 @@ export const fakeAgent = (reply, run = (_name, _options, body) => body) => ({
 const keys = new Map();
 export const fakeStart = (start) => (workflow, input, options) => effect(async () => {
   never(`start ${workflow.name}`);
-  const { default: { payload } } = await import(`../../workflows/${workflow.name}.mjs`);
+  const { default: { payload } } = await import(`../../${workflow.name}.mjs`);
   const key = plainKey(options.key);
   keys.set(`${workflow.name} ${key}`, options.key);
   return start(workflow, Schema.decodeSync(payload)(input), { ...options, key, unique: options.key });
@@ -441,7 +441,7 @@ globalThis.T3 = {
   },
 };
 
-const { patience } = await import("../../workflows/src/engine/network.mjs");
+const { patience } = await import("../../src/engine/network.mjs");
 patience.pauses = [1, 1];
 
 let runs;

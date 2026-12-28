@@ -8,7 +8,7 @@ import { git } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("budgets");
 after(cleanup);
-const { budgetsFrom, budgetsIn } = await import("../../workflows/src/project/budgets.mjs");
+const { budgetsFrom, budgetsIn } = await import("../../src/project/budgets.mjs");
 
 // The budgets with these lines in mise.toml (none without lines) and these variables in the environment.
 const budgets = async (lines, env = {}) => {

@@ -7,10 +7,10 @@ import { test } from "node:test";
 import { git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
 
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { beforeTaking } = await import("../../workflows/src/program/left.mjs");
-const { home } = await import("../../workflows/src/program/places.mjs");
-const { forward, switchTo } = await import("../../workflows/src/runs/worktrees.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { beforeTaking } = await import("../../src/program/left.mjs");
+const { home } = await import("../../src/program/places.mjs");
+const { forward, switchTo } = await import("../../src/runs/worktrees.mjs");
 const commit = (path, text) => {
   writeFileSync(join(path, "work"), text);
   git(path, "add", ".");

@@ -11,9 +11,9 @@ import {
 import { fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 const chosen = { push: false, task: "private task", base: "stable", roles: { architect: { effort: "xhigh" } }, planReviewers: [{ model: "sonnet" }],
   approvePlan: true, reviews: 1, ciCycles: 5, seamReview: false };
 const started = (id) => made(`<!-- t3 epic ${id} started ${id} -->`);

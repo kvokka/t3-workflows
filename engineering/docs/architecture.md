@@ -12,18 +12,19 @@ questions. This repository supplies the phases of the work, the briefs of the se
 
 ## The installed folder
 
-An [installation](../../docs/install.md) copies `workflows/` whole and adds its production packages.
+T3 loads the workflows from the clone itself, which lies where [T3 looks for them](../../docs/install.md#install). An
+installation adds the production packages.
 
-| In `workflows/` | Purpose |
+| In the root | Purpose |
 | --- | --- |
 | `*.mjs` | One entry per workflow. T3 loads the files at this level and ignores the folders beside them |
 | `src/` | The modules that the entries assemble |
 | `prompts/` | The Markdown briefs, one folder per workflow and `shared/` for the rules they have in common |
 | `bin/` | Command-line tools that [run on Bun](decisions.md#default-runtime-for-scripts). The program also calls `usage.mjs` for its milestone report |
-| `package.json`, `bun.lock` | The packages an entry needs at run time |
+| `package.json`, `bun.lock` | The packages an entry needs at run time, and those of the checks as `devDependencies` |
 
-Keep whatever a run reads inside this folder. Tests, checks, and guides stay outside, and the
-[structure check](#modules) refuses an import of them.
+T3 takes each file in the root that ends in `.js`, `.mjs`, `.ts`, or `.mts` for a workflow, unless its name starts with a
+dot. Keep every other script out of it. An entry never imports from `tests/`, and the [structure check](#modules) refuses it.
 
 ## Modules
 
@@ -54,7 +55,7 @@ lists them for each folder. The same file enforces these boundaries:
 - Tools in `bin/` avoid modules that need T3's globals `T3`, `Effect`, `Schema`, and `Option`. The check lists the modules
   they can use.
 - T3 loads the workflows in the Node it contains, so they don't import the modules of Bun.
-- Production code can import the packages in `workflows/package.json` and no others.
+- Production code can import the packages in the `dependencies` of `package.json` and no others.
 - A new folder in `src/` needs its own line in `LAYERS`.
 
 ## The path of a run

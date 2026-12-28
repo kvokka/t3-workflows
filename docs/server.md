@@ -30,7 +30,7 @@ The app loads the workflows from the same folder. Restart it after the installat
 ## Update
 
 Update after the last run has ended. A run belongs to the version it started with. After a restart without that version,
-T3 can't continue it.
+T3 can't continue it. The server takes over new files as soon as they arrive.
 
 1. List the unfinished runs. An empty output means that you can go to step 3.
 
@@ -39,9 +39,10 @@ T3 can't continue it.
    ```
 
 2. For each run in the output, wait for its end or [cancel it](follow.md). A new run can go on with its work after the update.
-3. Get the new version in the clone.
+3. Get the new version.
 
    ```sh
+   cd "${T3CODE_HOME:-$HOME/.t3}/workflows"
    git pull --ff-only
    ./install.sh
    ```

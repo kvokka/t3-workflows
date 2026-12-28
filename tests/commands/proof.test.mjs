@@ -9,8 +9,8 @@ import { loseKey, plain as textOf } from "../support/records.mjs";
 import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(removeFiles);
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 const { gh } = commands;
 afterEach(() => { commands.gh = gh; });
 const id = "a1b2c3d4";

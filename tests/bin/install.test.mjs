@@ -1,8 +1,8 @@
 // install.sh, as a person runs it in a clone: with what this repository installs, a home of its own and a played Bun.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 
@@ -15,11 +15,12 @@ const SKILLS = ["epic", "review-loop"];
 let made = 0;
 const machine = (bun = 'echo "$PWD $*" >> "$HOME/called"') => {
   const home = join(dir, `home-${++made}`), clone = join(home, "a clone"), bin = join(home, "bin");
-  mkdirSync(bin, { recursive: true });
+  mkdirSync(clone, { recursive: true });
+  mkdirSync(bin);
   cpSync(join(root, "install.sh"), join(clone, "install.sh"));
-  for (const folder of ["skills", "workflows"]) cpSync(join(root, folder), join(clone, folder), { recursive: true });
+  cpSync(join(root, "skills"), join(clone, "skills"), { recursive: true });
   writeFileSync(join(bin, "bun"), `#!/bin/sh\n${bun}\n`, { mode: 0o755 });
-  const install = (env) => spawnSync(join(clone, "install.sh"), { cwd: dir, encoding: "utf8", env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, ...env } });
+  const install = () => spawnSync(join(clone, "install.sh"), { cwd: dir, encoding: "utf8", env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
   return { home, clone, install };
 };
 const skillOf = (home, client, name) => readFileSync(join(home, client, name, "SKILL.md"), "utf8");
@@ -28,7 +29,7 @@ test("an installation gets the package of the workflows and gives each client ev
   const { home, clone, install } = machine();
   const { status, stderr } = install();
   assert.deepEqual([status, stderr], [0, ""]);
-  assert.equal(readFileSync(join(home, "called"), "utf8"), `${clone} install --frozen-lockfile --production --ignore-scripts --cwd workflows\n`);
+  assert.equal(readFileSync(join(home, "called"), "utf8"), `${clone} install --frozen-lockfile --production --ignore-scripts\n`);
   for (const client of CLIENTS) {
     assert.deepEqual(readdirSync(join(home, client)).sort(), SKILLS);
     for (const name of SKILLS) assert.equal(skillOf(home, client, name), readFileSync(join(root, "skills", name, "SKILL.md"), "utf8"));
@@ -57,23 +58,9 @@ test("an update replaces the skills whole, also a link to another clone, and lea
   assert.notEqual(readFileSync(join(other, "epic/SKILL.md"), "utf8"), "new");
 });
 
-test("the workflows go to the folder where T3 looks, over those of an earlier version and beside those of the person", () => {
-  const { home, clone, install } = machine();
-  const folder = join(home, ".t3/workflows");
-  mkdirSync(join(folder, "src"), { recursive: true });
-  for (const name of ["own.ts", "epic.mjs", "src/own.mjs"]) writeFileSync(join(folder, name), "old");
-  assert.equal(install().status, 0);
-  for (const name of ["own.ts", "src/own.mjs"]) assert.equal(readFileSync(join(folder, name), "utf8"), "old");
-  for (const name of readdirSync(join(clone, "workflows"), { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => relative(join(clone, "workflows"), join(one.parentPath, one.name))))
-    assert.deepEqual(readFileSync(join(folder, name)), readFileSync(join(clone, "workflows", name)), name);
-  accessSync(join(folder, "bin/read-only.mjs"), constants.X_OK);
-  assert.equal(install({ T3CODE_HOME: join(home, "a server") }).status, 0);
-  assert.ok(existsSync(join(home, "a server/workflows/epic.mjs")));
-});
-
-test("an installation that Bun refuses fails and installs nothing", () => {
+test("an installation that Bun refuses fails and installs no skill", () => {
   const { home, install } = machine('echo "no network" >&2; exit 7');
   const { status, stderr } = install();
   assert.deepEqual([status, stderr], [7, "no network\n"]);
-  for (const folder of [...CLIENTS, ".t3"]) assert.equal(existsSync(join(home, folder)), false);
+  for (const client of CLIENTS) assert.equal(existsSync(join(home, client)), false);
 });

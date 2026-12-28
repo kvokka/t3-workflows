@@ -7,8 +7,8 @@ import { apiRepo, at, command, did, home, made, on, removeFiles, root, run, save
 import { commands, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
-const { workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
+const { workingCopy } = await import("../../src/engine/scratch.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
 const feature = () => at(made("Feature", false), [made("<!-- t3 epic e1 started e1 -->")]);
 const played = commands.on;
 

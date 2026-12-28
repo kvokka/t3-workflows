@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { step } from "../../workflows/src/engine/step.mjs";
+import { step } from "../../src/engine/step.mjs";
 
 const home = process.env.HOME;
 const path = (name) => home + "/" + name;

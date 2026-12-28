@@ -5,11 +5,11 @@ import { test } from "node:test";
 import { accepted, issue } from "../support/pulls.mjs";
 import { commands, git, refused } from "../support/runtime.mjs";
 
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { draftsAgain } = await import("../../workflows/src/github/pulls.mjs");
-const { accessOf } = await import("../../workflows/src/project/host.mjs");
-const { reporting } = await import("../../workflows/src/program/github.mjs");
-const { publishHeads } = await import("../../workflows/src/program/publish.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { draftsAgain } = await import("../../src/github/pulls.mjs");
+const { accessOf } = await import("../../src/project/host.mjs");
+const { reporting } = await import("../../src/program/github.mjs");
+const { publishHeads } = await import("../../src/program/publish.mjs");
 
 test("epic: no write to GitHub goes out once somebody has closed its issue, also where GitHub failed for a moment or took one of several", async (t) => {
   for (const [first, then, after] of [["pr create", null, []], ["pr ready", null, ["pr create api"]], [null, "pr ready shop", ["pr create api", "pr ready shop"]]]) {

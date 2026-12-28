@@ -9,10 +9,10 @@ import { beforeStep, commands, git, records, validate } from "../support/runtime
 import { provenTo } from "../support/repos.mjs";
 import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
-const { verdictOf } = await import("../../workflows/src/program/stand.mjs");
-const { addresses, bare, stopStands } = await import("../../workflows/src/program/stack.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { E2ERun } = await import("../../src/program/keys.mjs");
+const { verdictOf } = await import("../../src/program/stand.mjs");
+const { addresses, bare, stopStands } = await import("../../src/program/stack.mjs");
 
 const named = { mode: "named", names: ["export"] };
 const writing = { e2e: { write: "Check the CSV", run: { mode: "none" } } };

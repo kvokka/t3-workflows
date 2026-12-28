@@ -6,8 +6,8 @@ import { beforeEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git, records } from "../support/runtime.mjs";
 
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { loopBranchIn } = await import("../../workflows/src/project/checkout.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
+const { loopBranchIn } = await import("../../src/project/checkout.mjs");
 beforeEach(() => records.clear());
 
 // What the run and the check say of a loop in `worktree`: its branch, or why it can't start.

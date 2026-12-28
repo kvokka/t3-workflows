@@ -8,11 +8,11 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, readOnlyHook, records } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { checkReader, checkReaders, hookCommand } = await import("../../workflows/src/project/reader.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
-const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { default: epic } = await import("../../workflows/epic.mjs");
+const { checkReader, checkReaders, hookCommand } = await import("../../src/project/reader.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
+const { attempt } = await import("../../src/sessions/brief.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
+const { default: epic } = await import("../../epic.mjs");
 
 const { dir, repo, cleanup } = sandbox("reader");
 after(cleanup);

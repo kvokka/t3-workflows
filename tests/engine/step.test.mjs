@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeStart, records, replay } from "../support/runtime.mjs";
 
-const { forPerson, fromText, toText, step, READ_RETRY, withAdvice } = await import("../../workflows/src/engine/step.mjs");
+const { forPerson, fromText, toText, step, READ_RETRY, withAdvice } = await import("../../src/engine/step.mjs");
 const returns = Schema.Struct({ title: Schema.String });
 const retry = { ...READ_RETRY, schedule: "test schedule" };
 const value = { title: "available" };
@@ -139,8 +139,8 @@ test("a pause leaves the completed step journalled, and a resume reads the share
 
 test("an agent's reply is replayed decoded, or as its rejection, never as the raw submission", async () => {
   const history = replay();
-  const { milestoneResult } = await import("../../workflows/src/program/keys.mjs");
-  const { UNREVIEWED } = await import("../../workflows/src/planning/review.mjs");
+  const { milestoneResult } = await import("../../src/program/keys.mjs");
+  const { UNREVIEWED } = await import("../../src/planning/review.mjs");
   const plan = { done: false, title: "Export", task: "Export CSV", note: "" };
   const submissions = [{ ...plan, replies: [] }, plan, { done: true, note: "Done", coverage: [] }];
   const agent = history.agent(() => ({ outcome: "done", value: submissions.shift() ?? assert.fail("repeated submission") }));

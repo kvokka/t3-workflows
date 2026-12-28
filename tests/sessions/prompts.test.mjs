@@ -6,10 +6,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import "../support/runtime.mjs";
 
-const { fill } = await import("../../workflows/src/engine/text.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
+const { fill } = await import("../../src/engine/text.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
 
-const HOME = new URL("../../workflows/", import.meta.url);
+const HOME = new URL("../../", import.meta.url);
 const source = (path) => readFileSync(new URL(path, HOME), "utf8");
 const names = (folder) => readdirSync(new URL(`prompts/${folder}/`, HOME)).map((file) => file.replace(/\.md$/, ""));
 const folders = readdirSync(new URL("prompts/", HOME)).filter((folder) => folder !== "shared");

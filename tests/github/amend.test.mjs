@@ -6,8 +6,8 @@ import { keepSettings } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 import { atEdit, closed, cwd, edited, finished, held, issues, lines, long, MOST, shop, task, url } from "../support/texts.mjs";
 
-const { subIssue } = await import("../../workflows/src/github/issues.mjs");
-const { pullRequest } = await import("../../workflows/src/github/pulls.mjs");
+const { subIssue } = await import("../../src/github/issues.mjs");
+const { pullRequest } = await import("../../src/github/pulls.mjs");
 
 beforeEach(() => records.clear());
 

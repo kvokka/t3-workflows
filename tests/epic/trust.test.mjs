@@ -5,8 +5,8 @@ import { fakeGitHub } from "../support/github.mjs";
 import { beforeStep, commands, fakeStep, records, replay } from "../support/runtime.mjs";
 import { link, stage } from "../support/seams.mjs";
 
-const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
-const { default: epic } = await import("../../workflows/epic.mjs");
+const { endExecution } = await import("../../src/engine/executions.mjs");
+const { default: epic } = await import("../../epic.mjs");
 const issue = "https://github.com/o/platform/issues/1";
 const SAID = "PRIVATE wish of a friend";
 // An epic of that issue over the scene of tests/support/seams.mjs.
