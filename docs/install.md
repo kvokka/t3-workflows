@@ -9,7 +9,7 @@ tags: [installation, t3-code]
 
 Verified `2026-12-27T15:37:38Z` on commit `48f8fef04d78640d152fb64def81f1aa078cd1cf`.
 
-T3 Code loads the workflows from one folder of a clone. The steps start on a Linux machine with an empty home
+T3 Code loads the workflows from the folder `workflows` in its data directory. A script puts them there. The steps start on a Linux machine with an empty home
 directory. Skip those that your machine has behind it.
 
 ## Requirements
@@ -63,21 +63,24 @@ run ends. The message gives the version it found and the tested one.
 If your server uses its own data directory, set `T3CODE_HOME` in every shell that runs a command of these guides.
 Otherwise the command talks to another server.
 
-1. Clone the repository. Keep the clone, since T3 reads the workflows from it.
+1. Clone the repository. Keep the clone for updates.
 
    ```sh
    git clone https://github.com/kvokka/t3-workflows.git
    cd t3-workflows
    ```
 
-2. Install the package that the workflows need, and the [skills](clients.md#give-your-agents-the-skills) that let your
-   agents start runs. Do this before you start the server. The output ends with a line for each skill.
+2. Install the workflows where T3 looks for them, and the [skills](clients.md#give-your-agents-the-skills) that let your
+   agents start runs. The output lists the folder of the workflows and each skill.
 
    ```sh
    ./install.sh
    ```
 
-   It replaces folders named `epic` and `review-loop` in `~/.claude/skills` and `~/.agents/skills`, with any edit you
+   It writes to `~/.t3/workflows`, or to `workflows` in the directory that `T3CODE_HOME` names. It replaces files with the
+   same names there. Workflows of your own with other names remain.
+
+   It also replaces folders named `epic` and `review-loop` in `~/.claude/skills` and `~/.agents/skills`, with any edit you
    made there. Your other skills remain.
 
 3. Turn workflows on. In a running T3 app, use **Settings → Labs → Workflows**. Without the app, stop the server
@@ -90,15 +93,13 @@ Otherwise the command talks to another server.
    (umask 077 && jq '.workflowsEnabled = true' "$settings" > "$settings.new") && mv "$settings.new" "$settings"
    ```
 
-4. [Start the server](#start-the-server) with the folder of the workflows.
+4. [Start the server](#start-the-server), which finds the workflows by itself.
 5. [Check the installation](#check-the-installation).
 
 ### Start the server
 
-Run this in the clone. The variable gives the server the absolute path of the folder with the workflows.
-
 ```sh
-T3CODE_WORKFLOWS="$PWD/workflows" t3 serve
+t3 serve
 ```
 
 `t3 serve` keeps its terminal. Open another one for the next commands. To run T3 as a background service or a desktop app,
@@ -120,7 +121,7 @@ t3 workflow hooks --json | jq -r '.[].workflow'
 | Message | Fix |
 | --- | --- |
 | `Workflows are off on this server` | Turn them on as in step 3. |
-| `No workflow named review-loop is registered` | Check that the server got `T3CODE_WORKFLOWS` and that the path in the log matches your clone. |
+| `No workflow named review-loop is registered` | Compare the folder in the log with the one that `install.sh` printed. They differ if one of them lacked `T3CODE_HOME`, or if the server has a value for `T3CODE_WORKFLOWS`. |
 | `A workflow definitions file was not loaded` in the log | Read the reason below it. For a missing `smol-toml`, run step 2 and restart the server. |
 | `No running T3 Code server uses …` | Start the server, or set `T3CODE_HOME` to its data directory. |
 

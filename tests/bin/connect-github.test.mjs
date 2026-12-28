@@ -8,7 +8,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BUN_FLAGS } from "../../workflows/src/engine/tools.mjs";
 
 const TOOL = join(import.meta.dirname, "../../workflows/bin/connect-github.mjs");
 const OLD = "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old";
@@ -66,7 +65,7 @@ esac\n`, 0o755);
   }
   write(file(".config/t3-workflows/settings.toml"), "[commands.repositories]\n" +
     Object.keys(repositories).map((name) => `"${name}" = "~/code/${name}"\n`).join(""));
-  const connect = (...args) => new Promise((resolve) => execFile(process.execPath, [...BUN_FLAGS, TOOL, ...args],
+  const connect = (...args) => new Promise((resolve) => execFile(TOOL, args,
     { cwd: home, env: { HOME: home, T3CODE_HOME: "~/server", GH_TOKEN: "gho_private", PATH: `${file("bin")}:${process.env.PATH}` } },
     (error, stdout, stderr) => {
       assert.doesNotMatch(stdout + stderr, /(?<!\[)secret|gho_/); // whoever has the address may call it, and the token is the person's

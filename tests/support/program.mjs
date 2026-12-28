@@ -39,7 +39,7 @@ export const product = ({ ci = "true", plan = {}, lost, pair, scripts = {} } = {
   p.play = (more, id = run) => p.history.run(program.body({ ...p.input, ...more }, id));
   commands.on = (file, args) => {
     if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) p.pushes++;
-    return args.includes(toolPath("usage.mjs")) ? "Usage" : undefined;
+    return file === toolPath("usage.mjs") ? "Usage" : undefined;
   };
   hub.on = (args, go) => {
     if (args[1] === "close") {

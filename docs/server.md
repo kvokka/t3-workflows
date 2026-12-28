@@ -12,27 +12,20 @@ tags: [installation, t3-code, updates]
 | Part of this page | State of its commands |
 | --- | --- |
 | [Background service](#background-service) | Unverified. The test machine had no service manager |
-| [Desktop app](#desktop-app) | The copy works with `t3 serve`. The app itself remains unverified |
+| [Desktop app](#desktop-app) | Unverified |
 | [Update](#update) | Unverified as a whole. The commands of the clone work |
 
 ## Background service
 
-A restart stops the turns of running agents.
+Restart the service after the installation. A restart stops the turns of running agents.
 
 ```sh
-echo "T3CODE_WORKFLOWS=\"$PWD/workflows\"" >> "${T3CODE_HOME:-$HOME/.t3}/service.env"
 t3 service restart
 ```
 
 ## Desktop app
 
-Without the variable, T3 loads the folder `workflows` in its data directory. Copy the workflows there and restart the app.
-The command replaces files with the same names. Workflows of your own with other names remain.
-
-```sh
-mkdir -p "${T3CODE_HOME:-$HOME/.t3}/workflows"
-cp -R workflows/. "${T3CODE_HOME:-$HOME/.t3}/workflows/"
-```
+The app loads the workflows from the same folder. Restart it after the installation.
 
 ## Update
 
@@ -54,5 +47,4 @@ T3 can't continue it.
    ```
 
    The script also replaces the [skills](clients.md#give-your-agents-the-skills) of your agents with those of the new version.
-4. If you copied the workflows, delete the old copy and copy them again.
-5. Restart the server and [check the installation](install.md#check-the-installation).
+4. Restart the server and [check the installation](install.md#check-the-installation).

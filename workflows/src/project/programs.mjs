@@ -2,7 +2,6 @@
 // program is judged by what it can do and never by its number.
 import { execFile } from "node:child_process";
 import { forPeople } from "../engine/secrets.mjs";
-import { BUN_FLAGS } from "../engine/tools.mjs";
 
 // The versions the workflows were tried with. The guide lists them (docs/install.md), and every failure names them.
 export const TESTED = {
@@ -52,7 +51,7 @@ const CALLS = {
   tail: { args: ["-c", "1", "/dev/null"] },
   flock: { args: ["-n", "-E", "100", "--version"] },
   timeout: { args: ["--verbose", "--kill-after=1", "5", "true"] },
-  bun: { args: [...BUN_FLAGS, "--print", "1"] },
+  bun: { args: ["--config=/dev/null", "--no-env-file", "--print", "1"] }, // as the first line of each program in bin/
   gh: { args: ["issue", "view", "--help"], names: ["blockedBy", "parent", "subIssues"] },
 };
 const tryOut = async (name) => {

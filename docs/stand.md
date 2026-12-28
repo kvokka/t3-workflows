@@ -193,7 +193,7 @@ milestone's issue links them.
 To see which stands T3 still records, run this in the folder of the installed workflows:
 
 ```sh
-bun --config=/dev/null --no-env-file bin/stand-report.mjs
+bin/stand-report.mjs
 ```
 
 ```text

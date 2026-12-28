@@ -35,8 +35,8 @@ Read a guide before you answer a question about a workflow.
 
    ```sh
    workflows="${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}"
-   bun --config=/dev/null --no-env-file "$workflows/bin/check-project.mjs" --workflow epic
-   bun --config=/dev/null --no-env-file "$workflows/bin/check-project.mjs" --workflow program --goal PRD.md
+   "$workflows/bin/check-project.mjs" --workflow epic
+   "$workflows/bin/check-project.mjs" --workflow program --goal PRD.md
    ```
 
    If the file doesn't exist, ask the user where the workflows lie. Fix each `fail`, or tell the user what it needs. Agree on the names and paths of the repositories with the user before you write a map.
@@ -93,7 +93,7 @@ ended epic or program. Otherwise start a new run with a new key.
 
   ```sh
   workflows="${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}"
-  bun --config=/dev/null --no-env-file "$workflows/bin/check-project.mjs" --workflow program --goal PRD.md --program "<id>"
+  "$workflows/bin/check-project.mjs" --workflow program --goal PRD.md --program "<id>"
   ```
 
   If the line `program` asks for the issue, add `--issue` with the link to it. Add `--base` if the run gets one. The lines

@@ -1,6 +1,7 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
 // What T3 still records of the stands of programs, with their containers and logs. It changes nothing.
 //
-//   bun --config=/dev/null --no-env-file bin/stand-report.mjs
+//   bin/stand-report.mjs
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -49,7 +50,7 @@ function logsOf(runId, id, evidence) {
 const statusOf = (run) => run ? `${run.status}${run.retired ? ", retired" : ""}` : "unknown";
 
 function report() {
-  if (process.argv.length !== 2) throw Error("Usage: bun --config=/dev/null --no-env-file bin/stand-report.mjs");
+  if (process.argv.length !== 2) throw Error("Usage: bin/stand-report.mjs");
   const stands = list("store", "list", "stands/");
   if (!stands.length) return console.log("No stand records found.");
   const programs = [];

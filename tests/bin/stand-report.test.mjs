@@ -1,12 +1,11 @@
 // The report of the stands T3 still records (bin/stand-report.mjs), whole, with `t3` and `docker` played by the test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BUN_FLAGS } from "../../workflows/src/engine/tools.mjs";
 
 const script = fileURLToPath(new URL("../../workflows/bin/stand-report.mjs", import.meta.url));
 function fixture(t) {
@@ -25,6 +24,7 @@ esac
 [ "$*" = 'ps --quiet --filter label=com.docker.compose.project=demo-m1' ] || exit 1
 echo trial-container
 `);
+  symlinkSync(process.execPath, join(dir, "bun"));
   const tag = "program-demo";
   const stand = { key: "stands/owner/demo-m1", value: { env: { STAND_EVIDENCE: join(dir, "evidence-demo-m1", "1-2"), TOKEN: "secret environment" } } };
   const program = { workflow: "program", tags: [tag], result: null };
@@ -36,7 +36,7 @@ echo trial-container
     { ...program, runId: "unrelated", tags: ["program-other"], status: "running" },
     { ...program, runId: "other-workflow", workflow: "epic", status: "waiting" },
   ]));
-  const run = () => spawnSync(process.execPath, [...BUN_FLAGS, script], { encoding: "utf8", cwd: dir, env: { PATH: dir, HOME: dir } });
+  const run = () => spawnSync(script, [], { encoding: "utf8", cwd: dir, env: { PATH: dir, HOME: dir } });
   return { dir, write, run, stand };
 }
 

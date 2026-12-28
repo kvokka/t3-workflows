@@ -10,7 +10,7 @@ import { runFiles } from "./files.mjs";
 import { forPeople, withoutCredentials } from "./secrets.mjs";
 import { CI_LIMIT } from "./slots.mjs";
 import { tryPromise } from "./step.mjs";
-import { BUN_FLAGS, toolPath } from "./tools.mjs";
+import { toolPath } from "./tools.mjs";
 
 const MAX_OUTPUT = 64 << 20;
 
@@ -189,7 +189,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     // all these processes are gone. A service that the script leaves can go on writing there.
     const raw = given.length ? files.map((file, i) => [7 + i, file]) : [];
     const before = raw.map(([fd, file]) => `rm -f ${quoted(file)}; (umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
-    const behind = raw.length ? `${["bun", ...BUN_FLAGS, toolPath("withhold.mjs"), given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
+    const behind = raw.length ? `${[toolPath("withhold.mjs"), given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked: turn?.asked, ended: trace && trace + ENDED, before, behind });
     if (turn?.refusal) throw Object.assign(turn.refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);

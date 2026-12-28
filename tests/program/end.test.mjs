@@ -210,7 +210,7 @@ test("the report of a milestone counts the usage without a credential that the c
   const on = commands.on;
   process.env.NPM_TOKEN = "synthetic-usage";
   t.after(() => { delete process.env.NPM_TOKEN; });
-  commands.on = (file, args, opts) => args.includes(toolPath("usage.mjs")) ? "Usage " + process.env.NPM_TOKEN : on(file, args, opts);
+  commands.on = (file, args, opts) => file === toolPath("usage.mjs") ? "Usage " + process.env.NPM_TOKEN : on(file, args, opts);
   await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/);
   const has = x => JSON.stringify(x).includes(process.env.NPM_TOKEN);
   assert.deepEqual([has(p.history.journal.get("usage-1")), has(p.said())], [false, false]);

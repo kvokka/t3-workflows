@@ -1,7 +1,8 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
 // Makes this T3 server the one that answers the webhooks of every repository in `commands.repositories` of the
 // settings.
 //
-//   bun --config=/dev/null --no-env-file bin/connect-github.mjs
+//   bin/connect-github.mjs
 //
 // The address of the hook of github-comment.mjs lives as long as T3's data and its link to T3 Connect. The script puts
 // the present one in place of an older one, or makes the webhook. So it may run at any time and any number of times,
@@ -42,7 +43,7 @@ const causeOf = (error) => forPeople(hide((error.what ? `${error.what}: ` : "") 
 // end of the tunnel's name, which T3 logs at each connection; the log before holds it when this one is just begun.
 const address = () => {
   const hook = parsed("t3 workflow hooks", run("t3", ["workflow", "hooks", "--json"])).find((h) => h.workflow === "github-comment");
-  if (!hook) throw new Error("T3 has no workflow github-comment: point T3CODE_WORKFLOWS at the folder of the workflows");
+  if (!hook) throw new Error("T3 has no workflow github-comment: run install.sh of t3-workflows and restart the server");
   keep(hook.path, hook.path.split("/").at(-1));
   const { relayUrl } = parsed("t3 connect status", run("t3", ["connect", "status", "--json"]));
   const log = t3Path("userdata/logs/relay-client.ndjson");

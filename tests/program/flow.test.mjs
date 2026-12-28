@@ -26,7 +26,7 @@ const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2
 const ended = { run: { status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", status: "completed" }] };
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));
-commands.on = (file, args) => file === "bun" && args.includes(toolPath("usage.mjs")) ? refused("PRIVATE-usage") : undefined;
+commands.on = (file) => file === toolPath("usage.mjs") ? refused("PRIVATE-usage") : undefined;
 
 // A program whose first build ends as `status`, in a project with a stand or without one (`bare`). `play()` runs its
 // first milestone. It leaves the runs that built, the commit `checked` of the build and the input of the next run
