@@ -20,7 +20,7 @@ Run these steps on the T3 server, in the main checkout of a [connected project](
 2. Create a key for the run and keep it.
 
    ```sh
-   key=$(node -p 'crypto.randomUUID()') && echo "$key"
+   key=$(bun -p 'crypto.randomUUID()') && echo "$key"
    ```
 
 3. Start the workflow with its input as JSON.

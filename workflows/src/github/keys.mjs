@@ -1,5 +1,5 @@
 // The SSH key that `commands.identity` of the settings names. It seals what only the owner's T3 may read again. It signs
-// what a T3 without the store has to recognize as the workflows' own. Plain Node, as proven.mjs.
+// what a T3 without the store has to recognize as the workflows' own. Without T3's globals, as proven.mjs.
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

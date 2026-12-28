@@ -21,7 +21,7 @@ beforeEach(() => { commands.hooks = [readOnlyHook]; records.clear(); });
 // Codex at `file`, which has `hooks` and notes the home it was started with.
 const codex = (file, hooks) => {
   mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, String.raw`#!/usr/bin/env node
+  writeFileSync(file, String.raw`#!/usr/bin/env bun
 import { createInterface } from "node:readline";
 import { writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(`${file}.home`)}, process.env.CODEX_HOME ?? "");
@@ -64,8 +64,8 @@ test("a hook that is missing, not trusted, turned off, for some tools alone or w
     ["off", [{ ...readOnlyHook, enabled: false }], /is turned off/],
     ["late", [{ ...readOnlyHook, async: true }], /is not trusted/],
     ["partial", [{ ...readOnlyHook, matcher: "Bash" }], /leaves tools out/],
-    ["idle", [{ ...readOnlyHook, command: `node '${idle}'` }], /does not refuse a patch/],
-    ["gone", [{ ...readOnlyHook, command: `node '${dir}/gone/read-only.mjs'` }], /does not refuse a patch/],
+    ["idle", [{ ...readOnlyHook, command: `bun '${idle}'` }], /does not refuse a patch/],
+    ["gone", [{ ...readOnlyHook, command: `bun '${dir}/gone/read-only.mjs'` }], /does not refuse a patch/],
   ]) {
     instance({ binaryPath: codex(join(dir, name, "codex.mjs"), hooks) });
     await assert.rejects(checkReader("codex", "codex-coder", dir), (error) => why.test(error.message) &&

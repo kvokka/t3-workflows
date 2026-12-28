@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { attempts, pauseAfter } from "../engine/network.mjs";
 import { forPeople } from "../engine/secrets.mjs";
 
-// The error of Node has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
+// The error of `execFile` has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
 const execute = promisify(execFile);
 const failing = (running, encoding) => running.catch(({ code, signal, message, stdout = "", stderr = "" }) => {
   const said = stderr.trim() || stdout.trim().slice(-2000);

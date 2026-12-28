@@ -1,5 +1,5 @@
 // GitHub for a scenario, as tests/support/github.mjs plays it. `bin/gh` passes the calls on, and this process answers them
-// one at a time. It outlives the T3 server. With a Node of its own for each call, the longest scenario spent a sixth of its
+// one at a time. It outlives the T3 server. With a process of its own for each call, the longest scenario spent a sixth of its
 // processor time on them.
 //
 // A call concerns the repository in its GH_REPO, or else the one of the origin of the folder it came from. The workflows
@@ -9,18 +9,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, renameSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { createServer } from "node:net";
 
 // The doubles of the tests load what no call of `gh` needs here. The records, with the markers they are found by, belong to
 // a played T3, and the trial has a real one.
-const UNUSED = {
-  effect: "export const Schema = {};",
-  "./records.mjs": "export const vouch = () => {}, vouchIssue = () => {};",
-  "../../workflows/src/github/markers.mjs": "export const markerLine = () => '';",
-};
-registerHooks({ resolve: (name, context, next) =>
-  Object.hasOwn(UNUSED, name) ? { url: `data:text/javascript,${UNUSED[name]}`, shortCircuit: true } : next(name, context) });
+Bun.plugin({ name: "unused", setup: (build) => {
+  build.module("effect", () => ({ loader: "object", exports: { Schema: {} } }));
+  build.onLoad({ filter: /\/tests\/support\/records\.mjs$/ }, () => ({ loader: "js", contents: "export const vouch = () => {}, vouchIssue = () => {};" }));
+  build.onLoad({ filter: /\/src\/github\/markers\.mjs$/ }, () => ({ loader: "js", contents: "export const markerLine = () => '';" }));
+} });
 const { HOME } = process.env; // the scenario's, which the doubles replace for a test
 const { fakeGitHub } = await import("../support/github.mjs");
 const { commands, git } = await import("../support/runtime.mjs");

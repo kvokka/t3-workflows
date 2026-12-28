@@ -19,8 +19,8 @@ An [installation](../../docs/install.md) copies `workflows/` whole and adds its 
 | `*.mjs` | One entry per workflow. T3 loads the files at this level and ignores the folders beside them |
 | `src/` | The modules that the entries assemble |
 | `prompts/` | The Markdown briefs, one folder per workflow and `shared/` for the rules they have in common |
-| `bin/` | Command-line tools in plain Node. The program also calls `usage.mjs` for its milestone report |
-| `package.json`, `package-lock.json` | The packages an entry needs at run time |
+| `bin/` | Command-line tools that [run on Bun](decisions.md#default-runtime-for-scripts). The program also calls `usage.mjs` for its milestone report |
+| `package.json`, `bun.lock` | The packages an entry needs at run time |
 
 Keep whatever a run reads inside this folder. Tests, checks, and guides stay outside, and the
 [structure check](#modules) refuses an import of them.
@@ -53,6 +53,7 @@ lists them for each folder. The same file enforces these boundaries:
 - Modules never import an entry or a tool. An entry chooses the modules and passes them their context.
 - Tools in `bin/` avoid modules that need T3's globals `T3`, `Effect`, `Schema`, and `Option`. The check lists the modules
   they can use.
+- T3 loads the workflows in the Node it contains, so they don't import the modules of Bun.
 - Production code can import the packages in `workflows/package.json` and no others.
 - A new folder in `src/` needs its own line in `LAYERS`.
 

@@ -2,7 +2,7 @@
 // the machine and whoever else holds its token writes under it, and a marker can be copied. What proves it is the word of
 // T3's store or the signature of the SSH key in the settings, which a T3 that lost its store still knows.
 //
-// Plain Node: a run applies the rule with T3's store (proof.mjs), and the look before a run with what the command line of
+// Without T3's globals: a run applies the rule with T3's store (proof.mjs), and the look before a run with what the command line of
 // T3 lists (src/program/preflight.mjs).
 import { createHash } from "node:crypto";
 import { markerLines, proofsIn } from "./markers.mjs";

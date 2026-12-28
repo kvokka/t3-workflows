@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { at, did, made, on, removeFiles, replies, save, scene, stage, startedWith } from "../support/commands.mjs";
-import { catalogs } from "../support/runtime.mjs";
+import { catalogs } from "../support/catalogs.mjs";
+import "../support/runtime.mjs";
 
 after(removeFiles);
 const id = "a1b2c3d4";

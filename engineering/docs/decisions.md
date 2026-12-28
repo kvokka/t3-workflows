@@ -76,6 +76,34 @@ belongs to the T3 workflows and leaves general rules out.
 A copied rule and its original drift apart. Leave a rule that the plugin gives a session out of the prompts, and link to
 the plugin where a reader needs it.
 
+### Installation
+
+👑 This repository installs what belongs to it, the skills included. The configuration of a machine clones it and calls
+`install.sh`.
+
+A machine that copies parts by itself has to know their places, and breaks when they move. 🧩 The installation uses a
+script and no mise task. For a task, mise first installs every tool of the development here, another T3 among them. A
+person who runs the workflows needs none of them.
+
+- **Place:** [install.sh](../../install.sh), described in [Install](../../docs/install.md#install).
+
+### Default runtime for scripts
+
+👑 All JavaScript and TypeScript of this repository uses Bun by default. Node.js goes: neither the tools in `mise.toml` nor a
+script, a test, or a guide needs `node`, `npm`, or `npx`.
+
+🧩 T3 forms the exception that nobody can change here. It loads the workflows in the Node it contains, whatever the machine has.
+For this reason, code under `workflows/` leaves out the modules and globals of Bun.
+
+🧩 The programs in `workflows/bin/` run in the projects of other people. A plain `bun` executes the `preload` of a `bunfig.toml`
+it finds there and loads the `.env`, so a project could change its own review. Start each of these programs with
+`bun --config=/dev/null --no-env-file`. A [test](../../tests/bin/read-only.test.mjs) tries the hook for reviews in such a project.
+Inside the T3 server, `process.execPath` gives the program of T3, which can't start a script. Take `bun` from the `PATH`.
+
+- **Rejected:** the use of Node for the tests or for the programs in `workflows/bin/`.
+- **Place:** [mise.toml](../../mise.toml), [tasks.toml](../../tasks.toml), and `BUN_FLAGS` in
+  [src/engine/tools.mjs](../../workflows/src/engine/tools.mjs).
+
 ### Time for the checks
 
 👑 `mise run check` of this repository may take 600 seconds. `mise.toml` sets this as `CI_BUDGET_SECONDS`.

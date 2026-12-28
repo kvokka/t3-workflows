@@ -2,9 +2,10 @@
 // a tool (`PreToolUse`), also for the helpers of the session. It lets the tools through that read and refuses the rest at
 // once. So no session waits for a permission nobody is there to give.
 //
-//   node bin/read-only.mjs --always   for Claude Code, which finds the hook in the copy the session reads
-//   node bin/read-only.mjs            for Codex, where a person installs it for all sessions. It acts in such a copy alone.
+//   bin/read-only.mjs --always   for Claude Code, which finds the hook in the copy the session reads
+//   bin/read-only.mjs            for Codex, where a person installs it for all sessions. It acts in such a copy alone.
 //
+// Both start it with Bun and its options in src/engine/tools.mjs, or the project under review could change the hook.
 // It reads the call as JSON from standard input and answers with JSON. Exit code 2 refuses a call it cannot read.
 import { text } from "node:stream/consumers";
 import { inReading } from "../src/engine/files.mjs";

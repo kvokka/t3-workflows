@@ -16,10 +16,10 @@ Define the scripts in `t3.json` of the platform repository. In a product with on
 ```json
 {
   "scripts": [
-    { "name": "ci", "command": "npm run ci" },
+    { "name": "ci", "command": "bun run ci" },
     { "name": "stack-build", "command": "./scripts/stack-build.sh" },
     { "name": "stack-up", "command": "./scripts/stack-up.sh" },
-    { "name": "stack-e2e", "command": "npm run test:e2e --" },
+    { "name": "stack-e2e", "command": "bun run test:e2e" },
     { "name": "stack-down", "command": "./scripts/stack-down.sh" }
   ]
 }
@@ -193,7 +193,7 @@ milestone's issue links them.
 To see which stands T3 still records, run this in the folder of the installed workflows:
 
 ```sh
-node bin/stand-report.mjs
+bun --config=/dev/null --no-env-file bin/stand-report.mjs
 ```
 
 ```text

@@ -105,6 +105,9 @@ def merged_milestone():
     for repo in [shop, api]:
         assert run("git", "show", f"{branch}:orders", cwd=repo) == repo.name
         assert (base / "worktrees" / repo.name / f"program-{parent[:8]}" / "orders").read_text().strip() == repo.name
+    # The server has no program of its own that could take the token out of what the build of the stand prints.
+    printed = [file.read_text() for file in (base / "workflow-files" / parent).glob("stand-*/*/stack-build.out")]
+    assert printed and set(printed) == {"built with [secret]\n"}, printed
     # Each repository has exactly one CI run, at the commit that was merged.
     heads = [run("git", "rev-parse", branch, cwd=repo) for repo in (shop, api)]
     observed = (home / "ci").read_text().splitlines()

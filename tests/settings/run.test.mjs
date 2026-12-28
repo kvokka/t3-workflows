@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
+import { catalogs } from "../support/catalogs.mjs";
 import { keep, keepSettings } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
-import { catalogs, commands, fakeStart, records, replay, validate } from "../support/runtime.mjs";
+import { commands, fakeStart, records, replay, validate } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("run-settings");
 after(cleanup);

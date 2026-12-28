@@ -1,7 +1,7 @@
 // How a command of a project ends: by itself, at its limit with its whole process group, or with more output than is kept.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -118,22 +118,25 @@ test("a secret in the form of JSON or of an address is gone from a kept file as 
   assert.equal(readFileSync(join(keep.folder, "stack-build.out"), "utf8"), '"[secret]"\nhttps://host/?p=[secret]\n');
 });
 
-test("a single log of a script with a secret has both streams without it, or a warning", async (t) => {
+// The environment of a server that finds the shell script `script` as its Bun.
+const bunAs = (script) => {
+  const bin = mkdtempSync(join(tmp, "bin-"));
+  writeFileSync(join(bin, "bun"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+};
+
+test("a single log of a script with a secret has both streams without it, or a warning", async () => {
   const log = join(tmp, "combined.log");
   const { code } = await runScript('echo "cause $SECRET"; echo detail >&2; exit 9', cwd, { log, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.deepEqual([code, readFileSync(log, "utf8")], [9, "cause [secret]\ndetail\n"]);
-  t.mock.property(process, "execPath", "/bin/false");
-  const lost = await runScript("true", cwd, { log, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
+  const lost = await runScript("true", cwd, { log, env: { ...bunAs("exit 1"), SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.match(lost.warning, /it is lost/);
 });
 
-test("an output that cannot be written without its secret is told as lost, and no part of it counts as the whole", async (t) => {
+test("an output that cannot be written without its secret is told as lost, and no part of it counts as the whole", async () => {
   const keep = { folder: join(tmp, "short"), name: "stack-build" };
-  const limited = join(tmp, "limited-node");
-  writeFileSync(limited, `#!/bin/sh\nulimit -c 0; ulimit -f 1\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
-  t.mock.property(process, "execPath", limited);
   const ran = await runScript('head -c 4096 /dev/zero | tr "\\0" x; echo "build failed $SECRET" >&2; exit 3', cwd,
-    { keep, env: { ...process.env, SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
+    { keep, env: { ...bunAs(`ulimit -c 0; ulimit -f 1; PATH='${process.env.PATH}'; exec bun "$@"`), SECRET: "synthetic-secret" }, secrets: ["SECRET"] }).run();
   assert.deepEqual([ran.code, ran.stdout], [3, ""]);
   assert.match(ran.warning, /^The output of the script could not be written without its credentials, so it is lost\.$/);
   assert.match(ran.out, /build failed \[secret\]/);
@@ -142,7 +145,7 @@ test("an output that cannot be written without its secret is told as lost, and n
 
 test("an output past the capture limit fails the script and says so", async () => {
   // A sparse output file crosses the capture limit without writing a large test fixture.
-  const noisy = await runScript(`node -e 'require("fs").ftruncateSync(2, 1 << 27)'`, cwd).run();
+  const noisy = await runScript("truncate --size=128M /dev/stderr", cwd).run();
   assert.notEqual(noisy.code, 0);
   assert.match(noisy.out.slice(-100), /output exceeded/);
 });

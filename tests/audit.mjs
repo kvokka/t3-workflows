@@ -4,8 +4,8 @@
 import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 
-const run = (file, args) => {
-  const { error, status, stdout, stderr } = spawnSync(file, args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: 60_000 });
+const run = (file, args, cwd) => {
+  const { error, status, stdout, stderr } = spawnSync(file, args, { cwd, encoding: "utf8", maxBuffer: 64 << 20, timeout: 60_000 });
   if (error) throw error;
   return { status, stdout, stderr };
 };
@@ -33,7 +33,7 @@ for (const { tool, version, id, summary, url } of [...audit([]), ...audit([...ac
   console.log(`${tool} ${version}: ${summary} (${url}). ${helps ? "Update it." : "The latest release has it too."}`);
 }
 for (const folder of [".", "workflows"]) {
-  const { status, stdout, stderr } = run("npm", ["audit", "--prefix", folder]);
+  const { status, stdout, stderr } = run("bun", ["audit"], folder);
   if (status !== 0) {
     failed = true;
     console.log(stdout || stderr);

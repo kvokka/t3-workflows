@@ -35,13 +35,13 @@ repos:
       - id: eslint
         name: Lint the JavaScript
         language: system
-        entry: mise exec -- eslint --fix
+        entry: mise exec -- bun run --bun eslint --fix
         files: \.mjs$
         stage_fixed: true
       - id: lines
         name: Count the lines of other source files
         language: system
-        entry: mise exec -- node tests/lines.mjs
+        entry: mise exec -- bun tests/lines.mjs
         files: \.(py|sh)$|^tests/trial/bin/
         pass_filenames: false
       - id: structure

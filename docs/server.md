@@ -50,8 +50,9 @@ T3 can't continue it.
 
    ```sh
    git pull --ff-only
-   npm ci --omit=dev --ignore-scripts --prefix workflows
+   ./install.sh
    ```
 
-4. If you copied the workflows or the skills, delete the old copies and copy them again.
+   The script also replaces the [skills](clients.md#give-your-agents-the-skills) of your agents with those of the new version.
+4. If you copied the workflows, delete the old copy and copy them again.
 5. Restart the server and [check the installation](install.md#check-the-installation).

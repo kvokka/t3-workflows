@@ -1,7 +1,7 @@
 // Which issue a program can report to, by what T3's store keeps under `program/<id>/issue` (`kept`): nothing, `{}` since a run
 // was about to look for the program's own issue, or its `{ url }`.
 //
-// Plain Node: a run decides by it (issue.mjs), and so does the look before one (preflight.mjs).
+// Without T3's globals: a run decides by it (issue.mjs), and so does the look before one (preflight.mjs).
 import { foreignIssue, sameIssue } from "../github/proven.mjs";
 import { hostIn } from "../project/platform.mjs";
 

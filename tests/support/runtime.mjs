@@ -7,13 +7,16 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { afterEach, mock } from "node:test";
+import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import "./environment.mjs";
 import { Schema as real } from "effect";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
+import { BUN_FLAGS, toolPath } from "../../workflows/src/engine/tools.mjs";
+import { catalogs } from "./catalogs.mjs";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
 // Every test file has a home of its own, without anything in it, until its process ends.
@@ -43,7 +46,7 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 export const commands = { gh: null, token: () => "token", threads: {}, runs: {}, on: null, sealed: undefined, hooks: [], bare: false };
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
-  command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
+  command: `bun ${BUN_FLAGS.join(" ")} '${toolPath("read-only.mjs")}'` };
 // The hooks of Engineering Principles, one for each event it needs in Codex, as a person trusted them.
 export const principlesHooks = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"].map((eventName) =>
   ({ eventName, enabled: true, isManaged: false, trustStatus: "trusted", pluginId: "engineering-principles@o" }));
@@ -138,7 +141,7 @@ const lookedAt = (file, args) => {
   return args.at(-1) === "--help" ? HELP[file] : undefined;
 };
 // The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
-const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true"];
+const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true", `bun ${BUN_FLAGS.join(" ")} --print 1`];
 const tried = new Map();
 // The product asks Git for the origin of a checkout with nearly each call of GitHub. The answer comes from the settings of
 // the repository and of the person, as the tests write them, so the same settings give it once.
@@ -153,11 +156,11 @@ const settingsAt = (cwd) => {
 const askHook = (args, rest, done) => ({ stdin: { on: () => {}, end: (input) => {
   const known = `${args[1]} ${input}`;
   if (tried.has(known)) return done(...tried.get(known));
-  execFile("sh", args, ...rest, (...said) => { tried.set(known, said); done(...said); }).stdin.end(input);
+  execFile("sh", args, ...rest, (...said) => { tried.set(known, said); done(...said); }).stdin.on("error", () => {}).end(input); // it ended before it read all: its exit code says why
 } } });
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
-  // Node keeps each call of a mock with all it was given. A process that grows takes longer to start another one.
+  // The runner keeps each call of a mock with all it was given. A process that grows takes longer to start another one.
   childProcess.execFile.mock.resetCalls();
   const done = rest.pop();
   checkRepeat(file, args);
@@ -181,44 +184,23 @@ mock.method(childProcess, "execFile", (file, args, ...rest) => {
   }
   if (reply instanceof Promise) return reply.then(send), child;
   if (reply !== undefined) return send(reply), child;
-  const real = own || projectCommand(file, args) || ["tail", "flock", "timeout"].includes(file) || played(file) ||
+  const real = own || projectCommand(file, args) || ["tail", "flock", "timeout", "bun"].includes(file) || played(file) ||
     (file === "python3" && args[1]?.startsWith(TMP));
   assert.ok(real, `no answer for ${file} ${args.join(" ")}: see commands in tests/support/runtime.mjs`);
   return execFile(file, args, ...rest, done);
 });
+// Whoever waits for a promise of it reads Git and gets the real one.
+childProcess.execFile[promisify.custom] = execFile[promisify.custom];
 
-// What T3 found out about the instances it brings along, as it keeps it in `caches/<instance>.json`: both clients are
-// there and signed in. A test finds it without such a file in its own T3CODE_HOME, and `catalogs` empty plays a server
-// that has not looked yet.
-const offered = (option, slug, efforts, more) => ({
-  slug, name: slug, isCustom: false, ...more,
-  capabilities: { optionDescriptors: efforts.length ? [{ id: option, label: "Reasoning", type: "select", options: efforts.map((id) => ({ id, label: id })) }] : [] },
-});
-const provider = (instanceId, models) => ({
-  instanceId, driver: instanceId, enabled: true, installed: true, version: "9.0.0", status: "ready",
-  auth: { status: "authenticated" }, checkedAt: "2026-01-02T03:04:05.000Z", models, slashCommands: [], skills: [],
-});
-const CLAUDE = ["low", "medium", "high", "xhigh", "max", "ultrathink"];
-const CODEX = ["low", "medium", "high", "xhigh", "max"];
-export const catalogs = {
-  claudeAgent: provider("claudeAgent", [
-    offered("effort", "claude-opus-5-6", CLAUDE, { aliases: ["opus", "opus-5.6"] }),
-    offered("effort", "claude-sonnet-5-6", CLAUDE, { aliases: ["sonnet", "sonnet-5.6"] }),
-    offered("effort", "claude-haiku-5-5", CLAUDE, { aliases: ["haiku", "haiku-5.5"] }),
-    offered("effort", "claude-haiku-4-5", [], { aliases: ["haiku-4.5"], isLegacy: true }),
-  ]),
-  codex: provider("codex", [
-    offered("reasoningEffort", "gpt-6.3-astra", [...CODEX, "ultra"]),
-    offered("reasoningEffort", "gpt-6.1-terra", [...CODEX, "ultra"]),
-    offered("reasoningEffort", "gpt-6-luna", CODEX),
-  ]),
-};
+// Without a file of the test, an instance has what `catalogs` says.
 const { readFile } = files;
 mock.method(files, "readFile", (path, ...rest) => readFile(path, ...rest).catch((cause) => {
   const id = typeof path === "string" && basename(dirname(path)) === "caches" && basename(path, ".json");
   if (cause.code !== "ENOENT" || !id || !Object.hasOwn(catalogs, id)) throw cause;
   return JSON.stringify(catalogs[id]);
 }));
+// The workflows run in the Node of T3, where the home follows the environment. Bun keeps the one from its start.
+mock.method(os, "homedir", () => process.env.HOME);
 syncBuiltinESMExports();
 
 // An effect ends in a value, in a failure (Effect.fail, what a `try` caught) or in a defect (anything thrown, a
@@ -411,7 +393,7 @@ records.clear = () => { keys.clear(); clear.call(records); };
 let pending = Promise.resolve();
 const transaction = (body) => effect(() => {
   const result = pending.then(async () => {
-    const before = structuredClone(records);
+    const before = structuredClone(new Map(records));
     try {
       return await body.exit();
     } catch (error) {

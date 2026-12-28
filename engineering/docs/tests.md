@@ -47,8 +47,9 @@ Repeat it with the same files, since the seed fixes the order for that selection
 A test must finish within `TEST_BUDGET_SECONDS`, 20 seconds by default. Make a slow test faster. The budgets
 belong to the owner.
 
-`tests/reporter.mjs` prints the failures, their captured output, and the counts. It also fails the run for a skipped
-test and for a `test.todo`. A file has to run a test and to end after its last one. A test that took longer than its budget fails too.
+`tests/run.mjs` starts the test runner of Bun and reads its report. It prints the counts, and for each file with a failure everything that Bun and its
+tests said. It also fails the run for a skipped test and for a `test.todo`. A file has to run a test and to end after its last one.
+The run also fails for a test that takes longer than its budget.
 
 ## Find the place for a test
 
@@ -82,6 +83,8 @@ Use invented data such as `o/shop`. Never skip a test for a missing option or pr
 | `texts.mjs` | Prepares issues and pull requests whose texts a run writes while people edit them |
 | `comments.mjs` | Says that epics started on an issue, where replies and requests get lost and others copy, edit, and delete comments |
 | `review-loop.mjs` | Runs a whole loop with scripted coders, reviewers, and CI results |
+| `catalogs.mjs` | What the provider instances of the played T3 offer |
+| `node-runner.mjs` | Prints what the test runner of Node reports, for a project whose CI uses that |
 | `hints.mjs` | Prepares projects and runs that offer, confirm, and withdraw hints |
 | `commands.mjs` | Delivers a comment to `github-comment` and records what the command did |
 | `stand.mjs` | Prepares a program's milestone with stack scripts and QA |

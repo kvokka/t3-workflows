@@ -276,7 +276,7 @@ test("a removal that fails on a file goes on the next time, for the copy still p
 
 test("the next copy forgets a look that was interrupted a day after it lost its folder, and no other copy", async () => {
   const { commit, made, copy, folder, of, path, registry } = project();
-  const looking = spawn(process.execPath, ["--input-type=module", "-e", `
+  const looking = spawn(process.execPath, ["-e", `
     import { withDetached } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
     await withDetached(${JSON.stringify(path)}, ${JSON.stringify(commit)}, (at) => { console.log(at); return new Promise((done) => setTimeout(done, 60_000)); });`],
   { stdio: ["ignore", "pipe", "inherit"] });
@@ -347,7 +347,7 @@ test("copies come and go in parallel, in several processes, beside a slow reader
       await dropDetached(made);
     }));`;
   const ended = await Promise.all(["a", "b", "c"].map(async (name) => {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", worker, path, commit, folder, name], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(process.execPath, ["-e", worker, path, commit, folder, name], { stdio: ["ignore", "ignore", "pipe"] });
     const [error, [code]] = await Promise.all([text(child.stderr), once(child, "exit")]);
     return [code, error];
   }));

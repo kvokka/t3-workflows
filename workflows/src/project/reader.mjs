@@ -1,14 +1,14 @@
 // Codex takes a hook only from the person who runs it, who has to trust it once. So before a session that only reads
 // starts on Codex, its instance is asked for the hook that keeps the session from writing (`bin/read-only.mjs`), and the
 // hook is tried. Claude Code gets the hook with the copy the session works in (`src/sessions/reading.mjs`).
-import { fileURLToPath } from "node:url";
+import { quoted } from "../engine/exec.mjs";
 import { readingCopy } from "../engine/files.mjs";
+import { BUN_FLAGS, toolPath } from "../engine/tools.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
 import { instanceSettings, profileOf } from "./profiles.mjs";
 import { call } from "./programs.mjs";
 
-const HOOK = fileURLToPath(new URL("../../bin/read-only.mjs", import.meta.url));
-export const hookCommand = `node '${HOOK.replaceAll("'", "'\\''")}'`;
+export const hookCommand = `bun ${BUN_FLAGS.join(" ")} ${quoted(toolPath("read-only.mjs"))}`;
 const GUIDE = "https://github.com/kvokka/t3-workflows/blob/main/docs/clients.md#let-codex-review";
 
 // What the hook has to say of a call in a copy that is only read, as Codex asks it.

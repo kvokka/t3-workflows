@@ -26,7 +26,7 @@ const addresses = new Map(); // of the replies, by their text
 const shown = () => numbered(issue.url, issue.comments.nodes.map((c) => ({ ...c, ...(addresses.has(c.body) && { url: addresses.get(c.body) }) })));
 const replies = [], cancelled = [], wakes = [], shows = [];
 commands.on = (file, args) => {
-  if (["gh", "git", "tail", "flock", "timeout"].includes(file)) return;
+  if (["gh", "git", "tail", "flock", "timeout", "bun"].includes(file)) return;
   assert.equal(file, "t3");
   const id = args[2];
   if (args[1] === "resume") {
