@@ -30,7 +30,7 @@ const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL",
 // What `stack-build` keeps besides: the GitHub token its push asks for the builds with. It pushes and ends, so nothing
 // that lives on the stand carries the token.
 const BUILD_ENV = ["GITHUB_TOKEN", "GH_TOKEN"];
-const kept = (names) => Object.fromEntries(names.filter((name) => name in process.env).map((name) => [name, process.env[name]]));
+const kept = (names) => Object.fromEntries(names.filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
 
 // The stand of a milestone, named after the branch it was built on (`epic/<id>`, `milestone/<id>-m<n>`), from the
 // worktrees it was built in; null when the project has no `stack-up`. The commands are those of the platform's commit

@@ -156,7 +156,7 @@ const settingsAt = (cwd) => {
 const askHook = (args, rest, done) => ({ stdin: { on: () => {}, end: (input) => {
   const known = `${args[1]} ${input}`;
   if (tried.has(known)) return done(...tried.get(known));
-  execFile("sh", args, ...rest, (...said) => { tried.set(known, said); done(...said); }).stdin.end(input);
+  execFile("sh", args, ...rest, (...said) => { tried.set(known, said); done(...said); }).stdin.on("error", () => {}).end(input); // it ended before it read all: its exit code says why
 } } });
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {

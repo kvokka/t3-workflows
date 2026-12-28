@@ -37,12 +37,14 @@ console.log(`Random order with --seed ${seed}, ${seconds} seconds for one test`)
 const folder = mkdtempSync(join(tmpdir(), "t3w-tests-"));
 process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
 const report = join(folder, "report.xml");
+// A run is the same for each person, agent and host: Bun prints less for an agent and in another form on GitHub, and many machines have no variable for the time zone.
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["TZ", "GITHUB_ACTIONS", "CLAUDECODE", "AGENT", "REPL_ID"].includes(name)));
 const run = spawn(process.execPath, [
   // A test often waits for Git or a script, so there is room for more files than processors.
   "test", `--parallel=${availableParallelism() + 1}`, "--randomize", `--seed=${seed}`, `--timeout=${seconds * 1000}`,
   ...(values.name ? [`--test-name-pattern=${values.name.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}`] : []),
   `--preload=${join(import.meta.dirname, "skipped-suites.mjs")}`, "--reporter=junit", `--reporter-outfile=${report}`, ...files,
-], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TEST_SEED: seed, TMPDIR: folder } });
+], { stdio: ["ignore", "pipe", "pipe"], env: { ...env, TEST_SEED: seed, TMPDIR: folder } });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
 const exited = new Promise((done) => run.on("exit", (code, signal) => done(signal ?? code)));
 const [end, out, said] = await Promise.all([exited, text(run.stdout), text(run.stderr)]);
@@ -71,7 +73,8 @@ const passes = (part) => told.get(resolve(part.slice(0, part.indexOf(":\n"))))?.
 const passed = tests.length - failed - skipped.length;
 
 const ok = end === 0 && passed && !failed && !problems.length;
-if (!ok) console.log(parts.filter((part) => !passes(part)).join("") + out);
+// What Bun says of the run as a whole can stand below the name of a file that passed. Without a file to blame, all of it shows.
+if (!ok) console.log(parts.filter((part) => !(failed || problems.length) || !passes(part)).join("") + out);
 for (const problem of problems) console.log(problem);
 console.log(`\n${passed} passed, ${failed} failed, ${problems.length} skipped`);
 if (!ok) {
