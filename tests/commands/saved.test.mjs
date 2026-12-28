@@ -110,13 +110,13 @@ test("a resume takes changed settings from its comment, each in place of the sav
 test("a change that is no setting of the owner, unknown or impossible starts nothing", async () => {
   await ended();
   for (const change of [
-    { milestone: 2 }, { project: "elsewhere" }, { program: "ffff" }, { chain: { first: "x", milestone: 9, report: "" } }, { epic: { reviews: 2 } },
+    { milestone: 2 }, { project: "elsewhere" }, { program: "other" }, { chain: { first: "x", milestone: 9, report: "" } }, { epic: { reviews: 2 } },
     { milestones: 0 }, { reviews: 0 }, { ciCycles: 0.5 }, { reviews: "2" },
     { roles: { reviwer: { model: "sonnet" } } }, { roles: { reviewer: { modle: "sonnet" } } },
     { roles: { reviewer: { client: "codex", model: "sonnet" } } }, { roles: { coder: { effort: "most" } } }, { planReviewers: [{ client: "other" }] },
   ]) {
     await refused(`/t3 resume ${JSON.stringify(change)}`, /Cannot restore the settings of `a1b2c3d4`/);
-    assert.doesNotMatch(replies()[0], /elsewhere|ffff|reviwer|modle|sonnet/);
+    assert.doesNotMatch(replies()[0], /elsewhere|other|reviwer|modle|sonnet/);
   }
 });
 
