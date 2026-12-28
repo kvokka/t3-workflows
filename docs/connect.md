@@ -42,11 +42,10 @@ The check tells you whether a run can start. It reads files, Git, T3, and GitHub
 your access, it starts a push as a dry run. Your `pre-push` hooks run during that push. To read another commit than that of
 the checkout, it creates a temporary worktree and removes it again.
 Run it in the checkout where a review loop will work. For `epic` and `program`, run it in the platform repository.
-Replace `../t3-workflows` with the path to your clone. Its options keep Bun from loading the `bunfig.toml` and the
-`.env` of your project.
+Replace `../t3-workflows` with the path to your clone.
 
 ```sh
-bun --config=/dev/null --no-env-file ../t3-workflows/workflows/bin/check-project.mjs
+../t3-workflows/workflows/bin/check-project.mjs
 ```
 
 | Option | Value | Default |
@@ -152,7 +151,7 @@ A [program](program.md) works in one repository or in a product with a map.
 4. Run the check with the goal.
 
    ```sh
-   bun --config=/dev/null --no-env-file ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md
+   ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md
    ```
 
 ### Check a program before it goes on
@@ -161,7 +160,7 @@ A program [goes on](program.md#go-on-with-a-program) from its own branches, what
 ID of the program. The branch `program/<id>` shows it.
 
 ```sh
-bun --config=/dev/null --no-env-file ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md --program <id>
+../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md --program <id>
 ```
 
 ```text

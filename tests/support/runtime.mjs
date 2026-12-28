@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import "./environment.mjs";
 import { Schema as real } from "effect";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
-import { BUN_FLAGS, toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../workflows/src/engine/tools.mjs";
 import { catalogs } from "./catalogs.mjs";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
@@ -46,7 +46,7 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 export const commands = { gh: null, token: () => "token", threads: {}, runs: {}, on: null, sealed: undefined, hooks: [], bare: false };
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
-  command: `bun ${BUN_FLAGS.join(" ")} '${toolPath("read-only.mjs")}'` };
+  command: `'${toolPath("read-only.mjs")}'` };
 // The hooks of Engineering Principles, one for each event it needs in Codex, as a person trusted them.
 export const principlesHooks = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"].map((eventName) =>
   ({ eventName, enabled: true, isManaged: false, trustStatus: "trusted", pluginId: "engineering-principles@o" }));
@@ -141,7 +141,7 @@ const lookedAt = (file, args) => {
   return args.at(-1) === "--help" ? HELP[file] : undefined;
 };
 // The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
-const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true", `bun ${BUN_FLAGS.join(" ")} --print 1`];
+const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true", "bun --config=/dev/null --no-env-file --print 1"];
 const tried = new Map();
 // The product asks Git for the origin of a checkout with nearly each call of GitHub. The answer comes from the settings of
 // the repository and of the person, as the tests write them, so the same settings give it once.

@@ -18,25 +18,21 @@ A review reads and never writes. Each review works in a copy of the commit, and 
 change something. Claude Code finds the hook in the copy. Codex takes hooks from you alone, so set this one up if Codex
 reviews. By default it does in `epic` and `program`, and in a `review-loop` once you give it the role `reviewer`.
 
-1. Add the hook to the home of Codex. Run these commands once, in your clone of `t3-workflows`.
+1. Add the hook to the home of Codex. Run these commands once.
 
    ```sh
    hooks="${CODEX_HOME:-$HOME/.codex}/hooks.json"
    test -s "$hooks" || echo '{}' > "$hooks"
-   jq --arg command "bun --config=/dev/null --no-env-file '$PWD/workflows/bin/read-only.mjs'" \
+   jq --arg command "'${T3CODE_HOME:-$HOME/.t3}/workflows/bin/read-only.mjs'" \
      '.hooks.PreToolUse += [{matcher: "*", hooks: [{type: "command", command: $command, timeout: 60}]}]' \
      "$hooks" > "$hooks.new" && mv "$hooks.new" "$hooks"
    ```
-
-   With these options, Bun leaves out the `bunfig.toml` and the `.env` of the project under review. Otherwise that project
-   could change its own review.
 
 2. Start `codex`. It asks you to review the new hook. Read its command and trust it. The command `/hooks` shows it later.
 3. [Check a project](connect.md#check-the-project) for an `epic`. The line `reviewers` says that reviews `can only read`.
 
 A provider instance of T3 with a home of its own needs the same steps there, with `CODEX_HOME` set to that directory.
-Codex then calls the hook in all your sessions, and it lets every tool pass outside a review. When you move the clone,
-correct the path in `hooks.json` and trust the hook again.
+Codex then calls the hook in all your sessions, and it lets every tool pass outside a review.
 
 To do without this step, [give the roles](settings.md#roles) `architect` and `seam_reviewer` to Claude. By default they
 review on Codex.

@@ -1,6 +1,7 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
 // Writes what a script printed to files without the secrets it had.
 //
-//   bun --config=/dev/null --no-env-file bin/withhold.mjs <variable>[,<variable>…] <descriptor>:<file>…
+//   bin/withhold.mjs <variable>[,<variable>…] <descriptor>:<file>…
 //
 // The variables of the environment have the secrets, so none stands in an argument. The shell that ran the script calls this
 // (src/engine/exec.mjs), also after the end of the T3 server. It holds the output open in files without a name, which go with it.

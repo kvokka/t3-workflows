@@ -13,7 +13,7 @@ import { notify, pendingNotice } from "./src/engine/notices.mjs";
 import { forPeople } from "./src/engine/secrets.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { bullets } from "./src/engine/text.mjs";
-import { BUN_FLAGS, toolPath } from "./src/engine/tools.mjs";
+import { toolPath } from "./src/engine/tools.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
@@ -387,7 +387,7 @@ export default workflow(
       const tokens = yield* step.try(
         usage,
         { returns: S.String },
-        Effect.flatMap(exec("bun", [...BUN_FLAGS, toolPath("usage.mjs"), run.id]), (r) =>
+        Effect.flatMap(exec(toolPath("usage.mjs"), [run.id]), (r) =>
           r.code === 0 ? Effect.succeed(forPeople(r.stdout.trim())) : Effect.fail(new Error(`bin/usage.mjs: ${r.out.trim()}`)),
         ),
       );

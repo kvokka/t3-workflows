@@ -142,7 +142,7 @@ Folded tables under the report of a milestone count the [hints](review-loop.md#h
 context of each session. To get them for any run, use this in the folder of the installed workflows:
 
 ```sh
-bun --config=/dev/null --no-env-file bin/usage.mjs <run>
+bin/usage.mjs <run>
 ```
 
 If the program opened its issue itself and has one pull request, merging that pull request closes the issue. Otherwise

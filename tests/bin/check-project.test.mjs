@@ -9,7 +9,6 @@ import { catalogs } from "../support/catalogs.mjs";
 import { requestOf } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
-import { BUN_FLAGS } from "../../workflows/src/engine/tools.mjs";
 
 const { recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { withRequest } = await import("../../workflows/src/github/said.mjs");
@@ -81,7 +80,7 @@ print('{"interfaceVersion": 1, "split": []}')\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"WRITE"}');
   write(at("trusted"), 'github = ["owner"]\n');
   const check = (args = [], { cwd = shop, path = `${at("bin")}:${process.env.PATH}` } = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [...BUN_FLAGS, TOOL, ...args], { cwd, encoding: "utf8", env: { HOME: dir, PATH: path, GH_TOKEN: "gho_synthetic" } });
+    const { status, stdout, stderr } = spawnSync(TOOL, args, { cwd, encoding: "utf8", env: { HOME: dir, PATH: path, GH_TOKEN: "gho_synthetic" } });
     assert.doesNotMatch(stdout + stderr, /synthetic/);
     const lines = stdout.split("\n").filter(Boolean).map((line) => /^(ok|note|fail) +([^:]+): (.*)$/.exec(line) ?? assert.fail(line));
     const said = (kind) => Object.fromEntries(lines.filter((l) => l[1] === kind).map(([, , about, text]) => [about, text]));
@@ -352,6 +351,7 @@ test("a member without a local copy, a base a repository lacks and a tool that i
   rmSync(at("claude"));
   symlinkSync(at("bin/git"), at("only-git/git"));
   for (const name of ["sh", "flock"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), at("only-git", name));
+  symlinkSync(process.execPath, at("only-git/bun"));
   const { status, fail, note } = check(["--workflow", "program"], { path: at("only-git") });
   assert.equal(status, 1);
   assert.match(fail.programs, /^t3 is not on the PATH of the T3 server\. Tested with t3 \S+: .* gh is not on the PATH/);
@@ -435,7 +435,7 @@ test("what GitHub and the plugin answer is told without a credential of the envi
   const env = { HOME: dir, PATH: at("bin") + ":" + process.env.PATH, GH_TOKEN: "synthetic-gh", NPM_TOKEN: "synthetic-plugin" };
   write(at("repository"), JSON.stringify({nameWithOwner:"o/" + env.GH_TOKEN, viewerPermission:"WRITE"}));
   write(at("plugin/hooks/session/start.py"), 'import os,json\nprint(json.dumps(dict(interfaceVersion=1,split=[dict(name=os.environ["NPM_TOKEN"])])))\n');
-  const {stdout, status} = spawnSync(process.execPath, [...BUN_FLAGS, TOOL, "--workflow", "program"], {cwd:shop, env, encoding:"utf8"});
+  const {stdout, status} = spawnSync(TOOL, ["--workflow", "program"], {cwd:shop, env, encoding:"utf8"});
   assert.equal(status,0);
   assert.deepEqual([stdout.includes(env.GH_TOKEN),stdout.includes(env.NPM_TOKEN)], [false,false]);
 });

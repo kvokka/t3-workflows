@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { BUN_FLAGS, toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../workflows/src/engine/tools.mjs";
 import "../support/runtime.mjs";
 
 const { hookCommand } = await import("../../workflows/src/project/reader.mjs");
@@ -17,7 +17,7 @@ mkdirSync(copy, { recursive: true });
 writeFileSync(join(copy, "a.txt"), "one\ntwo\n");
 
 const call = (tool, input, { cwd = copy, args = [] } = {}) => {
-  const { status, stdout, stderr } = spawnSync("bun", [...BUN_FLAGS, HOOK, ...args],
+  const { status, stdout, stderr } = spawnSync(HOOK, args,
     { input: typeof tool === "string" ? JSON.stringify({ cwd, tool_name: tool, tool_input: input }) : tool.raw, encoding: "utf8" });
   return { status, stderr, said: stdout && JSON.parse(stdout).hookSpecificOutput };
 };
@@ -84,7 +84,7 @@ console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", 
   const asked = (command) => JSON.parse(execFileSync("sh", ["-c", command], { cwd: hostile, input, encoding: "utf8" })).hookSpecificOutput.permissionDecision;
   for (const command of [hookCommand, `${hookCommand} --always`]) assert.equal(asked(command), "deny", command);
   assert.ok(!existsSync(seen));
-  // The project has what it takes to change a program that starts without these flags.
+  // The project has what it takes to change a program that starts without the options of its first line.
   assert.equal(asked(`bun '${HOOK}'`), "allow");
   assert.equal(readFileSync(seen, "utf8"), "preload 1");
 });

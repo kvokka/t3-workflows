@@ -54,7 +54,7 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
 
    ```sh
    cd shop
-   bun --config=/dev/null --no-env-file ../t3-workflows/workflows/bin/check-project.mjs --workflow epic
+   ../t3-workflows/workflows/bin/check-project.mjs --workflow epic
    ```
 
 Now [start an epic](epic.md).

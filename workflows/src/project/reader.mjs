@@ -3,12 +3,12 @@
 // hook is tried. Claude Code gets the hook with the copy the session works in (`src/sessions/reading.mjs`).
 import { quoted } from "../engine/exec.mjs";
 import { readingCopy } from "../engine/files.mjs";
-import { BUN_FLAGS, toolPath } from "../engine/tools.mjs";
+import { toolPath } from "../engine/tools.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
 import { instanceSettings, profileOf } from "./profiles.mjs";
 import { call } from "./programs.mjs";
 
-export const hookCommand = `bun ${BUN_FLAGS.join(" ")} ${quoted(toolPath("read-only.mjs"))}`;
+export const hookCommand = quoted(toolPath("read-only.mjs"));
 const GUIDE = "https://github.com/kvokka/t3-workflows/blob/main/docs/clients.md#let-codex-review";
 
 // What the hook has to say of a call in a copy that is only read, as Codex asks it.

@@ -1,6 +1,7 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
 // The hint counts, tokens and context of a run and the runs it started, as Markdown tables.
 //
-//   bun --config=/dev/null --no-env-file bin/usage.mjs <runId> [--titles]
+//   bin/usage.mjs <runId> [--titles]
 //
 // A plain script, not imported by T3: a program runs it for its reports. It reads T3's own database, not an API, since
 // T3 offers none for these counts: the footer names the T3 version it ran on, for when an update moves the tables.

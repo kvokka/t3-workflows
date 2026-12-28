@@ -1,6 +1,7 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
 // Whether a run can start in a project, before it costs anything.
 //
-//   bun --config=/dev/null --no-env-file bin/check-project.mjs [--workflow <name>] [--base <ref>]
+//   bin/check-project.mjs [--workflow <name>] [--base <ref>]
 //     [--goal <file>] [--program <id> [--issue <address>]]
 //
 // The name is `review-loop`, `epic` or `program`. For a review loop run it in the checkout the loop works in. For the others run it in the platform repository: they start
