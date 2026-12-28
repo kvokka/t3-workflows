@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-npm ci --omit=dev --ignore-scripts --prefix workflows
+bun install --frozen-lockfile --production --ignore-scripts --cwd workflows
 
 give() {
   mkdir -p "$1"

@@ -1,8 +1,8 @@
 [setup]
 description = "Install the packages of the checks and of the workflows, and the Git hooks"
 run = [
-  "npm ci --ignore-scripts",
-  "npm ci --ignore-scripts --prefix workflows",
+  "bun install --frozen-lockfile --ignore-scripts",
+  "bun install --frozen-lockfile --ignore-scripts --cwd workflows",
   "tests/hooks.sh",
   "prek prepare-hooks",
 ]
@@ -13,7 +13,7 @@ run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: s
 
 [lint]
 description = "Check the JavaScript for mistakes, and all source for files over 500 lines"
-run = ["eslint .", "node tests/lines.mjs"]
+run = ["eslint .", "bun tests/lines.mjs"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
@@ -29,11 +29,11 @@ run = "actionlint"
 
 [audit]
 description = "Look up the tools, actions, hooks and packages among the known vulnerabilities"
-run = "node tests/audit.mjs"
+run = "bun tests/audit.mjs"
 
 [docs]
 description = "Check the prose with Vale and the links with Lychee"
-run = "node tests/docs.mjs"
+run = "bun tests/docs.mjs"
 
 [test]
 description = "Run the tests in a random order. Arguments select files, --name selects by a part of the name, --seed repeats an order"

@@ -10,6 +10,8 @@ projects.
 | A test or the scheduler trial | [Tests](engineering/docs/tests.md) |
 | An input, a setting, or what a project provides | The [guide](docs/README.md) that describes it |
 
+- Use Bun for all JavaScript and TypeScript: `bun install`, `bun <script>`, `bunx`. Never call `npm`, `npx` or `pnpm`. Keep
+  Node for the tests and for `workflows/bin/`, for the [reasons in the decisions](engineering/docs/decisions.md#default-runtime-for-scripts).
 - Run `mise run setup` once per checkout and `mise run check` before you push.
 - Take the owner's decisions as given. Propose neither their removal nor an alternative they reject.
 - Keep the names of real people, repositories, and machines out of files. Examples use `octocat` and `shop`.

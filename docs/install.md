@@ -21,7 +21,8 @@ directory. Skip those that your machine has behind it.
 | Git as `git` | 2.56.1 | The branches and commits of every run |
 | Linux with `flock` from util-linux | 2.41.3 | The CI and other commands that a run starts |
 | `timeout` and `tail` from coreutils | 0.10.0 of uutils | The same |
-| Node.js with npm | 26.12.0 | The installation, the project check, and the reports of a `program` |
+| [Bun](https://bun.sh/docs/installation) as `bun` | 1.5.0 | The installation |
+| Node.js as `node` | 26.12.0 | The project check, the hook for reviews, and the reports of a `program` |
 | `jq` | 1.8.2 | The commands in these guides |
 | [GitHub CLI](https://cli.github.com) as `gh` | 2.103.2 | `epic` with an issue, `program`, and commands on issues |
 | [`age`](https://github.com/FiloSottile/age) and `ssh-keygen` from OpenSSH | 1.4.0 and 10.2p1 | `commands.identity` in the [settings](settings.md) |
@@ -71,7 +72,7 @@ Otherwise the command talks to another server.
    ```
 
 2. Install the package that the workflows need, and the [skills](clients.md#give-your-agents-the-skills) that let your
-   agents start runs. Do this before you start the server. The output starts with `added 1 package` and names each skill.
+   agents start runs. Do this before you start the server. The output ends with a line for each skill.
 
    ```sh
    ./install.sh

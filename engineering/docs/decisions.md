@@ -87,6 +87,18 @@ person who runs the workflows needs none of them.
 
 - **Place:** [install.sh](../../install.sh), described in [Install](../../docs/install.md#install).
 
+### Default runtime for scripts
+
+👑 JavaScript and TypeScript use Bun by default. It installs the packages and runs the scripts.
+
+🧩 The tests stay on Node for the options of its test runner. The programs in `workflows/bin/` stay on it too, because
+they run in the projects of other people. There, Bun loads the `.env` and runs the `preload` of a `bunfig.toml` it
+finds, so a project could change its own review. The flags `--config=/dev/null --no-env-file` prevent that, but each
+person who starts a program by hand would have to add them. T3 loads the workflows with the Node it contains.
+
+- **Place:** [tasks.toml](../../tasks.toml), [install.sh](../../install.sh), and [bin/](../../workflows/bin/check-project.mjs).
+- **Reopen for the programs** when Bun leaves out the files of the project without a flag.
+
 ### Time for the checks
 
 👑 `mise run check` of this repository may take 600 seconds. `mise.toml` sets this as `CI_BUDGET_SECONDS`.

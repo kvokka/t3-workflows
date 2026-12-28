@@ -20,7 +20,7 @@ An [installation](../../docs/install.md) copies `workflows/` whole and adds its 
 | `src/` | The modules that the entries assemble |
 | `prompts/` | The Markdown briefs, one folder per workflow and `shared/` for the rules they have in common |
 | `bin/` | Command-line tools in plain Node. The program also calls `usage.mjs` for its milestone report |
-| `package.json`, `package-lock.json` | The packages an entry needs at run time |
+| `package.json`, `bun.lock` | The packages an entry needs at run time |
 
 Keep whatever a run reads inside this folder. Tests, checks, and guides stay outside, and the
 [structure check](#modules) refuses an import of them.

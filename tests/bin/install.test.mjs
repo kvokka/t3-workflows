@@ -1,4 +1,4 @@
-// install.sh, as a person runs it in a clone: with the skills of this repository, a home of its own and a played npm.
+// install.sh, as a person runs it in a clone: with the skills of this repository, a home of its own and a played Bun.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
@@ -13,13 +13,13 @@ const CLIENTS = [".claude/skills", ".agents/skills"];
 const SKILLS = ["epic", "review-loop"];
 
 let made = 0;
-const machine = (npm = 'echo "$PWD $*" >> "$HOME/npm"') => {
+const machine = (bun = 'echo "$PWD $*" >> "$HOME/called"') => {
   const home = join(dir, `home-${++made}`), clone = join(home, "a clone"), bin = join(home, "bin");
   mkdirSync(join(clone, "workflows"), { recursive: true });
   mkdirSync(bin);
   cpSync(join(root, "install.sh"), join(clone, "install.sh"));
   cpSync(join(root, "skills"), join(clone, "skills"), { recursive: true });
-  writeFileSync(join(bin, "npm"), `#!/bin/sh\n${npm}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "bun"), `#!/bin/sh\n${bun}\n`, { mode: 0o755 });
   const install = () => spawnSync(join(clone, "install.sh"), { cwd: dir, encoding: "utf8", env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
   return { home, clone, install };
 };
@@ -29,7 +29,7 @@ test("an installation gets the package of the workflows and gives each client ev
   const { home, clone, install } = machine();
   const { status, stderr } = install();
   assert.deepEqual([status, stderr], [0, ""]);
-  assert.equal(readFileSync(join(home, "npm"), "utf8"), `${clone} ci --omit=dev --ignore-scripts --prefix workflows\n`);
+  assert.equal(readFileSync(join(home, "called"), "utf8"), `${clone} install --frozen-lockfile --production --ignore-scripts --cwd workflows\n`);
   for (const client of CLIENTS) {
     assert.deepEqual(readdirSync(join(home, client)).sort(), SKILLS);
     for (const name of SKILLS) assert.equal(skillOf(home, client, name), readFileSync(join(root, "skills", name, "SKILL.md"), "utf8"));
@@ -58,7 +58,7 @@ test("an update replaces the skills whole, also a link to another clone, and lea
   assert.notEqual(readFileSync(join(other, "epic/SKILL.md"), "utf8"), "new");
 });
 
-test("an installation that npm refuses fails and installs no skill", () => {
+test("an installation that Bun refuses fails and installs no skill", () => {
   const { home, install } = machine('echo "no network" >&2; exit 7');
   const { status, stderr } = install();
   assert.deepEqual([status, stderr], [7, "no network\n"]);
