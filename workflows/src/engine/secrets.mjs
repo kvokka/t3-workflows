@@ -1,5 +1,5 @@
 // The credentials that the T3 server has in its environment, and what may show of them. A program can print one that it got,
-// and its words reach the run's page, a session or GitHub. Plain Node, for the workflows and for the tools beside them.
+// and its words reach the run's page, a session or GitHub. Without T3's globals, for the workflows and for the tools beside them.
 
 import { createWriteStream } from "node:fs";
 import { rename } from "node:fs/promises";

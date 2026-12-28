@@ -55,7 +55,7 @@ const worker = `
 `;
 // Runs `script` in `cwd` (or sets a worktree up) in a worker of its own, which dies once the script has begun.
 const crash = async (cwd, script, { seconds = 10, log = "" } = {}) => {
-  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", worker, script, String(seconds), log], { cwd, stdio: "inherit" });
+  const wrapper = spawn(process.execPath, ["-e", worker, script, String(seconds), log], { cwd, stdio: "inherit" });
   const exited = once(wrapper, "exit");
   try {
     // Shell redirection creates the file before echo writes the start signal.
@@ -180,7 +180,7 @@ test("a script that still waits for its turn when its worker is killed never beg
   const cwd = project("waiting");
   const other = spawn("flock", [cwd, "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
   await once(other.stdout, "data");
-  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", `
+  const wrapper = spawn(process.execPath, ["-e", `
     import "${new URL("../support/runtime.mjs", import.meta.url)}";
     import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
     await runScript('echo start >> "$HOME/order"', process.cwd(), { check: async () => {} }).run();

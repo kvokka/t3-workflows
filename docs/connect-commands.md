@@ -37,7 +37,7 @@ a made-up request can't start anything.
    the repositories in your settings and waits up to two minutes for the server.
 
    ```sh
-   node workflows/bin/connect-github.mjs
+   bun --config=/dev/null --no-env-file workflows/bin/connect-github.mjs
    ```
 
 5. Read the line for each repository.
@@ -54,7 +54,7 @@ first command.
 
 ```sh
 read -rs GH_TOKEN && export GH_TOKEN
-node workflows/bin/connect-github.mjs
+bun --config=/dev/null --no-env-file workflows/bin/connect-github.mjs
 unset GH_TOKEN
 ```
 

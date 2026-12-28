@@ -5,7 +5,8 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { catalogs } from "../support/runtime.mjs";
+import { catalogs } from "../support/catalogs.mjs";
+import "../support/runtime.mjs";
 
 const { dir, cleanup } = sandbox("catalog");
 after(cleanup);

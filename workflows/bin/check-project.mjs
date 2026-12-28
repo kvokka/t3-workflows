@@ -1,9 +1,9 @@
 // Whether a run can start in a project, before it costs anything.
 //
-//   node bin/check-project.mjs [--workflow review-loop|epic|program] [--base <ref>] [--goal <file>]
-//     [--program <id> [--issue <address>]]
+//   bun --config=/dev/null --no-env-file bin/check-project.mjs [--workflow <name>] [--base <ref>]
+//     [--goal <file>] [--program <id> [--issue <address>]]
 //
-// For a review loop run it in the checkout the loop works in. For the others run it in the platform repository: they start
+// The name is `review-loop`, `epic` or `program`. For a review loop run it in the checkout the loop works in. For the others run it in the platform repository: they start
 // from its main checkout. With `--program` it looks at a program that goes on: the commits are those its branches, its
 // records and origin lead to. It reads files, Git, T3 and GitHub, and changes nothing. The pre-push hooks of the project
 // run, as at a push.

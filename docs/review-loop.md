@@ -114,7 +114,7 @@ An ended run never restarts. To go on after a limit, a stop, or a cancellation, 
 the main checkout. Add `worktree` if the first run worked in another folder.
 
 ```sh
-key=$(node -p 'crypto.randomUUID()') && echo "$key"
+key=$(bun -p 'crypto.randomUUID()') && echo "$key"
 t3 workflow start review-loop --key "$key" \
   --input "$(jq -n --arg project "$PWD" --arg run "<run>" '{$project, continue: $run}')"
 ```

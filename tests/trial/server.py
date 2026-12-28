@@ -71,7 +71,7 @@ def isolate():
     os.close(rules)
     os.chdir(home)
     bin_dir.mkdir()
-    for name in ["node", "bun", "jq", "t3", "age"]:
+    for name in ["bun", "jq", "t3", "age"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
     (bin_dir / "python3").symlink_to(sys.executable)
     for tool in (source / "tests/trial/bin").iterdir():
@@ -123,7 +123,7 @@ def install():
 def play_github():
     """Starts the played GitHub, which stays when the T3 server crashes."""
     with (home / "github.log").open("w") as log:
-        subprocess.Popen(["node", base / "tests/trial/gh.mjs"], cwd=home, stdout=log, stderr=log, start_new_session=True)
+        subprocess.Popen(["bun", base / "tests/trial/gh.mjs"], cwd=home, stdout=log, stderr=log, start_new_session=True)
 
 
 def configure(more=""):

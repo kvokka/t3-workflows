@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { nodeRunner } from "../support/node-runner.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
@@ -86,9 +87,8 @@ test("the names of the failed tests tell one failure from another, whatever thei
   await assert.rejects(run("detail", { ci: 'echo "FAILED test_jobs.py::test_job - AssertionError: assert $(date +%N)"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
   await assert.rejects(run("times", { ci: 'test -f "$HOME/late" && echo "✖ expires after 2s (0.3ms)" || echo "✖ expires after 1s (0.2ms)"; touch "$HOME/late"; exit 1', ciCycles: 5 }), /no progress.*3\/5/);
   // Tests of two files can have the same name, and unittest of Python counts below the names.
-  for (const name of ["csv", "xml"]) writeFileSync(join(tmp, `${name}.test.mjs`), `import { existsSync } from "node:fs"; import { test } from "node:test";
-    test("rejects invalid input", () => { if (existsSync(new URL("other", import.meta.url)) === ${name === "xml"}) throw new Error("accepted"); });`);
-  await assert.rejects(run("same", { ci: `status=0; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${tmp}/csv.test.mjs' '${tmp}/xml.test.mjs' || status=1; touch '${tmp}/other'; exit $status`, ciCycles: 5 }), /no progress.*3\/5/);
+  const same = (failing) => ["csv", "xml"].map((name) => ({ file: `${name}.test.mjs`, name: "rejects invalid input", fails: name === failing }));
+  await assert.rejects(run("same", { ci: nodeRunner(join(tmp, "same"), [same("csv"), same("xml"), same("xml")]), ciCycles: 5 }), /no progress.*3\/5/);
   await assert.rejects(run("place", { ci: 'echo "✖ tax (0.4ms)"; echo "test at ../../scratch/$(mktemp -u tmp.XXXXXXXXXX)/same.test.mjs:1:32"; exit 1', ciCycles: 5 }), /no progress.*2\/5/);
   // The parameters of a test can have spaces, and tell one from another.
   const pytest = (name, word = "FAILED") => `echo "${word} a folder/test_jobs.py::Jobs::test_job[${name}] - AssertionError: assert $(date +%N) == a[0] - 1"; exit 1`;
@@ -104,16 +104,11 @@ test("a repeated failure in another order, with another seed, or from another fo
   // Two suites side by side fail in another order the second time.
   await assert.rejects(run("beside", { ci: 'test -f "$HOME/turned" && echo "error: ink" || echo "error: brush"; test -f "$HOME/turned" && echo "error: brush" || echo "error: ink"; touch "$HOME/turned"; exit 8', ciCycles: 5 }), /no progress.*2\/5/);
   // The reporter of Node marks the test that failed, and counts at the end.
-  const node = `env -u NODE_TEST_CONTEXT node --test --test-reporter=spec '${join(tmp, "flaky.test.mjs")}'`;
-  const handles = `for (const n of [400, 401, 403, 404, 410, 429]) test("handles errors for HTTP " + n, () => {});`;
-  writeFileSync(join(tmp, "flaky.test.mjs"), `import { appendFileSync, readFileSync } from "node:fs"; import { test } from "node:test";
-    appendFileSync(new URL("tries", import.meta.url), "."); const tries = readFileSync(new URL("tries", import.meta.url), "utf8").length;
-    ${handles} test("adds tax", () => { if (tries === 1) throw "wrong"; }); test("includes shipping", () => { if (tries === 2) throw "wrong"; });`);
-  assert.equal((await run("reporter", { ci: node, ciCycles: 5 })).ciCycles, 3);
-  // The same failure in a random order of the tests, and in another folder each time.
-  writeFileSync(join(tmp, "wrong.test.mjs"), `import { test } from "node:test"; ${handles} test("adds tax", () => { throw "wrong"; });`);
-  const random = `echo . >>"$HOME/seeds"; env -u NODE_TEST_CONTEXT node --test --test-reporter=spec --test-randomize --test-random-seed=$(wc -l <"$HOME/seeds") '${join(tmp, "wrong.test.mjs")}'`;
-  await assert.rejects(run("random", { ci: random, ciCycles: 5 }), /no progress.*2\/5/);
+  const tests = (failing) => [...[400, 401, 403, 404, 410, 429].map((n) => `handles errors for HTTP ${n}`), "adds tax", "includes shipping"]
+    .map((name) => ({ file: "prices.test.mjs", name, fails: name === failing }));
+  assert.equal((await run("reporter", { ci: nodeRunner(join(tmp, "reporter"), [tests("adds tax"), tests("includes shipping"), tests()]), ciCycles: 5 })).ciCycles, 3);
+  // The same failure in another order of the tests, and in another folder each time.
+  await assert.rejects(run("random", { ci: nodeRunner(join(tmp, "random"), [tests("adds tax"), tests("adds tax").reverse()]), ciCycles: 5 }), /no progress.*2\/5/);
   await assert.rejects(run("folder", { ci: 'cat "$(TMPDIR= mktemp -u)/prices.json"', ciCycles: 5 }), /no progress.*2\/5/);
 });
 

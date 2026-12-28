@@ -42,7 +42,7 @@ Commit what the task needs first, since a new worktree lacks uncommitted edits.
    workflows lie if the file doesn't exist.
 
    ```sh
-   node "${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}/bin/check-project.mjs"
+   bun --config=/dev/null --no-env-file "${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}/bin/check-project.mjs"
    ```
 
    If the project has no `ci` script, ask the user for the command of its full CI and offer to add it to `t3.json`.
@@ -52,7 +52,7 @@ Commit what the task needs first, since a new worktree lacks uncommitted edits.
 5. Create a key and note it in this thread.
 
    ```sh
-   node -p 'crypto.randomUUID()'
+   bun -p 'crypto.randomUUID()'
    ```
 
 6. Start the run with this key.

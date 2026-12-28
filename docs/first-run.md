@@ -19,17 +19,17 @@ of `t3-workflows`.
 
 ```sh
 mkdir shop && cd shop && git init -b main
-echo '{ "name": "shop", "type": "module", "scripts": { "test": "node --test" } }' > package.json
+echo '{ "name": "shop", "type": "module", "scripts": { "test": "bun test --pass-with-no-tests" } }' > package.json
 git add package.json && git commit -m "chore: create the shop"
 ```
 
-1. Write `t3.json` in the root of the repository. Replace `npm test` with the command that runs every check
+1. Write `t3.json` in the root of the repository. Replace `bun run test` with the command that runs every check
    of your project. If the file exists, add the entry to its `scripts`.
 
    ```json
    {
      "scripts": [
-       { "name": "ci", "command": "npm test" }
+       { "name": "ci", "command": "bun run test" }
      ]
    }
    ```
@@ -39,7 +39,7 @@ git add package.json && git commit -m "chore: create the shop"
    Add its output to `.gitignore`. The status then shows your own edits alone.
 
    ```sh
-   npm test
+   bun run test
    git status --short
    ```
 
@@ -80,7 +80,7 @@ git add package.json && git commit -m "chore: create the shop"
    T3 then returns the same run.
 
    ```sh
-   key=$(node -p 'crypto.randomUUID()')
+   key=$(bun -p 'crypto.randomUUID()')
    echo "$key"
    run=$(t3 workflow start review-loop --key "$key" --json \
      --input "$(jq -n --arg project "$PWD" --rawfile task "$task" '{$project, $task}')" | jq -r .run.runId)

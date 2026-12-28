@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { BUN_FLAGS } from "../../workflows/src/engine/tools.mjs";
 
 const script = fileURLToPath(new URL("../../workflows/bin/stand-report.mjs", import.meta.url));
 function fixture(t) {
@@ -35,7 +36,7 @@ echo trial-container
     { ...program, runId: "unrelated", tags: ["program-other"], status: "running" },
     { ...program, runId: "other-workflow", workflow: "epic", status: "waiting" },
   ]));
-  const run = () => spawnSync(process.execPath, [script], { encoding: "utf8", cwd: dir, env: { PATH: dir, HOME: dir } });
+  const run = () => spawnSync(process.execPath, [...BUN_FLAGS, script], { encoding: "utf8", cwd: dir, env: { PATH: dir, HOME: dir } });
   return { dir, write, run, stand };
 }
 

@@ -10,6 +10,7 @@ import { branch, cleanup, dir, placeOf, product, run, tried } from "../support/p
 import { startedBy } from "../support/records.mjs";
 import { CRASH } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
+import { toolPath } from "../../workflows/src/engine/tools.mjs";
 
 const { default: program } = await import("../../workflows/program.mjs");
 const { successorKey } = await import("../../workflows/src/program/stop.mjs");
@@ -209,7 +210,7 @@ test("the report of a milestone counts the usage without a credential that the c
   const on = commands.on;
   process.env.NPM_TOKEN = "synthetic-usage";
   t.after(() => { delete process.env.NPM_TOKEN; });
-  commands.on = (file, args, opts) => file === "node" ? "Usage " + process.env.NPM_TOKEN : on(file, args, opts);
+  commands.on = (file, args, opts) => args.includes(toolPath("usage.mjs")) ? "Usage " + process.env.NPM_TOKEN : on(file, args, opts);
   await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/);
   const has = x => JSON.stringify(x).includes(process.env.NPM_TOKEN);
   assert.deepEqual([has(p.history.journal.get("usage-1")), has(p.said())], [false, false]);

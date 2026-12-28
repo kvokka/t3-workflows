@@ -2,6 +2,7 @@
 // program is judged by what it can do and never by its number.
 import { execFile } from "node:child_process";
 import { forPeople } from "../engine/secrets.mjs";
+import { BUN_FLAGS } from "../engine/tools.mjs";
 
 // The versions the workflows were tried with. The guide lists them (docs/install.md), and every failure names them.
 export const TESTED = {
@@ -12,6 +13,7 @@ export const TESTED = {
   flock: "2.41.3",
   timeout: "0.10.0",
   tail: "0.10.0",
+  bun: "1.5.0",
   gh: "2.103.2",
   age: "1.4.0",
   "ssh-keygen": "10.2p1",
@@ -50,6 +52,7 @@ const CALLS = {
   tail: { args: ["-c", "1", "/dev/null"] },
   flock: { args: ["-n", "-E", "100", "--version"] },
   timeout: { args: ["--verbose", "--kill-after=1", "5", "true"] },
+  bun: { args: [...BUN_FLAGS, "--print", "1"] },
   gh: { args: ["issue", "view", "--help"], names: ["blockedBy", "parent", "subIssues"] },
 };
 const tryOut = async (name) => {
@@ -85,7 +88,7 @@ const tryKey = async (identity) => {
 
 // Whatever a run lacks is told at once. `github`: whether it writes there, where alone it uses the key.
 export const checkPrograms = async ({ github, identity } = {}) => {
-  const names = ["git", "t3", "tail", "flock", "timeout", ...(github ? ["gh"] : [])];
+  const names = ["git", "t3", "tail", "flock", "timeout", "bun", ...(github ? ["gh"] : [])];
   const keyed = github && identity;
   const looked = await Promise.allSettled([...names.map(tryOut), ...(keyed ? [tryKey(identity)] : [])]);
   const errors = looked.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message);

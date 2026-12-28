@@ -23,10 +23,13 @@ reviews. By default it does in `epic` and `program`, and in a `review-loop` once
    ```sh
    hooks="${CODEX_HOME:-$HOME/.codex}/hooks.json"
    test -s "$hooks" || echo '{}' > "$hooks"
-   jq --arg command "node '$PWD/workflows/bin/read-only.mjs'" \
+   jq --arg command "bun --config=/dev/null --no-env-file '$PWD/workflows/bin/read-only.mjs'" \
      '.hooks.PreToolUse += [{matcher: "*", hooks: [{type: "command", command: $command, timeout: 60}]}]' \
      "$hooks" > "$hooks.new" && mv "$hooks.new" "$hooks"
    ```
+
+   With these options, Bun leaves out the `bunfig.toml` and the `.env` of the project under review. Otherwise that project
+   could change its own review.
 
 2. Start `codex`. It asks you to review the new hook. Read its command and trust it. The command `/hooks` shows it later.
 3. [Check a project](connect.md#check-the-project) for an `epic`. The line `reviewers` says that reviews `can only read`.

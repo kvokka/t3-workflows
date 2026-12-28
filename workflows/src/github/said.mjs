@@ -4,7 +4,7 @@
 // carried it out, and any copy comes later. What a run says has its place in the order from the first request for it. That
 // place stands in the text, where the key signs it, so a T3 that lost its store knows it as well.
 //
-// Plain Node, like proven.mjs.
+// Without T3's globals, like proven.mjs.
 import { markerLine, placeIn, PROOF_LINE, signatureIn } from "./markers.mjs";
 import { commentClaim, createdText, digestOf, FIRST } from "./proven.mjs";
 

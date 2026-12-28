@@ -1,7 +1,6 @@
 // Git for the steps of a workflow: a command in a checkout, its state, and a copy of a pinned commit.
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, mkdtemp, readFile, readlink, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, readFile, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -53,7 +52,7 @@ export const contentOf = async (path) => {
   if (await isRepository(path, file)) return JSON.stringify(await treeIn(path.toString()));
   if (!file.isFile()) return "no file";
   const content = createHash("sha256");
-  const read = await pipeline(createReadStream(path), content).then(() => true, (cause) => { if (!["EACCES", "EPERM"].includes(cause.code)) throw cause; });
+  const read = await open(path).then((opened) => pipeline(opened.createReadStream(), content)).then(() => true, (cause) => { if (!["EACCES", "EPERM"].includes(cause.code)) throw cause; });
   // Such as one of another user, which a container left.
   return `${executable(file.mode)} ${read ? content.digest("hex") : `unreadable ${file.size} ${file.mtimeMs}`}`;
 };

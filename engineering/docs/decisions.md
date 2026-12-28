@@ -89,15 +89,20 @@ person who runs the workflows needs none of them.
 
 ### Default runtime for scripts
 
-👑 JavaScript and TypeScript use Bun by default. It installs the packages and runs the scripts.
+👑 All JavaScript and TypeScript of this repository uses Bun by default. Node.js goes: neither the tools in `mise.toml` nor a
+script, a test, or a guide needs `node`, `npm`, or `npx`.
 
-🧩 The tests stay on Node for the options of its test runner. The programs in `workflows/bin/` stay on it too, because
-they run in the projects of other people. There, Bun loads the `.env` and runs the `preload` of a `bunfig.toml` it
-finds, so a project could change its own review. The flags `--config=/dev/null --no-env-file` prevent that, but each
-person who starts a program by hand would have to add them. T3 loads the workflows with the Node it contains.
+🧩 T3 forms the exception that nobody can change here. It loads the workflows in the Node it contains, whatever the machine has.
+For this reason, code under `workflows/` leaves out the modules and globals of Bun.
 
-- **Place:** [tasks.toml](../../tasks.toml), [install.sh](../../install.sh), and [bin/](../../workflows/bin/check-project.mjs).
-- **Reopen for the programs** when Bun leaves out the files of the project without a flag.
+🧩 The programs in `workflows/bin/` run in the projects of other people. A plain `bun` executes the `preload` of a `bunfig.toml`
+it finds there and loads the `.env`, so a project could change its own review. Start each of these programs with
+`bun --config=/dev/null --no-env-file`. A [test](../../tests/bin/read-only.test.mjs) tries the hook for reviews in such a project.
+Inside the T3 server, `process.execPath` gives the program of T3, which can't start a script. Take `bun` from the `PATH`.
+
+- **Rejected:** the use of Node for the tests or for the programs in `workflows/bin/`.
+- **Place:** [mise.toml](../../mise.toml), [tasks.toml](../../tasks.toml), and `BUN_FLAGS` in
+  [src/engine/tools.mjs](../../workflows/src/engine/tools.mjs).
 
 ### Time for the checks
 

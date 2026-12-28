@@ -1,4 +1,4 @@
-// What makes a before and after pair one that can stand in a record. Plain Node, so that a check before a run can read these records too.
+// What makes a before and after pair one that can stand in a record. Without T3's globals, so that a check before a run can read these records too.
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 const MARKS = ",.:!?…()+−–—'-";
 const plain = new RegExp(`^[\\p{L}\\p{M}\\p{N} ${MARKS}]+$`, "u");

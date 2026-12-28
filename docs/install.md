@@ -21,8 +21,7 @@ directory. Skip those that your machine has behind it.
 | Git as `git` | 2.56.1 | The branches and commits of every run |
 | Linux with `flock` from util-linux | 2.41.3 | The CI and other commands that a run starts |
 | `timeout` and `tail` from coreutils | 0.10.0 of uutils | The same |
-| [Bun](https://bun.sh/docs/installation) as `bun` | 1.5.0 | The installation |
-| Node.js as `node` | 26.12.0 | The project check, the hook for reviews, and the reports of a `program` |
+| [Bun](https://bun.sh/docs/installation) as `bun` | 1.5.0 | The installation, the project check, the hook for reviews, the stands and the reports of a `program` |
 | `jq` | 1.8.2 | The commands in these guides |
 | [GitHub CLI](https://cli.github.com) as `gh` | 2.103.2 | `epic` with an issue, `program`, and commands on issues |
 | [`age`](https://github.com/FiloSottile/age) and `ssh-keygen` from OpenSSH | 1.4.0 and 10.2p1 | `commands.identity` in the [settings](settings.md) |

@@ -38,7 +38,7 @@ const machine = (t, names = COMMON) => {
   process.env.PATH = bin;
   return { add, bin, dir, project, play };
 };
-const COMMON = ["git", "tail", "flock", "timeout", "true"];
+const COMMON = ["git", "tail", "flock", "timeout", "bun", "true"];
 const lacks = (name, why) => new RegExp(`${name} ${why}.*\\. Tested with ${name} ${TESTED[name].replaceAll(".", "\\.")}: https:\\S+install\\.md#requirements$`);
 
 test("a machine with everything passes, asks for gh and the key only where a run uses them, and pushes nothing", async (t) => {
@@ -75,6 +75,7 @@ test("a program without what a run gives it or reads from it is named with its o
   for (const [name, why] of [
     ["flock", "0\\.0\\.7 fails at `flock -n -E 100 --version`: unknown option -n"],
     ["timeout", "0\\.0\\.7 fails at `timeout --verbose --kill-after=1 5 true`: unknown option --verbose"],
+    ["bun", "0\\.0\\.7 fails at `bun --config=/dev/null --no-env-file --print 1`: unknown option --config=/dev/null"],
     ["tail", "0\\.0\\.7 fails at `tail -c 1 /dev/null`: unknown option -c"],
     ["git", "0\\.0\\.7 does not know --write-tree of `git merge-tree`"],
     ["t3", "0\\.0\\.7 does not know --messages of `t3 thread show`"],

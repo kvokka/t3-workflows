@@ -13,15 +13,16 @@ run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: s
 
 [lint]
 description = "Check the JavaScript for mistakes, and all source for files over 500 lines"
-run = ["eslint .", "bun tests/lines.mjs"]
+# `--bun` runs a tool that asks for Node in its first line on Bun.
+run = ["bun run --bun eslint .", "bun tests/lines.mjs"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
-run = "depcruise --config .dependency-cruiser.mjs workflows tests"
+run = "bun run --bun depcruise --config .dependency-cruiser.mjs workflows tests"
 
 [unused]
 description = "Find unused files, exports and packages"
-run = "knip"
+run = "bun run --bun knip"
 
 [actions]
 description = "Check the GitHub workflows"
@@ -37,7 +38,7 @@ run = "bun tests/docs.mjs"
 
 [test]
 description = "Run the tests in a random order. Arguments select files, --name selects by a part of the name, --seed repeats an order"
-run = "node tests/run.mjs"
+run = "bun tests/run.mjs"
 
 [trial]
 # Its scenarios have deadlines and need the processors for themselves.

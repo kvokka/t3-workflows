@@ -34,8 +34,8 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
    ```json
    {
      "scripts": [
-       { "name": "setup", "command": "npm ci", "runOnWorktreeCreate": true },
-       { "name": "ci", "command": "npm test" }
+       { "name": "setup", "command": "bun install --frozen-lockfile", "runOnWorktreeCreate": true },
+       { "name": "ci", "command": "bun run test" }
      ]
    }
    ```
@@ -54,7 +54,7 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
 
    ```sh
    cd shop
-   node ../t3-workflows/workflows/bin/check-project.mjs --workflow epic
+   bun --config=/dev/null --no-env-file ../t3-workflows/workflows/bin/check-project.mjs --workflow epic
    ```
 
 Now [start an epic](epic.md).

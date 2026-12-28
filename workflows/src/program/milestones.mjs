@@ -1,5 +1,5 @@
 // What the issues of a program's milestones tell of its history, and when that can't count. A run reads them with this (told.mjs), and so does the check
-// before a run (preflight.mjs). Plain Node, like proven.mjs.
+// before a run (preflight.mjs). Without T3's globals, like proven.mjs.
 import { validPublished } from "../evidence/pair.mjs";
 import { markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
 import { MEMBER, PLATFORM } from "../project/platform.mjs";

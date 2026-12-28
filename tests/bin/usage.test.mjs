@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { contextMarkdown, markdown, reportMarkdown, usage } from "../../workflows/bin/usage.mjs";
+import { BUN_FLAGS, toolPath } from "../../workflows/src/engine/tools.mjs";
 import "../support/runtime.mjs";
 const { step, toText } = await import("../../workflows/src/engine/step.mjs");
 
@@ -160,7 +161,7 @@ test("the CLI counts from this server's database even when another instance shar
   db.prepare("VACUUM INTO ?").run(join(server, "userdata/statev2.sqlite"));
   writeFileSync(join(projects, "t3"), "#!/bin/sh\necho 't3 v0'\n", { mode: 0o755 });
   const env = { HOME: projects, T3CODE_HOME: server, PATH: projects };
-  const cli = execFileSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p"], { cwd: projects, env, encoding: "utf8" });
+  const cli = execFileSync(process.execPath, [...BUN_FLAGS, toolPath("usage.mjs"), "p"], { cwd: projects, env, encoding: "utf8" });
   assert.ok(cli.includes(text));
   assert.match(text, /\| review-loop build\/platform · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
   assert.match(text, /\| review-loop build\/platform · reviewer \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
@@ -443,7 +444,7 @@ test("the report keeps the version of T3 and leaves out a credential that T3 pri
   db.prepare("VACUUM INTO ?").run(file);
   writeFileSync(join(projects, "t3"), '#!/bin/sh\necho "t3 v0 $NPM_TOKEN"\n', {mode:0o755});
   const env = {HOME: projects, PATH: projects, NPM_TOKEN: "synthetic-version"};
-  const cli = execFileSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file], {cwd:projects, env, encoding:"utf8"});
+  const cli = execFileSync(process.execPath, [...BUN_FLAGS, toolPath("usage.mjs"), "p", file], {cwd:projects, env, encoding:"utf8"});
   assert.match(cli, /t3 v0/);
   assert.equal(cli.includes(env.NPM_TOKEN), false);
 });
@@ -454,7 +455,7 @@ test("what T3 prints beside its version shows no credential, whether it works or
   db.prepare("VACUUM INTO ?").run(file);
   for (const [code, says] of [[0, 'echo "t3 v0"; echo "disk full $NPM_TOKEN" >&2'], [1, 'echo "t3 v0"; echo "disk full $NPM_TOKEN" >&2'], [1, 'echo "disk full $NPM_TOKEN"']]) {
     writeFileSync(join(projects, "t3"), `#!/bin/sh\n${says}\nexit ${code}\n`, { mode: 0o755 });
-    const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file],
+    const { status, stderr } = spawnSync(process.execPath, [...BUN_FLAGS, toolPath("usage.mjs"), "p", file],
       { cwd: projects, env: { HOME: projects, PATH: projects, NPM_TOKEN: "synthetic-version" }, encoding: "utf8" });
     assert.equal(status, code);
     assert.doesNotMatch(stderr, /synthetic/);

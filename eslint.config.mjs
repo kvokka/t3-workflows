@@ -12,4 +12,6 @@ export default [
       "no-unused-vars": ["error", { argsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_", ignoreRestSiblings: true }],
     },
   },
+  // T3 loads the workflows in its own Node, so they do without the globals of Bun.
+  { files: ["tests/**"], languageOptions: { globals: globals.bunBuiltin } },
 ];

@@ -1,7 +1,7 @@
 // Makes this T3 server the one that answers the webhooks of every repository in `commands.repositories` of the
 // settings.
 //
-//   node bin/connect-github.mjs
+//   bun --config=/dev/null --no-env-file bin/connect-github.mjs
 //
 // The address of the hook of github-comment.mjs lives as long as T3's data and its link to T3 Connect. The script puts
 // the present one in place of an older one, or makes the webhook. So it may run at any time and any number of times,

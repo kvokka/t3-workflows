@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
 import { sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
+import { toolPath } from "../../workflows/src/engine/tools.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
 const { default: program } = await import("../../workflows/program.mjs");
@@ -38,7 +39,7 @@ export const product = ({ ci = "true", plan = {}, lost, pair, scripts = {} } = {
   p.play = (more, id = run) => p.history.run(program.body({ ...p.input, ...more }, id));
   commands.on = (file, args) => {
     if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) p.pushes++;
-    return file === "node" ? "Usage" : undefined;
+    return args.includes(toolPath("usage.mjs")) ? "Usage" : undefined;
   };
   hub.on = (args, go) => {
     if (args[1] === "close") {

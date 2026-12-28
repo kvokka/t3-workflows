@@ -8,6 +8,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
+import { toolPath } from "../../workflows/src/engine/tools.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { tree } = await import("../../workflows/src/git/tree.mjs");
@@ -25,7 +26,7 @@ const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2
 const ended = { run: { status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", status: "completed" }] };
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));
-commands.on = (file, args) => file === "node" && args[0].endsWith("usage.mjs") ? refused("PRIVATE-usage") : undefined;
+commands.on = (file, args) => file === "bun" && args.includes(toolPath("usage.mjs")) ? refused("PRIVATE-usage") : undefined;
 
 // A program whose first build ends as `status`, in a project with a stand or without one (`bare`). `play()` runs its
 // first milestone. It leaves the runs that built, the commit `checked` of the build and the input of the next run
