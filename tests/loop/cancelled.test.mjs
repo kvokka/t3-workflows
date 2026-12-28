@@ -13,10 +13,10 @@ const { dir, repo, cleanup } = sandbox("cancelled");
 after(cleanup);
 process.env.TMPDIR = dir;
 T3.stop = (reason) => Effect.fail(new Error(`stopped: ${reason}`));
-const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { inherit } = await import("../../workflows/src/loop/continue.mjs");
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
+const { inherit } = await import("../../src/loop/continue.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
 const { step } = T3;
 
 // T3 gives this much of a result, and the list of files here is longer.

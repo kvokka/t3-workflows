@@ -12,9 +12,9 @@ import { git } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("snapshot");
 after(cleanup);
-const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
-const { tipOf } = await import("../../workflows/src/git/source.mjs");
-const { detach, dropDetached, newMark, removeDetached, withDetached } = await import("../../workflows/src/git/snapshot.mjs");
+const { worktreesIn } = await import("../../src/git/registry.mjs");
+const { tipOf } = await import("../../src/git/source.mjs");
+const { detach, dropDetached, newMark, removeDetached, withDetached } = await import("../../src/git/snapshot.mjs");
 
 let count = 0;
 // A repository with its commit, and a copy of it to be made at the place `copy` in the folder `folder`. `of(path)` is another.
@@ -277,7 +277,7 @@ test("a removal that fails on a file goes on the next time, for the copy still p
 test("the next copy forgets a look that was interrupted a day after it lost its folder, and no other copy", async () => {
   const { commit, made, copy, folder, of, path, registry } = project();
   const looking = spawn(process.execPath, ["-e", `
-    import { withDetached } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
+    import { withDetached } from ${JSON.stringify(new URL("../../src/git/snapshot.mjs", import.meta.url).href)};
     await withDetached(${JSON.stringify(path)}, ${JSON.stringify(commit)}, (at) => { console.log(at); return new Promise((done) => setTimeout(done, 60_000)); });`],
   { stdio: ["ignore", "pipe", "inherit"] });
   const [printed] = await once(looking.stdout, "data");
@@ -336,8 +336,8 @@ test("copies come and go in parallel, in several processes, beside a slow reader
   await detach(path, commit, made); // the reader that stays
   const worker = `
     import { existsSync } from "node:fs";
-    import { worktreesIn } from ${JSON.stringify(new URL("../../workflows/src/git/registry.mjs", import.meta.url).href)};
-    import { detach, dropDetached, newMark } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
+    import { worktreesIn } from ${JSON.stringify(new URL("../../src/git/registry.mjs", import.meta.url).href)};
+    import { detach, dropDetached, newMark } from ${JSON.stringify(new URL("../../src/git/snapshot.mjs", import.meta.url).href)};
     const [path, commit, folder, name] = process.argv.slice(1);
     for (let round = 0; round < 5; round++) await Promise.all([1, 2, 3, 4].map(async (i) => {
       const copy = folder + "/" + name + i;

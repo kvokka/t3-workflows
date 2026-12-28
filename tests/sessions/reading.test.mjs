@@ -11,14 +11,14 @@ import { commands, git, records, refused, replay } from "../support/runtime.mjs"
 
 const { dir, repo, cleanup } = sandbox("reading");
 after(cleanup);
-const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
-const { discardCopy, inputFile, workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
-const { versions } = await import("../../workflows/src/engine/versions.mjs");
-const { withDetached } = await import("../../workflows/src/git/snapshot.mjs");
-const { writeRefs } = await import("../../workflows/src/project/refs.mjs");
-const { finishWork, settled } = await import("../../workflows/src/runs/runs.mjs");
-const { openCopy } = await import("../../workflows/src/sessions/reading.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { attempt } = await import("../../src/sessions/brief.mjs");
+const { discardCopy, inputFile, workingCopy } = await import("../../src/engine/scratch.mjs");
+const { versions } = await import("../../src/engine/versions.mjs");
+const { withDetached } = await import("../../src/git/snapshot.mjs");
+const { writeRefs } = await import("../../src/project/refs.mjs");
+const { finishWork, settled } = await import("../../src/runs/runs.mjs");
+const { openCopy } = await import("../../src/sessions/reading.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 
 const head = (path) => git(path, "rev-parse", "HEAD");
 const trees = (path) => git(path, "worktree", "list", "--porcelain").match(/^worktree .+$/gm);

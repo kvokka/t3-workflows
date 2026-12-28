@@ -12,7 +12,7 @@ const { dir, repo, cleanup } = sandbox("stopped");
 after(cleanup);
 process.env.TMPDIR = dir;
 T3.stop = (reason) => Effect.fail(new Error(`stopped: ${reason}`));
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 
 // The first CI fails, takes a file of the coder away, and leaves two. The coders take one of these away each, edit a draft, drop it,
 // and commit only at the end.

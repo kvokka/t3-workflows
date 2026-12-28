@@ -6,10 +6,10 @@ import { fakeAgent, fakeStep, validate } from "../support/runtime.mjs";
 
 // The home of this test, so that no provider instance of the person who runs it counts.
 after(sandbox("keys").cleanup);
-const { milestoneResult, newestFirst, Payload } = await import("../../workflows/src/program/keys.mjs");
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { UNREVIEWED } = await import("../../workflows/src/planning/review.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { milestoneResult, newestFirst, Payload } = await import("../../src/program/keys.mjs");
+const { architect } = await import("../../src/program/architect.mjs");
+const { UNREVIEWED } = await import("../../src/planning/review.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 const milestone = milestoneResult(true, UNREVIEWED);
 const draft = { done: false, note: "" };
 const plan = { ...draft, title: "Export", task: "Export CSV" };

@@ -11,8 +11,8 @@ T3.step = (name, _options, body) => Effect.promise(async () => {
   if (!steps.has(name)) steps.set(name, await body.exit());
   return steps.get(name);
 });
-const { live } = await import("../../workflows/src/engine/live.mjs");
-const { runScript } = await import("../../workflows/src/engine/exec.mjs");
+const { live } = await import("../../src/engine/live.mjs");
+const { runScript } = await import("../../src/engine/exec.mjs");
 const { dir: cwd, cleanup } = sandbox("live");
 after(cleanup);
 const shown = () => [...steps].filter(([name]) => name.startsWith("e2e/out-")).map(([, text]) => text);

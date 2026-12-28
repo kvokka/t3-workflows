@@ -13,7 +13,7 @@ after(removeFiles);
 mkdirSync(join(root, "private"));
 writeFileSync(join(root, "private/PRD.md"), "Goal");
 for (const args of [["add", "private"], ["commit", "-qm", "docs: goal"], ["branch", "-f", "stable"]]) git(root, ...args);
-const { default: program } = await import("../../workflows/program.mjs");
+const { default: program } = await import("../../program.mjs");
 const id = "a1b2c3d4";
 const tags = [`program-${id}`];
 const huge = "я".repeat(24_000);

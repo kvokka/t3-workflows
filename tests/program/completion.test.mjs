@@ -10,11 +10,11 @@ import { forgetLooks } from "../support/records.mjs";
 import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
-const { checkedGate, ciOf } = await import("../../workflows/src/ci/ci.mjs");
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { checkedGate, ciOf } = await import("../../src/ci/ci.mjs");
+const { architect } = await import("../../src/program/architect.mjs");
+const { checkGoal } = await import("../../src/program/completion.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));
@@ -344,7 +344,7 @@ test("a file planning may not change goes back to the architect: restored, the p
 
 test("a final CI that has no place for its log is a failure for the architect, and no question to a person", async () => {
   const p = product();
-  const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
+  const { ciLogs } = await import("../../src/engine/files.mjs");
   write(dirname(ciLogs("test")), "ci", "occupied");
   assert.equal((await p.plans(text, done, plan)).done, false);
   assert.match(p.briefs[1], /ENOTDIR/);

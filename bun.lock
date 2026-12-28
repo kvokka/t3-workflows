@@ -3,7 +3,10 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "t3-workflows-checks",
+      "name": "t3-workflows",
+      "dependencies": {
+        "smol-toml": "1.9.1",
+      },
       "devDependencies": {
         "@eslint/js": "10.0.1",
         "dependency-cruiser": "18.9.1",

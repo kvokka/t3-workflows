@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 import "../support/runtime.mjs";
 
-const { hookCommand } = await import("../../workflows/src/project/reader.mjs");
+const { hookCommand } = await import("../../src/project/reader.mjs");
 const HOOK = toolPath("read-only.mjs");
 const dir = mkdtempSync(join(tmpdir(), "read-only-"));
 after(() => rmSync(dir, { recursive: true, force: true }));

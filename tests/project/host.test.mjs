@@ -8,10 +8,10 @@ import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { checkOrigin, checkPushAddress, hostOf } = await import("../../workflows/src/project/host.mjs");
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
-const { TESTED } = await import("../../workflows/src/project/programs.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
+const { checkOrigin, checkPushAddress, hostOf } = await import("../../src/project/host.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
+const { TESTED } = await import("../../src/project/programs.mjs");
 
 const { PATH } = process.env;
 afterEach(() => {
@@ -165,7 +165,7 @@ test("the guide lists each program with the version that a failure names", () =>
 });
 
 test("an origin that fails for a moment is asked again, and one that refuses is not", async (t) => {
-  const { tipOf } = await import("../../workflows/src/git/source.mjs");
+  const { tipOf } = await import("../../src/git/source.mjs");
   const { dir, project, play } = machine(t);
   const head = git(project, "rev-parse", "HEAD");
   const real = REAL.map((folder) => join(folder, "git")).find((file) => existsSync(file));

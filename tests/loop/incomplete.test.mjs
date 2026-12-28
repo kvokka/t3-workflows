@@ -12,7 +12,7 @@ const { dir, repo, cleanup } = sandbox("incomplete");
 after(cleanup);
 process.env.TMPDIR = dir;
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 const { step } = T3;
 let scenes = 0;
 

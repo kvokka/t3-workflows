@@ -11,7 +11,7 @@ import { keepSettings } from "./records.mjs";
 import { sandbox } from "./repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStep, git, records, threadShow, validate } from "./runtime.mjs";
 
-const { ciOfProject, gateOf } = await import("../../workflows/src/ci/ci.mjs");
+const { ciOfProject, gateOf } = await import("../../src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("loop");
 after(cleanup);
 process.env.TMPDIR = root;
@@ -146,8 +146,8 @@ commands.on = (file, args, opts) => {
   const { head, branch, dirty } = stands;
   return `# branch.oid ${head}\0# branch.head ${branch}\0${dirty ? "? edit\0" : ""}`;
 };
-const loop = (await import("../../workflows/review-loop.mjs")).default;
-const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
+const loop = (await import("../../review-loop.mjs")).default;
+const { Kept, keptKey } = await import("../../src/loop/continue.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
 const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git"), at: clean };
 const run = (agents, results = {}, input = {}) => {

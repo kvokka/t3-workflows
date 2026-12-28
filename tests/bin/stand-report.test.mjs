@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const script = fileURLToPath(new URL("../../workflows/bin/stand-report.mjs", import.meta.url));
+const script = fileURLToPath(new URL("../../bin/stand-report.mjs", import.meta.url));
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "stand-report-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -2,12 +2,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { records, signatureBy } from "./runtime.mjs";
-import { plainKey } from "../../workflows/src/engine/keys.mjs";
+import { plainKey } from "../../src/engine/keys.mjs";
 
-const { markerLine, withPlace } = await import("../../workflows/src/github/markers.mjs");
-const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
-const { commentIn, withRequest } = await import("../../workflows/src/github/said.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { markerLine, withPlace } = await import("../../src/github/markers.mjs");
+const { digestOf, recordsKey } = await import("../../src/github/proven.mjs");
+const { commentIn, withRequest } = await import("../../src/github/said.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const noted = (issue, change) => records.set(recordsKey(issue), { ...records.get(recordsKey(issue)), ...change });
 // The entry of the store for the comment `url` with the text `body`: what it says, and the request that brought it.

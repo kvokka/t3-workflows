@@ -1,8 +1,0 @@
-{
-  "name": "t3-workflows",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "smol-toml": "1.9.1"
-  }
-}

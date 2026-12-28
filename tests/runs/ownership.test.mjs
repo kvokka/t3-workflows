@@ -10,14 +10,14 @@ import { commands, git, records } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup: removeFiles } = sandbox("owner");
 after(removeFiles);
-const { versions } = await import("../../workflows/src/engine/versions.mjs");
-const { git: workflowGit, tree } = await import("../../workflows/src/git/tree.mjs");
-const { awaitHandoff, claim, onBranch, release } = await import("../../workflows/src/runs/ownership.mjs");
-const { pace, settled } = await import("../../workflows/src/runs/runs.mjs");
-const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
-const { inherit, keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { versions } = await import("../../src/engine/versions.mjs");
+const { git: workflowGit, tree } = await import("../../src/git/tree.mjs");
+const { awaitHandoff, claim, onBranch, release } = await import("../../src/runs/ownership.mjs");
+const { pace, settled } = await import("../../src/runs/runs.mjs");
+const { worktreeOf } = await import("../../src/runs/worktrees.mjs");
+const { inherit, keptKey } = await import("../../src/loop/continue.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 pace.look = 1;
 
 let runs, writer; // the runs of T3 by their ids, and the thread of the session `agent`

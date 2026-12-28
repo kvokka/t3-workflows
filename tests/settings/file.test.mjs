@@ -8,7 +8,7 @@ import "../support/runtime.mjs";
 
 const { dir: home, cleanup } = sandbox("settings");
 after(cleanup);
-const { loadSettings, settingsFrom, settingsPath } = await import("../../workflows/src/settings/file.mjs");
+const { loadSettings, settingsFrom, settingsPath } = await import("../../src/settings/file.mjs");
 
 const FILE = join(home, "config", "settings.toml");
 const read = (...lines) => settingsFrom(lines.join("\n"), FILE);

@@ -1,7 +1,8 @@
-import js from "@eslint/js";
-import globals from "globals";
+// Not `.mjs`: T3 takes each file with that ending here for a workflow.
+const js = require("@eslint/js");
+const globals = require("globals");
 
-export default [
+module.exports = [
   js.configs.recommended,
   {
     // T3 gives a workflow file these names without an import.

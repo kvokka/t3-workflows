@@ -9,9 +9,9 @@ import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: program } = await import("../../workflows/program.mjs");
-const { cancelIssue, programIssue, programName } = await import("../../workflows/src/program/issue.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { default: program } = await import("../../program.mjs");
+const { cancelIssue, programIssue, programName } = await import("../../src/program/issue.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));

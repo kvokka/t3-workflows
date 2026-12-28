@@ -9,7 +9,7 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, git, records, refused } from "../support/runtime.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), runs: () => Effect.succeed([]) });
-const { default: program } = await import("../../workflows/program.mjs");
+const { default: program } = await import("../../program.mjs");
 
 // A program over the platform `shop` and `members`. `refuses(repo, preset)` says why the plugin takes no such session, and
 // `session(name)` how one ends.

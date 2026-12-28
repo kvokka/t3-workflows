@@ -6,9 +6,9 @@ import { after, test } from "node:test";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { home } = await import("../../workflows/src/program/places.mjs");
-const { forward } = await import("../../workflows/src/runs/worktrees.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { home } = await import("../../src/program/places.mjs");
+const { forward } = await import("../../src/runs/worktrees.mjs");
 const { dir, repo, cleanup } = sandbox("replaced");
 after(cleanup);
 const program = "program/p", build = "epic/11111111";

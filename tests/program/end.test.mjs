@@ -10,11 +10,11 @@ import { branch, cleanup, dir, placeOf, product, run, tried } from "../support/p
 import { startedBy } from "../support/records.mjs";
 import { CRASH } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 
-const { default: program } = await import("../../workflows/program.mjs");
-const { successorKey } = await import("../../workflows/src/program/stop.mjs");
-const { runFiles } = await import("../../workflows/src/engine/files.mjs");
+const { default: program } = await import("../../program.mjs");
+const { successorKey } = await import("../../src/program/stop.mjs");
+const { runFiles } = await import("../../src/engine/files.mjs");
 after(cleanup);
 // What every end after a merge leaves: the pull request and origin at the accepted commit, the later one unpushed.
 const delivered = (p) => {

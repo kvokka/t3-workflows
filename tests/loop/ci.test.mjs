@@ -10,11 +10,11 @@ import { setTimeout } from "node:timers/promises";
 import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, records, replay } from "../support/runtime.mjs";
 
-const { runFiles } = await import("../../workflows/src/engine/files.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
-const { recheck } = await import("../../workflows/src/ci/final.mjs");
-const { finalGate } = await import("../../workflows/src/program/completion.mjs");
+const { runFiles } = await import("../../src/engine/files.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../src/ci/ci.mjs");
+const { recheck } = await import("../../src/ci/final.mjs");
+const { finalGate } = await import("../../src/program/completion.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-ci");
 const path = process.env.PATH;
 after(() => {

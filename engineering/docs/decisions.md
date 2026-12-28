@@ -24,7 +24,7 @@ Record a new decision here in the change that applies it.
 A new user needs T3 and nothing from another machine. With every choice of a person in one file, a tool can supply it
 whole. Time limits, prompts, and schemas stay in the code.
 
-- **Place:** [src/settings/file.mjs](../../workflows/src/settings/file.mjs), described in
+- **Place:** [src/settings/file.mjs](../../src/settings/file.mjs), described in
   [Settings](../../docs/settings.md).
 
 ### Default instances
@@ -35,7 +35,7 @@ with other instances.
 🧩 Any other name would fail on a new T3 server. Profiles, with their context limits, sandboxes, and caches, belong to
 the person who configures T3.
 
-- **Place:** [src/settings/roles.mjs](../../workflows/src/settings/roles.mjs).
+- **Place:** [src/settings/roles.mjs](../../src/settings/roles.mjs).
 
 ### Default models
 
@@ -44,7 +44,7 @@ the person who configures T3.
 T3 resolves these names to the current release through its model catalog. The catalog has no such names for Codex. The
 defaults for Codex give an exact release and need an edit for a new one.
 
-- **Place:** [src/settings/roles.mjs](../../workflows/src/settings/roles.mjs).
+- **Place:** [src/settings/roles.mjs](../../src/settings/roles.mjs).
 
 ### Trusted people
 
@@ -55,7 +55,7 @@ the person who runs the workflows. Without either list, trust nobody.
 This departs from the law that trusts nobody without a project list. The owner approved the exception. Keep the account
 that the agents write with out of the lists. 🧩 Otherwise a text by one agent could command another.
 
-- **Place:** [src/github/trust.mjs](../../workflows/src/github/trust.mjs).
+- **Place:** [src/github/trust.mjs](../../src/github/trust.mjs).
 
 ### Commands on issues
 
@@ -64,8 +64,8 @@ issue, also through a pause. Of all commands on an issue, the newest counts, eve
 
 GitHub can deliver one comment twice, and a command must take effect once.
 
-- **Place:** [github-comment.mjs](../../workflows/github-comment.mjs) and
-  [src/commands/](../../workflows/src/commands/start.mjs), described in [Commands](../../docs/commands.md).
+- **Place:** [github-comment.mjs](../../github-comment.mjs) and
+  [src/commands/](../../src/commands/start.mjs), described in [Commands](../../docs/commands.md).
 - **Reopen:** GitHub guarantees that it delivers a comment once.
 
 ### One home for each subject
@@ -79,7 +79,8 @@ the plugin where a reader needs it.
 ### Installation
 
 👑 This repository installs what belongs to it, the skills included. The configuration of a machine clones it and calls
-`install.sh`. The workflows go to the folder where T3 looks by default, so no server needs `T3CODE_WORKFLOWS`.
+`install.sh`. The clone lies in the folder where T3 looks by default, `~/.t3/workflows`, and T3 loads the
+workflows from it. No installation copies them, and no server needs `T3CODE_WORKFLOWS`.
 
 A machine that copies parts by itself has to know their places, and breaks when they move. 🧩 The installation uses a
 script and no mise task. For a task, mise first installs every tool of the development here, another T3 among them. A
@@ -93,16 +94,16 @@ person who runs the workflows needs none of them.
 script, a test, or a guide needs `node`, `npm`, or `npx`.
 
 🧩 T3 forms the exception that nobody can change here. It loads the workflows in the Node it contains, whatever the machine has.
-For this reason, code under `workflows/` leaves out the modules and globals of Bun.
+For this reason, the code that T3 loads leaves out the modules and globals of Bun.
 
-🧩 The programs in `workflows/bin/` run in the projects of other people. A plain `bun` executes the `preload` of a `bunfig.toml`
+🧩 The programs in `bin/` run in the projects of other people. A plain `bun` executes the `preload` of a `bunfig.toml`
 it finds there and loads the `.env`, so a project could change its own review. The options in the first line of each program
 prevent that. Start a program by its path and never with `bun <program>`. A [test](../../tests/bin/read-only.test.mjs) tries the hook for reviews in such a project.
 Inside the T3 server, `process.execPath` gives the program of T3, which can't start a script.
 
-- **Rejected:** the use of Node for the tests or for the programs in `workflows/bin/`.
+- **Rejected:** the use of Node for the tests or for the programs in `bin/`.
 - **Place:** [mise.toml](../../mise.toml), [tasks.toml](../../tasks.toml), and
-  [src/engine/tools.mjs](../../workflows/src/engine/tools.mjs).
+  [src/engine/tools.mjs](../../src/engine/tools.mjs).
 
 ### Time for the checks
 
@@ -121,8 +122,8 @@ lowers the quality of the work. The settings give the language once for all role
 
 - **Rejected:** a language per provider, profile, or role. Also a request to every agent to write the owner's language.
 - **Place:** `owner.language` in the settings, the slot `{{ownerLanguage}}`,
-  [question.md](../../workflows/prompts/shared/question.md), and
-  [submission.md](../../workflows/prompts/shared/submission.md).
+  [question.md](../../prompts/shared/question.md), and
+  [submission.md](../../prompts/shared/submission.md).
 
 ### Sessions
 
@@ -141,7 +142,7 @@ than either and starts with a small context.
 does.
 
 - **Rejected:** a return of the CI result to the same thread.
-- **Place:** [review-loop.mjs](../../workflows/review-loop.mjs).
+- **Place:** [review-loop.mjs](../../review-loop.mjs).
 - **Reopen:** as for Sessions.
 
 ### Interfaces between repositories
@@ -150,7 +151,7 @@ does.
 under [Sessions](#sessions). The role defaults to `opus` at high effort, and the settings or the input can replace it.
 
 - **Rejected:** one thread per repository.
-- **Place:** [src/epic/seams.mjs](../../workflows/src/epic/seams.mjs).
+- **Place:** [src/epic/seams.mjs](../../src/epic/seams.mjs).
 - **Reopen:** as for Sessions.
 
 ### Hints
@@ -158,7 +159,7 @@ under [Sessions](#sessions). The role defaults to `opus` at high effort, and the
 👑 Temporary hints stay. They let one run warn the next, so that agents don't repeat a mistake run after run. The owner
 needs them. Keep them also when the store turns out empty.
 
-- **Place:** [src/hints/hints.mjs](../../workflows/src/hints/hints.mjs).
+- **Place:** [src/hints/hints.mjs](../../src/hints/hints.mjs).
 - **Reopen:** live runs show that sessions ignore the hints.
 
 ### Unconfirmed hints
@@ -196,7 +197,7 @@ keep the ancestry.
 The review alone checks that the coder took the answer into account.
 
 - **Rejected:** a pass for such a loop without CI and review.
-- **Place:** `reconcile` in [src/epic/loops.mjs](../../workflows/src/epic/loops.mjs).
+- **Place:** `reconcile` in [src/epic/loops.mjs](../../src/epic/loops.mjs).
 - **Reopen:** another check of the answer exists.
 
 ### Summaries
@@ -206,14 +207,14 @@ The review alone checks that the coder took the answer into account.
 The summary goes into the notice for the owner and onto GitHub. A coder's raw report must appear in neither.
 
 - **Rejected:** the short report of a standalone run in place of a summary.
-- **Place:** [src/loop/end.mjs](../../workflows/src/loop/end.mjs).
+- **Place:** [src/loop/end.mjs](../../src/loop/end.mjs).
 
 ### Score of a review
 
 👑 The score stays. The owner reads it to see at a glance where the work stands. Blocking findings decide a pass, and the
 score has no part in it.
 
-- **Place:** [reviewer.md](../../workflows/prompts/review-loop/reviewer.md).
+- **Place:** [reviewer.md](../../prompts/review-loop/reviewer.md).
 
 ### Procedure of a round
 
@@ -225,15 +226,15 @@ A loop also runs in a project that nobody prepared for it.
 remains undone until they approve it, even without the plugin. Engineering Principles says how to classify and record
 the owner's words, and the briefs leave that out.
 
-- **Place:** [coder.md](../../workflows/prompts/review-loop/coder.md) and
-  [owner-words.md](../../workflows/prompts/shared/owner-words.md).
+- **Place:** [coder.md](../../prompts/review-loop/coder.md) and
+  [owner-words.md](../../prompts/shared/owner-words.md).
 
 ### Issue of a program
 
 👑 A program always works with an issue: the one it gets or one it opens.
 
 - **Rejected:** a mode without an issue.
-- **Place:** [src/program/issue.mjs](../../workflows/src/program/issue.mjs).
+- **Place:** [src/program/issue.mjs](../../src/program/issue.mjs).
 
 ### Continuation of a program
 
@@ -241,7 +242,7 @@ the owner's words, and the briefs leave that out.
 
 T3 can't continue a cancelled run. Its roadmap includes that ability. Don't write a replacement for it here.
 
-- **Place:** [src/program/resume.mjs](../../workflows/src/program/resume.mjs).
+- **Place:** [src/program/resume.mjs](../../src/program/resume.mjs).
 - **Reopen:** T3 can continue a cancelled run.
 
 ## Engineering findings
@@ -282,11 +283,11 @@ Cite it and update the entry.
 | The CI command, the budgets, and the commands of a stand come from a commit | A look after the read doesn't show which text the step had read. Somebody once changed a budget and took that back before the look, and the run [kept their number](../../tests/loop/project.test.mjs) | A step can read a file and its state at once |
 | Each child and each session that writes checks who made its worktree | The program checked its mark, and the epic it started switched the branch of [another worktree in that place](../../tests/runs/worktrees.test.mjs) in a later step. A pause can separate any two steps | Git gives a worktree an ID that a caller can require |
 | A comparison goes out as the reviewer saw it, or stays on the server | The workflow once cut spaces at the ends of lines to pass Git hooks. For a change of such spaces the two sides then [became the same](../../tests/program/evidence.test.mjs) | Evidence has a home without the hooks of the server |
-| Checks of a tree that look repeated stay | A pause can separate the steps `diff-<round>` and `preview-<round>`, and the preview alone needs a clean tree. `mergeOf` in [merge.mjs](../../workflows/src/program/merge.mjs) checks each tree before its switch, since hooks ran in the earlier ones. The check in `switchTo` of [worktrees.mjs](../../workflows/src/runs/worktrees.mjs) follows the move of `HEAD` | Git reports the state of the tree with the command that moves it |
+| Checks of a tree that look repeated stay | A pause can separate the steps `diff-<round>` and `preview-<round>`, and the preview alone needs a clean tree. `mergeOf` in [merge.mjs](../../src/program/merge.mjs) checks each tree before its switch, since hooks ran in the earlier ones. The check in `switchTo` of [worktrees.mjs](../../src/runs/worktrees.mjs) follows the move of `HEAD` | Git reports the state of the tree with the command that moves it |
 | A milestone with uncommitted changes can't merge | The owner still sees its committed diff and can drop it or stop. A checkout on another branch [blocks publication too](../../tests/program/preview.test.mjs) | A comparison shows work that nobody accepted, or the owner changes the choices |
 | A platform pushed first doesn't pin what hosted CI reads | A queued job can read a later commit. The order makes the commit available. A member's CI must still request the platform's commit by its hash | The host guarantees both commits as a pair |
 | A pull request goes back to draft when a comment arrives after its request for ready lost the reply, whoever made it ready | The run records the request before it sends it, so it can't tell its own change from [one of a person](../../tests/github/pulls.test.mjs) at the same moment. To undo a needless draft takes a person one step, and a pull request that stays ready lets somebody merge work that lacks the comment | GitHub returns who made a pull request ready together with an ID of the request |
-| Epics and programs deliver through separate code | They share `delivery`, `pullRequest`, and `setPulls` of [pulls.mjs](../../workflows/src/github/pulls.mjs). An epic pushes the reviewed commits with the platform first. After its merges, a program skips published commits and reads new comments before it marks pull requests as ready. One function would need a flag per difference | Both push the same commits in the same order |
+| Epics and programs deliver through separate code | They share `delivery`, `pullRequest`, and `setPulls` of [pulls.mjs](../../src/github/pulls.mjs). An epic pushes the reviewed commits with the platform first. After its merges, a program skips published commits and reads new comments before it marks pull requests as ready. One function would need a flag per difference | Both push the same commits in the same order |
 
 ### Provenance and access
 

@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { beforeRemoval } = await import("../../workflows/src/git/obstacles.mjs");
+const { beforeRemoval } = await import("../../src/git/obstacles.mjs");
 const { repo, cleanup } = sandbox("removal");
 after(cleanup);
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../support/runtime.mjs";
-const { planErrors } = await import("../../workflows/src/epic/plan-check.mjs");
+const { planErrors } = await import("../../src/epic/plan-check.mjs");
 
 const plan = {
   title: "Feature",

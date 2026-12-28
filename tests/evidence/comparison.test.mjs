@@ -14,9 +14,9 @@ const project = repo("export", { branch: "milestone/abc-m1", files: { "t3.json":
 commands.on = (_file, args) => { assert.notEqual(args[0], "push"); };
 T3.subject = () => Effect.void;
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const loop = (await import("../../workflows/review-loop.mjs")).default;
-const { folderFor, inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-const { builtOf } = await import("../../workflows/src/program/keys.mjs");
+const loop = (await import("../../review-loop.mjs")).default;
+const { folderFor, inspectPair } = await import("../../src/evidence/comparison.mjs");
+const { builtOf } = await import("../../src/program/keys.mjs");
 const base = git(project, "rev-parse", "HEAD");
 git(project, "commit", "-qm", "test: export CSV", "--allow-empty");
 const head = git(project, "rev-parse", "HEAD");

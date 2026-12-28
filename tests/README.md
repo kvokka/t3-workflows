@@ -9,6 +9,6 @@ them.
 | `hooks.sh` | The part of the task `setup` that installs and checks the Git hooks |
 | `support/` | Played T3, GitHub and repositories for the tests |
 | `trial/` | The trial on T3's real scheduler |
-| Other folders | Tests of the module of `workflows/src/` with the same name, of the tools in `bin/` and of the commands here, and of the `guides` |
+| Other folders | Tests of the module of `src/` with the same name, of the tools in `bin/` and of the commands here, and of the `guides` |
 
-T3 never loads this folder. Nothing in `workflows/` may import from it.
+T3 never loads this folder. No workflow may import from it.

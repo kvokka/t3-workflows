@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { vouch, vouchIssue } from "./records.mjs";
 import { commands } from "./runtime.mjs";
 
-const { markerLine } = await import("../../workflows/src/github/markers.mjs");
+const { markerLine } = await import("../../src/github/markers.mjs");
 
 // What GitHub shows of a text the owner wrote and nobody changed, and of their comment `id` on `issue` as a command is read.
 const none = { nodes: [], pageInfo: { hasNextPage: false } };

@@ -5,10 +5,10 @@ import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { commands, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { notify } = await import("../../workflows/src/engine/notices.mjs");
-const { ASKS, questions } = await import("../../workflows/src/github/questions.mjs");
-const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { notify } = await import("../../src/engine/notices.mjs");
+const { ASKS, questions } = await import("../../src/github/questions.mjs");
+const { persist } = await import("../../src/sessions/persist.mjs");
 
 const issue = "https://github.com/o/shop/issues/1";
 const lost = { threadId: "lost" };

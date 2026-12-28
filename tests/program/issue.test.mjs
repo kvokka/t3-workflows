@@ -5,10 +5,10 @@ import { beforeEach, test } from "node:test";
 import { vouchIssue } from "../support/records.mjs";
 import { commands, records, refused } from "../support/runtime.mjs";
 
-const { markRead } = await import("../../workflows/src/github/comments.mjs");
-const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { digestOf } = await import("../../workflows/src/github/proven.mjs");
-const { milestoneIssue } = await import("../../workflows/src/program/issue.mjs");
+const { markRead } = await import("../../src/github/comments.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
+const { digestOf } = await import("../../src/github/proven.mjs");
+const { milestoneIssue } = await import("../../src/program/issue.mjs");
 beforeEach(() => records.clear());
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is

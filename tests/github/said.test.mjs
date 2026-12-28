@@ -8,10 +8,10 @@ import { loseRecords } from "../support/records.mjs";
 import { refused } from "../support/runtime.mjs";
 import { cwd, url } from "../support/texts.mjs";
 
-const { comment, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
-const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { closureMark } = await import("../../workflows/src/github/record.mjs");
-const { settledAt } = await import("../../workflows/src/program/told.mjs");
+const { comment, ownRecords, unread } = await import("../../src/github/comments.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
+const { closureMark } = await import("../../src/github/record.mjs");
+const { settledAt } = await import("../../src/program/told.mjs");
 
 beforeEach(() => scene());
 

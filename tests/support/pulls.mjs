@@ -8,14 +8,14 @@ import { vouch } from "./records.mjs";
 import { GATE, sandbox } from "./repos.mjs";
 import { commands, git, records, refused, replay } from "./runtime.mjs";
 
-const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
-const { folderFor, inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-const { publishComparisons } = await import("../../workflows/src/evidence/publish.mjs");
-const { digestOf } = await import("../../workflows/src/github/proven.mjs");
-const { closureMark } = await import("../../workflows/src/github/record.mjs");
-const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
-const { reporting } = await import("../../workflows/src/program/github.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { finishOf } = await import("../../src/epic/finish.mjs");
+const { folderFor, inspectPair } = await import("../../src/evidence/comparison.mjs");
+const { publishComparisons } = await import("../../src/evidence/publish.mjs");
+const { digestOf } = await import("../../src/github/proven.mjs");
+const { closureMark } = await import("../../src/github/record.mjs");
+const { checkGoal } = await import("../../src/program/completion.mjs");
+const { reporting } = await import("../../src/program/github.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 export const settings = settingsFrom("", "settings.toml");
 export const issue = "https://github.com/o/shop/issues/1";

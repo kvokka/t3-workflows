@@ -10,8 +10,8 @@ import "../support/runtime.mjs";
 
 const { dir, cleanup } = sandbox("catalog");
 after(cleanup);
-const { patience } = await import("../../workflows/src/settings/catalog.mjs");
-const { checkInstances, instancesOf } = await import("../../workflows/src/settings/instances.mjs");
+const { patience } = await import("../../src/settings/catalog.mjs");
+const { checkInstances, instancesOf } = await import("../../src/settings/instances.mjs");
 
 const data = join(dir, ".t3");
 // T3 puts a whole file in place, so a reader never sees half of it.

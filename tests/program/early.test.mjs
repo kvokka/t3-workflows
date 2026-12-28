@@ -9,10 +9,10 @@ import { provenTo } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.mjs";
 
 after(cleanup);
-const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { planAnswersOf } = await import("../../workflows/src/epic/schema.mjs");
-const { buildOf } = await import("../../workflows/src/program/build.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
+const { planAnswersOf } = await import("../../src/epic/schema.mjs");
+const { buildOf } = await import("../../src/program/build.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 test("a program asks the owner about a build that ended before its first session, also after a restart", async () => {
   const p = product();

@@ -6,11 +6,11 @@ import { beforeEach, test } from "node:test";
 import { childOf } from "../support/records.mjs";
 import { commands, fakeStart, records } from "../support/runtime.mjs";
 
-const { child, finishWork, launch, pace, startNext, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
-const { beginExecution, endExecution, watch } = await import("../../workflows/src/engine/executions.mjs");
-const { forgetAddress, openAt } = await import("../../workflows/src/engine/links.mjs");
-const { childResult } = await import("../../workflows/src/runs/results.mjs");
-const { LoopResult } = await import("../../workflows/src/loop/schemas.mjs");
+const { child, finishWork, launch, pace, startNext, wavePoll } = await import("../../src/runs/runs.mjs");
+const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
+const { forgetAddress, openAt } = await import("../../src/engine/links.mjs");
+const { childResult } = await import("../../src/runs/results.mjs");
+const { LoopResult } = await import("../../src/loop/schemas.mjs");
 const LOOP = "review-loop";
 const waiting = { run: "w1", tag: "m1" };
 const started = { id: "c1", workflow: LOOP, key: "w1/a" };

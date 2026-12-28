@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const TOOL = join(import.meta.dirname, "../../workflows/bin/connect-github.mjs");
+const TOOL = join(import.meta.dirname, "../../bin/connect-github.mjs");
 const OLD = "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old";
 const other = { id: 1, config: { url: "https://ci.example" } };
 const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;

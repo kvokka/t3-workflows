@@ -8,8 +8,8 @@ import { after } from "node:test";
 import { GATE, sandbox } from "./repos.mjs";
 import { commands, fakeStep, git, records } from "./runtime.mjs";
 
-const { fromText } = await import("../../workflows/src/engine/step.mjs");
-const { hintsOf } = await import("../../workflows/src/hints/hints.mjs");
+const { fromText } = await import("../../src/engine/step.mjs");
+const { hintsOf } = await import("../../src/hints/hints.mjs");
 const { dir: root, repo, cleanup } = sandbox("hints");
 after(cleanup);
 

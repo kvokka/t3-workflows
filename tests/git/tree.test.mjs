@@ -9,7 +9,7 @@ import { git } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("tree");
 after(cleanup);
-const { lost, newerPath, tree, vanished } = await import("../../workflows/src/git/tree.mjs");
+const { lost, newerPath, tree, vanished } = await import("../../src/git/tree.mjs");
 
 test("each change of the uncommitted paths gives another state, whatever their names, and a look changes nothing", async () => {
   const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c", "folder/part": "d" } });

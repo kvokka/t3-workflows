@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { standUp, ran, stopStands, addresses } = await import("../../workflows/src/program/stack.mjs");
+const { standUp, ran, stopStands, addresses } = await import("../../src/program/stack.mjs");
 
 // A product with these stack scripts. `start(id)` brings up the stand of the epic `id`, whose worktree is its own.
 const product = (t, scripts) => {

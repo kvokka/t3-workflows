@@ -10,8 +10,8 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { beforeStep, fakeStart, git, records, refused, replay } from "../support/runtime.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
-const { default: epic } = await import("../../workflows/epic.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { default: epic } = await import("../../epic.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
 
 const url = "https://github.com/o/platform";
 const issue = `${url}/issues/1`;

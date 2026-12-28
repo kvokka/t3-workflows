@@ -11,15 +11,15 @@ import { wordKey } from "../support/records.mjs";
 import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { gitRegistering, tree } = await import("../../workflows/src/git/tree.mjs");
-const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
-const { inherit } = await import("../../workflows/src/loop/continue.mjs");
-const { runScript } = await import("../../workflows/src/engine/exec.mjs");
-const { madeFor, onBranch } = await import("../../workflows/src/runs/ownership.mjs");
-const { prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
-const { standOf, stopStands } = await import("../../workflows/src/program/stack.mjs");
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
+const { gitRegistering, tree } = await import("../../src/git/tree.mjs");
+const { ciLogs } = await import("../../src/engine/files.mjs");
+const { inherit } = await import("../../src/loop/continue.mjs");
+const { runScript } = await import("../../src/engine/exec.mjs");
+const { madeFor, onBranch } = await import("../../src/runs/ownership.mjs");
+const { prepareWorktree, worktreeOf, worktreePath } = await import("../../src/runs/worktrees.mjs");
+const { standOf, stopStands } = await import("../../src/program/stack.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
 const { dir: tmp, repo, cleanup } = sandbox("script-replay");
 after(cleanup);
 process.env.TMPDIR = tmp;
@@ -44,8 +44,8 @@ const withSetup = { "t3.json": JSON.stringify({ scripts: [{ name: "setup", comma
 
 const worker = `
   import { git } from "${new URL("../support/runtime.mjs", import.meta.url)}";
-  import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
-  import { prepareWorktree } from "${new URL("../../workflows/src/runs/worktrees.mjs", import.meta.url)}";
+  import { runScript } from "${new URL("../../src/engine/exec.mjs", import.meta.url)}";
+  import { prepareWorktree } from "${new URL("../../src/runs/worktrees.mjs", import.meta.url)}";
   const cwd = process.cwd();
   process.env.HOME = process.env.TMPDIR; // that of the test, in place of one for this process alone
   if (process.argv[1] === "setup") await prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
@@ -182,7 +182,7 @@ test("a script that still waits for its turn when its worker is killed never beg
   await once(other.stdout, "data");
   const wrapper = spawn(process.execPath, ["-e", `
     import "${new URL("../support/runtime.mjs", import.meta.url)}";
-    import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
+    import { runScript } from "${new URL("../../src/engine/exec.mjs", import.meta.url)}";
     await runScript('echo start >> "$HOME/order"', process.cwd(), { check: async () => {} }).run();
   `], { cwd, stdio: "inherit" });
   const waiting = () => readdirSync("/proc").some((pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(cwd) && Number(pid) !== other.pid; } catch { return false; } });

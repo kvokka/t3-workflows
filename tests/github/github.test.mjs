@@ -8,14 +8,14 @@ import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedBody } from "../support/records.mjs";
 import { records } from "../support/runtime.mjs";
 
-const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
-const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
-const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
-const { foundIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
-const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
-const { digestOf } = await import("../../workflows/src/github/proven.mjs");
-const { madeAs } = await import("../../workflows/src/github/proof.mjs");
-const { epicsIn } = await import("../../workflows/src/program/told.mjs");
+const { readAsked } = await import("../../src/commands/commands.mjs");
+const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../src/github/comments.mjs");
+const { BODY_LIMIT, marked, marker } = await import("../../src/github/gh.mjs");
+const { foundIssue, sign, subIssue } = await import("../../src/github/issues.mjs");
+const { mergeOrder, pullRequest } = await import("../../src/github/pulls.mjs");
+const { digestOf } = await import("../../src/github/proven.mjs");
+const { madeAs } = await import("../../src/github/proof.mjs");
+const { epicsIn } = await import("../../src/program/told.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";

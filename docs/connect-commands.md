@@ -33,11 +33,11 @@ a made-up request can't start anything.
    t3 connect status
    ```
 
-4. Create the webhooks. Run this command in your clone of `t3-workflows` on the machine of the server. It connects
+4. Create the webhooks. Run this command in the folder of the workflows on the machine of the server. It connects
    the repositories in your settings and waits up to two minutes for the server.
 
    ```sh
-   workflows/bin/connect-github.mjs
+   bin/connect-github.mjs
    ```
 
 5. Read the line for each repository.
@@ -54,7 +54,7 @@ first command.
 
 ```sh
 read -rs GH_TOKEN && export GH_TOKEN
-workflows/bin/connect-github.mjs
+bin/connect-github.mjs
 unset GH_TOKEN
 ```
 

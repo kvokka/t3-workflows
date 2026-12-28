@@ -11,11 +11,11 @@ const { dir: home, repo, cleanup } = sandbox("brief");
 after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 mkdirSync(tmp);
-const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
-const { beginExecution, endExecution } = await import("../../workflows/src/engine/executions.mjs");
-const { default: program } = await import("../../workflows/program.mjs");
-const { handoff } = await import("../../workflows/src/loop/history.mjs");
-const { persist, tooLarge } = await import("../../workflows/src/sessions/persist.mjs");
+const { attempt } = await import("../../src/sessions/brief.mjs");
+const { beginExecution, endExecution } = await import("../../src/engine/executions.mjs");
+const { default: program } = await import("../../program.mjs");
+const { handoff } = await import("../../src/loop/history.mjs");
+const { persist, tooLarge } = await import("../../src/sessions/persist.mjs");
 
 const MOST = 120_000; // the characters T3 takes in a message
 const refs = "/home/me/refs/api.toml";

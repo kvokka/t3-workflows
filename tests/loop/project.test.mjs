@@ -32,7 +32,7 @@ T3.agent = fakeAgent((name, { brief }) => {
   return { outcome: "done", value };
 });
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const loop = (await import("../../workflows/review-loop.mjs")).default;
+const loop = (await import("../../review-loop.mjs")).default;
 const run = async (id, options, coder = () => ({})) => {
   calls.length = 0;
   review = undefined;
@@ -434,7 +434,7 @@ test("a loop pauses at its setup where the worktree that its parent lent is gone
   t.after(() => { process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL; });
   process.env.GIT_CONFIG_GLOBAL = join(tmp, "bad-config");
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[");
-  const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
+  const { placeOf } = await import("../../src/loop/setup.mjs");
   await assert.rejects(placeOf({ project, worktree, parent }, null, "child").run(), (cause) => /bad config/.test(cause.message) && !cause.forPerson);
   process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL;
   // They can also move it away right behind the setup.

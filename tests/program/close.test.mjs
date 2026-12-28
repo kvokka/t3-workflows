@@ -10,9 +10,9 @@ import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { default: program } = await import("../../workflows/program.mjs");
-const { closureMark } = await import("../../workflows/src/github/record.mjs");
-const { milestoneLinks } = await import("../../workflows/src/program/told.mjs");
+const { default: program } = await import("../../program.mjs");
+const { closureMark } = await import("../../src/github/record.mjs");
+const { milestoneLinks } = await import("../../src/program/told.mjs");
 
 const { repo, cleanup } = sandbox("program-close");
 after(cleanup);

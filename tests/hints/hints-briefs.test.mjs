@@ -8,13 +8,13 @@ import { forgetLooks } from "../support/records.mjs";
 import { provenTo } from "../support/repos.mjs";
 import { beforeStep, commands, fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
-const { planOf } = await import("../../workflows/src/epic/plan.mjs");
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { architectOf } = await import("../../workflows/src/planning/review.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
+const { planOf } = await import("../../src/epic/plan.mjs");
+const { architect } = await import("../../src/program/architect.mjs");
+const { architectOf } = await import("../../src/planning/review.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
+const { settingsOf } = await import("../../src/settings/run.mjs");
 T3.stop = (reason) => Effect.succeed(reason);
-const workflow = (await import("../../workflows/review-loop.mjs")).default;
+const workflow = (await import("../../review-loop.mjs")).default;
 
 fakeGitHub("https://github.com/o/app"); // the program's issue, on which nobody wrote
 const run = { id: "trial" };

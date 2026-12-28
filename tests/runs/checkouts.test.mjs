@@ -9,12 +9,12 @@ import { stopWrites, wordKey } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
-const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, strayed, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
-const { asRecorded } = await import("../../workflows/src/runs/ownership.mjs");
-const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
+const { ciLogs } = await import("../../src/engine/files.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { ciOf } = await import("../../src/ci/ci.mjs");
+const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, strayed, takenAway, takenOver } = await import("../../src/runs/checkouts.mjs");
+const { asRecorded } = await import("../../src/runs/ownership.mjs");
+const { attempt } = await import("../../src/sessions/brief.mjs");
 const { dir, repo, cleanup } = sandbox("checkouts");
 after(cleanup);
 

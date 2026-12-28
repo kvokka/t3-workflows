@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { records, validate } from "../support/runtime.mjs";
 
-const { board, declare, seenBy, unseen, Requests } = await import("../../workflows/src/loop/board.mjs");
-const { coderResult } = await import("../../workflows/src/loop/schemas.mjs");
-const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
+const { board, declare, seenBy, unseen, Requests } = await import("../../src/loop/board.mjs");
+const { coderResult } = await import("../../src/loop/schemas.mjs");
+const { verdictOf } = await import("../../src/epic/loops.mjs");
 beforeEach(() => records.clear());
 const epic = (repo) => ({ repo, working: ["client", "server", "other", "proxy"] });
 const done = { status: "done", report: "", observations: [] };

@@ -7,10 +7,10 @@ import { mock, test } from "node:test";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { contextMarkdown, markdown, reportMarkdown, usage } from "../../workflows/bin/usage.mjs";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { contextMarkdown, markdown, reportMarkdown, usage } from "../../bin/usage.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 import "../support/runtime.mjs";
-const { step, toText } = await import("../../workflows/src/engine/step.mjs");
+const { step, toText } = await import("../../src/engine/step.mjs");
 
 const u = (model, input, cached, created, output, status = "complete") => ({
   models: [model],

@@ -8,15 +8,15 @@ import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
-import { toolPath } from "../../workflows/src/engine/tools.mjs";
+import { toolPath } from "../../src/engine/tools.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { plainKey } = await import("../../workflows/src/engine/keys.mjs");
-const { default: program } = await import("../../workflows/program.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { settledAt } = await import("../../workflows/src/program/told.mjs");
-const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { plainKey } = await import("../../src/engine/keys.mjs");
+const { default: program } = await import("../../program.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
+const { settledAt } = await import("../../src/program/told.mjs");
+const { resumeOf } = await import("../../src/program/resume.mjs");
 
 const url = "https://github.com/o/product";
 const issue = url + "/issues/1";

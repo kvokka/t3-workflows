@@ -5,13 +5,13 @@ projects.
 
 | Before you change | Read |
 | --- | --- |
-| Anything under `workflows/` | [Architecture](engineering/docs/architecture.md) for the module, and the [decisions](engineering/docs/decisions.md) |
+| A workflow, or anything in `src/`, `prompts/`, or `bin/` | [Architecture](engineering/docs/architecture.md) for the module, and the [decisions](engineering/docs/decisions.md) |
 | A step, a schema, a prompt, or `version` | [Change a workflow](engineering/docs/changing.md) |
 | A test or the scheduler trial | [Tests](engineering/docs/tests.md) |
 | An input, a setting, or what a project provides | The [guide](docs/README.md) that describes it |
 
 - Use Bun for all JavaScript and TypeScript: `bun install`, `bun <script>`, `bun run --bun <tool>`. Never call `node`, `npm`,
-  `npx` or `pnpm`, and add none of them to `mise.toml`. Start a program of `workflows/bin/` as the
+  `npx` or `pnpm`, and add none of them to `mise.toml`. Start a program of `bin/` as the
   [decision](engineering/docs/decisions.md#default-runtime-for-scripts) says.
 - Run `mise run setup` once per checkout and `mise run check` before you push.
 - Take the owner's decisions as given. Propose neither their removal nor an alternative they reject.

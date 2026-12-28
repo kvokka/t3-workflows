@@ -7,9 +7,9 @@ import { after, beforeEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-const { commitEvidence, publishComparisons } = await import("../../workflows/src/evidence/publish.mjs");
-const { evidence } = await import("../../workflows/src/program/qa.mjs");
+const { inspectPair } = await import("../../src/evidence/comparison.mjs");
+const { commitEvidence, publishComparisons } = await import("../../src/evidence/publish.mjs");
+const { evidence } = await import("../../src/program/qa.mjs");
 const { dir, repo, cleanup } = sandbox("evidence");
 after(cleanup);
 const project = repo("shop");

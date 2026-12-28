@@ -6,10 +6,10 @@ import { test } from "node:test";
 import { mapOf, sandbox } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
-const { configOf } = await import("../../workflows/src/epic/config.mjs");
-const { basePair, basesFrom, selectProjects } = await import("../../workflows/src/program/bases.mjs");
-const { membersAt, nameOf, projectsAt } = await import("../../workflows/src/project/platform.mjs");
-const { worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
+const { configOf } = await import("../../src/epic/config.mjs");
+const { basePair, basesFrom, selectProjects } = await import("../../src/program/bases.mjs");
+const { membersAt, nameOf, projectsAt } = await import("../../src/project/platform.mjs");
+const { worktreePath } = await import("../../src/runs/worktrees.mjs");
 const MAP = "engineering/platform.toml";
 const head = (path) => git(path, "rev-parse", "HEAD");
 

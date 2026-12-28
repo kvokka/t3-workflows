@@ -8,12 +8,12 @@ import { fakeGitHub } from "../support/github.mjs";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, fakeAgent, fakeStart, git, validate } from "../support/runtime.mjs";
 
-const { planOf } = await import("../../workflows/src/epic/plan.mjs");
-const { reviewEntry } = await import("../../workflows/src/loop/history.mjs");
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { buildOf } = await import("../../workflows/src/program/build.mjs");
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
+const { planOf } = await import("../../src/epic/plan.mjs");
+const { reviewEntry } = await import("../../src/loop/history.mjs");
+const { architect } = await import("../../src/program/architect.mjs");
+const { buildOf } = await import("../../src/program/build.mjs");
+const { readPrompts } = await import("../../src/sessions/prompts.mjs");
+const { settingsOf } = await import("../../src/settings/run.mjs");
 
 const { repo, cleanup } = sandbox("findings");
 after(cleanup);

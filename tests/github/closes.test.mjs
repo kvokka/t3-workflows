@@ -6,8 +6,8 @@ import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
-const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, adviseReopening, close, closeTasks, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { marker } = await import("../../src/github/gh.mjs");
+const { abandon, adviseReopening, close, closeTasks, subIssue } = await import("../../src/github/issues.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";

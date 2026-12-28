@@ -150,7 +150,7 @@ def arguments():
         parser.error(f"unknown scenario {', '.join(sorted(unknown))}. {given.scenarios} has {', '.join(known) or 'none'}")
     if not known:
         parser.error(f"{given.scenarios} has no scenarios")
-    # The same rule as for the runs of the workflows, in workflows/src/project/budgets.mjs.
+    # The same rule as for the runs of the workflows, in src/project/budgets.mjs.
     budget = os.environ.get("TEST_BUDGET_SECONDS") or "20"
     if not re.fullmatch("[0-9]+", budget) or not int(budget):
         parser.error(f"TEST_BUDGET_SECONDS must be a positive whole number of seconds, not {budget!r}")

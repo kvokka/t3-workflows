@@ -6,10 +6,10 @@ import { after, beforeEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import "../support/runtime.mjs";
 
-const { afterOthers, exec } = await import("../../workflows/src/engine/exec.mjs");
-const { git: read } = await import("../../workflows/src/git/read.mjs");
-const { git } = await import("../../workflows/src/git/tree.mjs");
-const { call } = await import("../../workflows/src/project/programs.mjs");
+const { afterOthers, exec } = await import("../../src/engine/exec.mjs");
+const { git: read } = await import("../../src/git/read.mjs");
+const { git } = await import("../../src/git/tree.mjs");
+const { call } = await import("../../src/project/programs.mjs");
 const { dir, repo, cleanup } = sandbox("secrets");
 const SECRETS = { NPM_TOKEN: "synthetic-first", DB_PASSWORD: 'synthetic "second"/x' };
 beforeEach(() => Object.assign(process.env, SECRETS));
@@ -58,7 +58,7 @@ test("a hook or an alias of Git that prints its environment puts no credential i
 });
 
 test("a Git status that fails before a script keeps the cause that Git printed to standard output", async (t) => {
-  const { stillHere, tree } = await import("../../workflows/src/git/tree.mjs");
+  const { stillHere, tree } = await import("../../src/git/tree.mjs");
   const bin = join(dir, "status");
   mkdirSync(bin);
   writeFileSync(join(bin, "git"), '#!/bin/sh\necho "le disque est plein à présent $NPM_TOKEN"\nexit 1\n', { mode: 0o755 });
@@ -82,7 +82,7 @@ test("a value of less than six characters is no secret, so a text keeps its word
 
 test("the excerpt of a log has no credential, also when it could be read", async (t) => {
   const { commands } = await import("../support/runtime.mjs");
-  const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
+  const { ciOf } = await import("../../src/ci/ci.mjs");
   t.after(() => { commands.on = null; });
   commands.on = file => file === "tail" ? "error: build failed " + SECRETS.NPM_TOKEN : undefined;
   const result = await ciOf(1, { run: "test", ci: "exit 1", logs: dir, setup: {worktree: shop}, budgets: {ci: 5} }).run();
@@ -91,9 +91,9 @@ test("the excerpt of a log has no credential, also when it could be read", async
 });
 
 test("the author of the commits is told without a credential", async (t) => {
-  const { accessOf } = await import("../../workflows/src/project/host.mjs");
+  const { accessOf } = await import("../../src/project/host.mjs");
   const { replay } = await import("../support/runtime.mjs");
-  const { step } = await import("../../workflows/src/engine/step.mjs");
+  const { step } = await import("../../src/engine/step.mjs");
   const saved = T3.step;
   t.after(() => { T3.step = saved; });
   t.mock.property(process, "env", { ...process.env, GIT_COMMITTER_NAME: SECRETS.NPM_TOKEN });
@@ -103,7 +103,7 @@ test("the author of the commits is told without a credential", async (t) => {
 });
 
 test("an error of Git has no password of the address that a command took", async (t) => {
-  const { publish } = await import("../../workflows/src/evidence/publish.mjs");
+  const { publish } = await import("../../src/evidence/publish.mjs");
   const { commands, refused } = await import("../support/runtime.mjs");
   t.after(() => { commands.on = null; });
   commands.on = (file, args) => file !== "git" ? undefined
@@ -114,8 +114,8 @@ test("an error of Git has no password of the address that a command took", async
 
 test("an answer that is no JSON is named by its first line, without a credential", async (t) => {
   const { commands } = await import("../support/runtime.mjs");
-  const { confirmStop, showRun } = await import("../../workflows/src/runs/runs.mjs");
-  const { startedIn } = await import("../../workflows/src/engine/executions.mjs");
+  const { confirmStop, showRun } = await import("../../src/runs/runs.mjs");
+  const { startedIn } = await import("../../src/engine/executions.mjs");
   t.after(() => { commands.on = null; });
   commands.on = (file) => file === "t3" ? `warning: ${SECRETS.NPM_TOKEN} is old\n{}` : undefined;
   for (const call of [() => showRun("one"), () => confirmStop("one"), () => startedIn("one")])

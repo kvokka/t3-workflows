@@ -8,7 +8,7 @@ import { wordKey } from "../support/records.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 import { scenarios, stand, states, UP } from "../support/stand.mjs";
 
-const { standUp, stopStands } = await import("../../workflows/src/program/stack.mjs");
+const { standUp, stopStands } = await import("../../src/program/stack.mjs");
 
 const all = { mode: "all" };
 // A stand scenario with a file that gets a line for each commit its builds were asked for, once each.

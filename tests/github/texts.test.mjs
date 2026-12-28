@@ -5,7 +5,7 @@ import { beforeEach, test } from "node:test";
 import { records, refused } from "../support/runtime.mjs";
 import { atEdit, cwd, kinds, lines, shop, started, task, touch, url } from "../support/texts.mjs";
 
-const { subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { subIssue } = await import("../../src/github/issues.mjs");
 
 beforeEach(() => records.clear());
 

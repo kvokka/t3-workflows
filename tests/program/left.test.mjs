@@ -10,10 +10,10 @@ import { stopWrites, wordKey } from "../support/records.mjs";
 import { submoduleGone } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { beforeTaking } = await import("../../workflows/src/program/left.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { home } = await import("../../workflows/src/program/places.mjs");
+const { keptKey } = await import("../../src/loop/continue.mjs");
+const { beforeTaking } = await import("../../src/program/left.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { home } = await import("../../src/program/places.mjs");
 
 // Two epics that built the milestone, one after the other, and a review loop, from when it was the only repository.
 const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];

@@ -8,11 +8,11 @@ import { wordKey } from "../support/records.mjs";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
-const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { checksOf, ciOf } = await import("../../workflows/src/ci/ci.mjs");
-const { inherit } = await import("../../workflows/src/loop/continue.mjs");
-const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
+const { ciLogs } = await import("../../src/engine/files.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { checksOf, ciOf } = await import("../../src/ci/ci.mjs");
+const { inherit } = await import("../../src/loop/continue.mjs");
+const { placeOf } = await import("../../src/loop/setup.mjs");
 const { repo, cleanup } = sandbox("loop-continue");
 after(cleanup);
 
@@ -166,7 +166,7 @@ test("a loop of an epic that has to ask about what the cancelled one left pauses
   const { step, stop } = T3;
   t.after(() => { Object.assign(T3, {step,stop}); });
   T3.stop = reason => Effect.fail(new Error(reason));
-  const {default: loop} = await import("../../workflows/review-loop.mjs");
+  const {default: loop} = await import("../../review-loop.mjs");
   const h = replay();
   keepSettings("epic");
   cancelled([], null);

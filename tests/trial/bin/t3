@@ -3,7 +3,7 @@
 # still at work. For the runs that ask for each other, ../show.py reads the journal of the real one.
 set -eu
 if test "$#" = 4 && test "$1 $2 $4" = "workflow show --json"; then
-    exec python3 -I "$T3CODE_HOME/tests/trial/show.py" "$3"
+    exec python3 -I "$T3CODE_HOME/workflows/tests/trial/show.py" "$3"
 fi
 if test "$1" != thread; then
     exec "$HOME/bin/server" "$@"

@@ -8,8 +8,8 @@ import { wordKey } from "../support/records.mjs";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git as gitIn, NO_CONSENT, records } from "../support/runtime.mjs";
 
-const { tree } = await import("../../workflows/src/git/tree.mjs");
-const { checksOf, ciOf, failureKey } = await import("../../workflows/src/ci/ci.mjs");
+const { tree } = await import("../../src/git/tree.mjs");
+const { checksOf, ciOf, failureKey } = await import("../../src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-again");
 after(cleanup);
 let worktree, options, made = 0; // the repository of the test, on the branch `main`

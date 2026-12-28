@@ -6,13 +6,13 @@ import { childOf, keep, startedBy } from "../support/records.mjs";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.mjs";
 
-const { default: program } = await import("../../workflows/program.mjs");
-const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { buildOf } = await import("../../workflows/src/program/build.mjs");
-const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { plainKey } = await import("../../workflows/src/engine/keys.mjs");
-const { child, startedRuns } = await import("../../workflows/src/runs/runs.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { default: program } = await import("../../program.mjs");
+const { default: loop } = await import("../../review-loop.mjs");
+const { buildOf } = await import("../../src/program/build.mjs");
+const { claim } = await import("../../src/runs/ownership.mjs");
+const { plainKey } = await import("../../src/engine/keys.mjs");
+const { child, startedRuns } = await import("../../src/runs/runs.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const { repo, cleanup: removeFiles } = sandbox("cancel");
 after(removeFiles);

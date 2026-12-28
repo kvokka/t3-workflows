@@ -9,11 +9,11 @@ import { keepSettings, signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, mapOf, provenTo, sandbox, submoduleGone } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-const { setupOf } = await import("../../workflows/src/program/places.mjs");
-const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
-const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const { settle } = await import("../../src/program/merge.mjs");
+const { setupOf } = await import("../../src/program/places.mjs");
+const { resumeOf } = await import("../../src/program/resume.mjs");
+const { inspectPair } = await import("../../src/evidence/comparison.mjs");
+const { settingsFrom } = await import("../../src/settings/file.mjs");
 
 const issue = "https://github.com/o/shop/issues/1";
 const ticket = "https://github.com/o/shop/issues/2";

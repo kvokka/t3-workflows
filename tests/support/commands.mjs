@@ -76,12 +76,12 @@ Object.assign(T3, {
   start: fakeStart(({ name }, input) => (stage.calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
 });
 
-export const { default: command } = await import("../../workflows/github-comment.mjs");
-const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
-const { markerLine } = await import("../../workflows/src/github/markers.mjs");
-const { remember } = await import("../../workflows/src/github/saved-input.mjs");
-const { ProgramInput } = await import("../../workflows/src/program/keys.mjs");
-const { loadSettings, settingsPath } = await import("../../workflows/src/settings/file.mjs");
+export const { default: command } = await import("../../github-comment.mjs");
+const { EpicInput } = await import("../../src/epic/schema.mjs");
+const { markerLine } = await import("../../src/github/markers.mjs");
+const { remember } = await import("../../src/github/saved-input.mjs");
+const { ProgramInput } = await import("../../src/program/keys.mjs");
+const { loadSettings, settingsPath } = await import("../../src/settings/file.mjs");
 export const root = repo("shop", { origin: true, files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") } });
 export const apiRepo = repo("api", { origin: true, files: { "t3.json": GATE } });
 for (const path of [root, apiRepo]) git(path, "branch", "stable");

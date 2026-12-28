@@ -8,7 +8,7 @@ import { branch, cleanup, dir, placeOf, product, run } from "../support/program.
 import { beforeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(cleanup);
-const { default: program } = await import("../../workflows/program.mjs");
+const { default: program } = await import("../../program.mjs");
 
 // A program of up to two milestones, whose issue somebody closes at `when`. `said`: how its run ended. `did`: what it had done by then.
 const closedAt = async (when) => {
