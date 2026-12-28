@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath } from "node:url";
 import { runFiles } from "./files.mjs";
 import { forPeople, withoutCredentials } from "./secrets.mjs";
 import { CI_LIMIT } from "./slots.mjs";
 import { tryPromise } from "./step.mjs";
+import { BUN_FLAGS, toolPath } from "./tools.mjs";
 
 const MAX_OUTPUT = 64 << 20;
 
@@ -46,7 +46,6 @@ const takeSlot = `
 
 // A word of a shell line, whatever it holds.
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
-const WITHHOLD = fileURLToPath(new URL("../../bin/withhold.mjs", import.meta.url));
 
 // The first line of a shell that has all its locks and asks for its turn.
 const READY = "ready\n";
@@ -65,7 +64,7 @@ const turnOf = (check) => {
 const mark = (path, says = ":") => `(${says} >${path}) 2>/dev/null`;
 
 // The shell holds the checkout and CI locks until the process group stops. Capture
-// timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
+// timeout's diagnostics here so the pipe still has a reader after the worker dies.
 // Only the command gets the original streams. Close the locks before starting it. The shell itself would call a command
 // killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
@@ -190,7 +189,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     // all these processes are gone. A service that the script leaves can go on writing there.
     const raw = given.length ? files.map((file, i) => [7 + i, file]) : [];
     const before = raw.map(([fd, file]) => `rm -f ${quoted(file)}; (umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
-    const behind = raw.length ? `${[process.execPath, WITHHOLD, given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
+    const behind = raw.length ? `${["bun", ...BUN_FLAGS, toolPath("withhold.mjs"), given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked: turn?.asked, ended: trace && trace + ENDED, before, behind });
     if (turn?.refusal) throw Object.assign(turn.refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);

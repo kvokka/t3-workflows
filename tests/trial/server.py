@@ -71,7 +71,7 @@ def isolate():
     os.close(rules)
     os.chdir(home)
     bin_dir.mkdir()
-    for name in ["node", "jq", "t3", "age"]:
+    for name in ["node", "bun", "jq", "t3", "age"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
     (bin_dir / "python3").symlink_to(sys.executable)
     for tool in (source / "tests/trial/bin").iterdir():
@@ -84,6 +84,7 @@ def isolate():
         SHELL="/bin/bash",
         T3CODE_HOST="127.0.0.1", GIT_CONFIG_NOSYSTEM="1",
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD="false",
+        GITHUB_TOKEN="synthetic-token",
         T3CODE_TELEMETRY_ENABLED="false", T3CODE_OTEL_SDK_DISABLED="true",
     )
     (base / "userdata").mkdir(parents=True)
@@ -140,6 +141,7 @@ def projects():
     run("git", "config", "--global", "user.email", "trial@example.org")
     scripts = {
         "ci": 'test -s orders && git rev-parse HEAD >> "$HOME/ci"',
+        "stack-build": 'echo "built with $GITHUB_TOKEN"',
         "stack-up": 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }',
         "stack-down": 'echo down >> "$HOME/stand"',
         "stack-e2e": 'test -s orders && echo e2e >> "$HOME/stand"',
