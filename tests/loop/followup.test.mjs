@@ -92,7 +92,7 @@ test("a brief carries the coder's own client part, and only the coder gets that 
     if (client === "codex") assert.match(prompt, /create_goal.*update_goal.*fork_turns="none".*low.*medium.*high/s);
     else assert.ok(!native.test(prompt) && /prompt cache lasts five minutes/.test(prompt));
     assert.match(prompt, /before-after:before-after.*full\s+commit SHAs/s);
-    assert.match(prompt, /agent `helper`.*Check its evidence and diff yourself/s);
+    assert.match(prompt, /to a subagent at a low reasoning effort.*Check its\s+evidence and diff\s+yourself/s);
     assert.match(prompt, /Never revisit an answer or a recorded decision of the owner.*link\s+the page that grants it and give the steps/s);
     assert.match(briefs["reviewer-1"], /Never reopen a decision the project records without new evidence/);
     for (const name of ["reviewer-1", "summary"])

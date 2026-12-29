@@ -30,8 +30,8 @@ your report, and the owner's answers. Independent review takes finished work wit
 - A test over its limit of {{testBudget}} counts as a defect, and CI over its limit counts as red. These limits belong
   to the owner. Make the slow tests faster, before anything else when CI timed out. Don't write a test that brings up
   the deployed system or a paid service, unless the task names that test.
-- Check how the change affects readers, and update the instructions it touches. Where the project reserves pages for a
-  writer, give them to the agent `writer` if your client offers one, else follow the project's own rule for them.
+- Check how the change affects readers, and update the instructions it touches. Follow the project's own rule on who
+  edits a page.
 - {{helpers}}
 - For a change a user can see, capture the same synthetic scenario on the base and on your committed candidate, without
   switching this checkout. Use the skill `before-after:before-after` if you have it. Check the files for private data.
