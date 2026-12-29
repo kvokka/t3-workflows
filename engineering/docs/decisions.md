@@ -88,6 +88,19 @@ A copy of the global hooks in each repository would drift apart from the others.
 - **Rejected:** prek with a `.pre-commit-config.yaml`.
 - **Place:** [hk.pkl](../../hk.pkl) and [git-hooks.yml](../../.github/workflows/git-hooks.yml).
 
+### Documentation check and law report
+
+👑 The check of the documentation and the report on laws and owner decisions come from
+[gh-workflows](https://github.com/kvokka/gh-workflows#laws-and-documentation), one shared copy for all projects. They look at
+nothing outside the repository they run in, and they also run on your machine.
+
+A copy in each project would drift apart from the others. 🧩 `mise run check` stays the one full command, so it checks the
+documentation too. A pull request then gets this check in two jobs.
+
+- **Rejected:** a check of the documentation written for this repository.
+- **Place:** `docs` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
+  [laws-and-docs.yml](../../.github/workflows/laws-and-docs.yml).
+
 ### Installation
 
 👑 This repository installs what belongs to it, the skills included. The configuration of a machine clones it and calls
@@ -336,4 +349,4 @@ Cite it and update the entry.
 
 | Finding | Reason | Reopen when |
 | --- | --- | --- |
-| The hooks and the Actions of Engineering Principles stay out, such as those for authority markers and the changelog | Its repository has private visibility. The runner of this public one can't read it, and neither can a contributor. ESLint and `tests/lines.mjs` count the lines of a file here | Engineering Principles becomes public |
+| `tests/lines.mjs` counts the lines of the Python and shell files, and the shared `check-file-lines` doesn't | The shared check knows a source file by its extension. The programs in `tests/trial/bin/` have none, so it would skip them | The shared check finds a script without an extension |

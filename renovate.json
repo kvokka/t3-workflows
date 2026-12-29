@@ -8,9 +8,23 @@
       "matchManagers": ["mise"],
       "matchDatasources": ["github-tags", "github-releases"],
       "groupName": "{{{packageName}}}"
+    },
+    {
+      "description": "The workflows and the commands come from one commit",
+      "matchPackageNames": ["kvokka/gh-workflows", "https://github.com/kvokka/gh-workflows"],
+      "groupName": "gh-workflows"
     }
   ],
   "customManagers": [
+    {
+      "description": "The commit of the shared commands",
+      "customType": "regex",
+      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "matchStrings": ["\"http:(?<depName>gh-workflows)\" = \\{ version = \"(?<currentDigest>[a-f0-9]{40})\""],
+      "currentValueTemplate": "main",
+      "packageNameTemplate": "https://github.com/kvokka/gh-workflows",
+      "datasourceTemplate": "git-refs"
+    },
     {
       "customType": "regex",
       "managerFilePatterns": ["/(^|/)\\.vale\\.ini$/"],

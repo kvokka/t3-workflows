@@ -5,7 +5,7 @@ them.
 
 | Here | Purpose |
 | --- | --- |
-| `*.mjs` | The commands behind the tasks `lint`, `test`, `audit` and `docs` |
+| `*.mjs` | The commands behind the tasks `lint`, `test` and `audit` |
 | `support/` | Played T3, GitHub and repositories for the tests |
 | `trial/` | The trial on T3's real scheduler |
 | Other folders | Tests of the module of `src/` with the same name, of the tools in `bin/` and of the commands here, and of the `guides` |

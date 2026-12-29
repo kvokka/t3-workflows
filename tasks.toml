@@ -29,7 +29,7 @@ run = "bun tests/audit.mjs"
 
 [docs]
 description = "Check the prose with Vale and the links with Lychee"
-run = "bun tests/docs.mjs"
+run = "check-docs --offline"
 
 [test]
 description = "Run the tests in a random order. Arguments select files, --name selects by a part of the name, --seed repeats an order"
