@@ -124,7 +124,7 @@ not the full list: go through every law and every module.
 | Structure | About 150 files in one `lib/` folder, tests and test doubles among them | Modules by responsibility, with allowed directions of dependency that a check enforces. The folder T3 loads holds no tests |
 | Personal data | A repository, a login and local paths of the owner in code and documents | None. Examples use invented names |
 | Setup | None | `mise.toml` with `tasks.toml`, hooks, Renovate, `t3.json`, `.engineering-principles.toml`, `engineering/trusted-users.toml`, `AGENTS.md` imported by `CLAUDE.md` |
-| Checks | Tests and navigation in CI | One command for everything: lint, unused code, dependency directions, vulnerabilities, tests, scheduler trial, prose and links |
+| Checks | Tests and navigation in CI | One command for everything: lint, unused code, dependency directions, tests, scheduler trial, prose and links |
 | CI | Jobs without a timeout | Timeouts, least permissions, pinned actions, triggers by the CI law |
 | Tests | Some skip without options, the order is fixed | No silent skips, random order with a printed seed, the time budgets of the principles |
 | Documents | READMEs beside the code, with paths of the owner's home | Guides for users in `docs/`, for developers in `engineering/docs/`, decisions where the principles allow them |
