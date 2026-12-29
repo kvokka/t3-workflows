@@ -231,51 +231,51 @@ url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workfl
 url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
 
 [[tools."github:pingdotgg/t3code"]]
-version = "0.1.17"
+version = "0.1.18"
 backend = "github:pingdotgg/t3code"
-specifiers = ["0.1.17"]
+specifiers = ["v0.1.18"]
 
 [tools."github:pingdotgg/t3code"."platforms.linux-arm64"]
-checksum = "sha256:16e3f22dcad0a3263d8c8908961ab085a7ccdfcbc69abd9400f262a7def0f931"
+checksum = "sha256:2ca70437fa3e5ab01db0c9f97a8d4a8e9cd5f774815522816536f1ba6ed09bb5"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171350"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588052"
 
 [tools."github:pingdotgg/t3code"."platforms.linux-arm64-musl"]
-checksum = "sha256:16e3f22dcad0a3263d8c8908961ab085a7ccdfcbc69abd9400f262a7def0f931"
+checksum = "sha256:2ca70437fa3e5ab01db0c9f97a8d4a8e9cd5f774815522816536f1ba6ed09bb5"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171350"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588052"
 
 [tools."github:pingdotgg/t3code"."platforms.linux-x64"]
-checksum = "sha256:bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e"
+checksum = "sha256:f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171352"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588055"
 
 [tools."github:pingdotgg/t3code"."platforms.linux-x64-baseline"]
-checksum = "sha256:bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e"
+checksum = "sha256:f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171352"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588055"
 
 [tools."github:pingdotgg/t3code"."platforms.linux-x64-musl"]
-checksum = "sha256:bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e"
+checksum = "sha256:f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171352"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588055"
 
 [tools."github:pingdotgg/t3code"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e"
+checksum = "sha256:f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171352"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588055"
 
 [tools."github:pingdotgg/t3code"."platforms.macos-arm64"]
-checksum = "sha256:602fd5e77515e30f04c9f1b08b7e2ea6f4a1cd8a32b4f375d0d669dd030f8cec"
+checksum = "sha256:87f84d2fcce6ddc3bada3373bb32fac216892310a6b7e8891f6f2cbe4090f26d"
 checksum_source = "mise-versions"
-url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/904171360"
+url = "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pingdotgg/t3code/releases/assets/943588050"
 
 [[tools.hk]]
 version = "2.19.0"
