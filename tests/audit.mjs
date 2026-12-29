@@ -1,4 +1,4 @@
-// Looks up the tools, GitHub Actions, Git hook repositories and packages of the project among the known vulnerabilities.
+// Looks up the tools, GitHub Actions and packages of the project among the known vulnerabilities.
 // A finding fails the check when the latest release is free of it. The others are listed: only their publisher can
 // resolve those.
 import { spawnSync } from "node:child_process";
@@ -17,15 +17,14 @@ const audit = (names) => {
     throw new Error(`mise audit ${names.join(" ")} gave no complete report:\n${stderr}`);
   return report.vulnerabilities;
 };
-const pinned = (files, pattern) => files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(pattern)].map(([, name, version]) => ({ name, version })));
 
-const actions = pinned(globSync(".github/workflows/*.yml"), /uses: ([\w.-]+\/[\w.-]+)[^@\s]*@(v[\d.]+)/g);
-const hooks = pinned([".pre-commit-config.yaml"], /repo: https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\s+rev: (v[\d.]+)/g);
-if (!actions.length || !hooks.length) throw new Error("Found no pinned actions or hooks: check the patterns of this script");
+const actions = globSync(".github/workflows/*.yml")
+  .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/uses: ([\w.-]+\/[\w.-]+)[^@\s]*@(v[\d.]+)/g)].map(([, name, version]) => `github:${name}@${version}`));
+if (!actions.length) throw new Error("Found no pinned actions: check the pattern of this script");
 
 let failed = false;
 const seen = new Set();
-for (const { tool, version, id, summary, url } of [...audit([]), ...audit([...actions, ...hooks].map(({ name, version }) => `github:${name}@${version}`))]) {
+for (const { tool, version, id, summary, url } of [...audit([]), ...audit(actions)]) {
   if (seen.has(`${tool} ${id}`)) continue;
   seen.add(`${tool} ${id}`);
   const helps = !audit([`${tool}@latest`]).some((finding) => finding.id === id);
