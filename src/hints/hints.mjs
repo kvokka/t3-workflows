@@ -124,7 +124,7 @@ const fingerprint = async (root, name, evidence, linked, since = Infinity) => {
 const POLICY = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**", "CONTRIBUTING.md", "engineering/laws/**",
   "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
-  ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+  "hk.pkl", ".config/hk.pkl", ".pre-commit-config.yaml", "prek.toml", ".husky/**", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
 // `paths` of the checkout, and `hooks`: a digest of the Git hooks that run there. Git can ignore their folder, or have it outside.
 const policyFiles = (cwd) => Effect.gen(function* () {

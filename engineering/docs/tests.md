@@ -23,9 +23,12 @@ Install [mise](https://mise.jdx.dev/) and run this command in the checkout.
 mise run setup
 ```
 
-It installs the packages of the checks and of the workflows, and the Git hooks. Your Git can take its hooks from another folder. The setup
-leaves that folder alone and fails when it lacks a hook. The pinned tools, T3 included, come from `mise.toml`. The
+It installs the packages of the checks and of the workflows. The pinned tools, T3 included, come from `mise.toml`. The
 system must supply `git`, `flock`, `timeout`, and `tail`.
+
+The setup leaves the Git hooks to your machine. With the [global hooks](https://github.com/kvokka/dotfiles#git-hooks) installed,
+[hk](https://hk.jdx.dev) runs them on each commit together with those of [hk.pkl](../../hk.pkl). GitHub Actions runs both
+sets on a pull request.
 
 To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, [600 seconds](decisions.md#time-for-the-checks) unless your
 environment sets another value. It reports all failures together. GitHub Actions runs the same command. For the task behind each check,

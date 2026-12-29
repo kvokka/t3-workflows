@@ -1,10 +1,6 @@
 [setup]
-description = "Install the packages of the checks and of the workflows, and the Git hooks"
-run = [
-  "bun install --frozen-lockfile --ignore-scripts",
-  "tests/hooks.sh",
-  "prek prepare-hooks",
-]
+description = "Install the packages of the checks and of the workflows"
+run = "bun install --frozen-lockfile --ignore-scripts"
 
 [check]
 description = "Run every check of the project within its time budget and report all failures"
@@ -13,7 +9,7 @@ run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: s
 [lint]
 description = "Check the JavaScript for mistakes, and all source for files over 500 lines"
 # `--bun` runs a tool that asks for Node in its first line on Bun.
-run = ["bun run --bun eslint .", "bun tests/lines.mjs"]
+run = ["bun run --bun eslint --max-warnings 0 .", "bun tests/lines.mjs"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
@@ -28,7 +24,7 @@ description = "Check the GitHub workflows"
 run = "actionlint"
 
 [audit]
-description = "Look up the tools, actions, hooks and packages among the known vulnerabilities"
+description = "Look up the tools, actions and packages among the known vulnerabilities"
 run = "bun tests/audit.mjs"
 
 [docs]

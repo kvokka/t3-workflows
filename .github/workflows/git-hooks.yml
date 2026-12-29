@@ -6,29 +6,8 @@ on:
   pull_request:
     types: [opened, ready_for_review]
 
-permissions:
-  contents: read
-
-concurrency:
-  group: git-hooks-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
-
 jobs:
   hooks:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: jdx/mise-action@v5.7.0
-      - run: mise run setup
-      - name: Run the hooks on every file
-        run: mise exec -- prek run --all-files --show-diff-on-failure
-      - name: Scan the new history for secrets
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: mise exec -- gitleaks git --no-banner --redact --log-opts="${BASE}..HEAD"
+    uses: kvokka/gh-workflows/.github/workflows/git-hooks.yml@5730564ef321d8b8e01d8d0f46a0210c03875359 # main
+    with:
+      prepare: mise run setup

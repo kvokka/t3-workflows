@@ -1,0 +1,26 @@
+/// The Git hooks of this repository alone. hk adds the global ones of the machine to them, and CI those of kvokka/dotfiles.
+/// Prose and links stay out of the hooks: `mise run docs` checks them.
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  // A warning leaves ESLint's exit code at 0.
+  ["eslint"] = (Builtins.eslint) {
+    glob = "**/*.mjs"
+    check = "bun run --bun eslint --max-warnings 0 {{files}}"
+    fix = "bun run --bun eslint --max-warnings 0 --fix {{files}}"
+  }
+  // ESLint counts the lines of the JavaScript.
+  ["lines"] {
+    glob = List("**/*.py", "**/*.sh", "tests/trial/bin/**")
+    check = "bun tests/lines.mjs"
+  }
+  ["structure"] {
+    glob = "**/*.mjs"
+    check = "mise run structure"
+  }
+  ["unused"] {
+    glob = List("**/*.mjs", "**/package.json", "**/knip.jsonc")
+    check = "mise run unused"
+  }
+}
