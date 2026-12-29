@@ -11,6 +11,9 @@ jq = "1.8.2"
 actionlint = "1.7.12"
 vale = "3.33.1"
 lychee = "0.24.2"
+yq = "4.55.1"
+# check-docs and report-laws. The workflows of .github pin the same commit.
+"http:gh-workflows" = { version = "2dd9164ac31662acdc1151b8f90a5653e895c50a", url = "https://github.com/kvokka/gh-workflows/archive/{{ version }}.tar.gz", strip_components = 1, bin_path = "checks/bin" }
 
 [env]
 CI_BUDGET_SECONDS = { default = "600" }

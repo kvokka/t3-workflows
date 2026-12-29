@@ -34,6 +34,9 @@ To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, [600 
 environment sets another value. It reports all failures together. GitHub Actions runs the same command. For the task behind each check,
 see [tasks.toml](../../tasks.toml).
 
+To see what your branch changes in the decisions of the owner and in the documents, run
+`mise exec -- report-laws --base origin/main`. GitHub Actions posts the same report as a comment on the pull request.
+
 ## Run the tests
 
 | Task | Command |
