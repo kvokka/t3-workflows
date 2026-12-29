@@ -121,7 +121,6 @@ not the full list: go through every law and every module.
 | Trust | `lib/github.mjs` gives agents the comments of every collaborator | Only those of [trusted people](#decided-by-the-owner), read from the project's default branch |
 | Session presets | No session names one | `[EP: coder]` or `[EP: utility]` on the first line of every new session, by role. A continued thread gets none. The header does no harm where the plugin is missing |
 | Prompts | They repeat general rules on code, tests and documents | The task, allowed actions, evidence and result format. Remove what a law already says |
-| Subagents | Briefs name `helper` and `writer`, which only the owner's profiles define | A fallback for an instance without them |
 | Structure | About 150 files in one `lib/` folder, tests and test doubles among them | Modules by responsibility, with allowed directions of dependency that a check enforces. The folder T3 loads holds no tests |
 | Personal data | A repository, a login and local paths of the owner in code and documents | None. Examples use invented names |
 | Setup | None | `mise.toml` with `tasks.toml`, hooks, Renovate, `t3.json`, `.engineering-principles.toml`, `engineering/trusted-users.toml`, `AGENTS.md` imported by `CLAUDE.md` |
