@@ -103,7 +103,7 @@ documentation too. A pull request then gets this check in two jobs.
 
 ### Known vulnerabilities
 
-👑 The comment on a pull request lists the known vulnerabilities of the tools, actions and packages. It informs and never
+👑 The comment on a pull request lists the known vulnerabilities of the tools, actions, and packages. It informs and never
 blocks.
 
 The report comes from the same shared workflow. `report-vulnerabilities` prints it on your machine.
