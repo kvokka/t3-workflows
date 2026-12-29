@@ -1,4 +1,4 @@
-/// The Git hooks of this repository alone. hk adds the global ones of the machine to them, and CI those of kvokka/dotfiles.
+/// The Git hooks of this repository. mise.toml declares all they need. CI and some machines add those of kvokka/dotfiles.
 /// Prose and links stay out of the hooks: `mise run docs` checks them.
 amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"

@@ -78,12 +78,13 @@ the plugin where a reader needs it.
 
 ### Git hooks
 
-👑 [hk](https://hk.jdx.dev) runs the Git hooks. The hooks that every repository needs, and their tools, come from the
-[global set](https://github.com/kvokka/dotfiles#git-hooks). This repository declares its own hooks alone. Its `mise.toml` names
-the tools that the global set lacks or its own tasks use. On GitHub, the workflow of
-[gh-workflows](https://github.com/kvokka/gh-workflows#git-hooks) runs both sets.
+👑 [hk](https://hk.jdx.dev) runs the Git hooks. This repository holds everything it needs and never depends on the dotfiles
+of a machine. Its `mise.toml` names hk and every program that the hooks and tasks here call.
 
-A copy of the global hooks in each repository would drift apart from the others.
+The hooks that every repository shares come from the
+[global set](https://github.com/kvokka/dotfiles#git-hooks), since copies would drift apart. A machine can add that set. On
+GitHub, the workflow of [gh-workflows](https://github.com/kvokka/gh-workflows#git-hooks) adds it from a pinned commit.
+Without it, checks such as Gitleaks first run on the pull request.
 
 - **Rejected:** prek with a `.pre-commit-config.yaml`.
 - **Place:** [hk.pkl](../../hk.pkl) and [git-hooks.yml](../../.github/workflows/git-hooks.yml).
