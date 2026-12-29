@@ -183,6 +183,53 @@ url = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_ar
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606479"
 provenance = "github-attestations"
 
+[[tools."github:kvokka/gh-workflows"]]
+version = "0.0.1"
+backend = "github:kvokka/gh-workflows"
+specifiers = ["v0.0.1"]
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-arm64"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-arm64-musl"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-x64"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-x64-baseline"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-x64-musl"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
+[tools."github:kvokka/gh-workflows"."platforms.macos-arm64"]
+checksum = "sha256:0d4c83be632f41d735d9088b1f79955965d974c97230da0dd07a9b6999101146"
+checksum_source = "mise-versions"
+url = "https://github.com/kvokka/gh-workflows/releases/download/v0.0.1/gh-workflows-0.0.1.tar.gz"
+url_api = "https://api.github.com/repos/kvokka/gh-workflows/releases/assets/967237251"
+
 [[tools."github:pingdotgg/t3code"]]
 version = "0.1.17"
 backend = "github:pingdotgg/t3code"
@@ -276,42 +323,6 @@ checksum = "sha256:f3c3926c9ad6d2973a4fb84eab7aca28c6bf678731a6a578d069764bf3224
 url = "https://github.com/jdx/hk/releases/download/v2.19.0/hk-aarch64-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/hk/.github/workflows/release.yml"
 repository_ids = { repository = "922514152" }
-
-[[tools."http:gh-workflows"]]
-version = "84b86eade584a3197712cf2cbe059ea5617431b6"
-backend = "http:gh-workflows"
-specifiers = ["84b86eade584a3197712cf2cbe059ea5617431b6"]
-
-[tools."http:gh-workflows".options]
-strip_components = "1"
-
-[tools."http:gh-workflows"."platforms.linux-arm64"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.linux-arm64-musl"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.linux-x64"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.linux-x64-baseline"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.linux-x64-musl"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
-
-[tools."http:gh-workflows"."platforms.macos-arm64"]
-checksum = "sha256:c797b2f28ddabedc139c8371d4877fed336a73bfd8eee8bdbd7b7e3dc73f85ba"
-url = "https://github.com/kvokka/gh-workflows/archive/84b86eade584a3197712cf2cbe059ea5617431b6.tar.gz"
 
 [[tools.jq]]
 version = "1.8.2"
