@@ -8,6 +8,7 @@ import { wordKey } from "../support/records.mjs";
 import { disturbEach, personal, stopEach } from "../support/person.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStart, git, records, replay } from "../support/runtime.mjs";
+import { waves } from "../support/waves.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../epic.mjs");
@@ -203,8 +204,7 @@ test("a stopped loop of the platform goes on with the owner's words, and the law
     },
   });
   await run();
-  assert.deepEqual(loops.map(({ wave, parent }) => [wave, parent.epic.repo]),
-    [["build", "platform"], ["build", "api"], ["build-more-1", "platform"]]);
+  assert.deepEqual(waves(loops), [["build", ["api", "platform"]], ["build-more-1", ["platform"]]]);
   assert.deepEqual(loops[2].parent.followUps, [{ source: "owner", text: "keep my work" }]);
   assert.equal(result().disposition, "failed");
   assert.equal(result().outcome, CHANGED_LAWS);
@@ -329,8 +329,7 @@ test("a request and its answer start a wave each, also after the run was interru
   } });
   await assert.rejects(run(), /interrupted before receipt/);
   await run();
-  assert.deepEqual(loops.map(({ wave, parent }) => [wave, parent.epic.repo]),
-    [["build", "api"], ["build", "web"], ["build-requests-1", "web"], ["build-answers-1", "api"]]);
+  assert.deepEqual(waves(loops), [["build", ["api", "web"]], ["build-requests-1", ["web"]], ["build-answers-1", ["api"]]]);
   const reads = [...journal.keys()].filter((name) => name.startsWith("board-"));
   assert.deepEqual(reads, ["board-build", "board-build-requests-1", "board-build-answers-1"]);
   assert.deepEqual(fromText(journal.get(reads.at(-1))), []);

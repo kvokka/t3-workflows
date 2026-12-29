@@ -30,6 +30,3 @@ jobs:
       - run: mise run setup
       - name: Run every check of the project
         run: mise run check
-        env:
-          # mise audit looks up releases on GitHub.
-          GITHUB_TOKEN: ${{ github.token }}

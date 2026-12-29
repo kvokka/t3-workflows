@@ -101,6 +101,16 @@ documentation too. A pull request then gets this check in two jobs.
 - **Place:** `docs` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
   [laws-and-docs.yml](../../.github/workflows/laws-and-docs.yml).
 
+### Known vulnerabilities
+
+👑 The comment on a pull request lists the known vulnerabilities of the tools, actions, and packages. It informs and never
+blocks.
+
+The report comes from the same shared workflow. `report-vulnerabilities` prints it on your machine.
+
+- **Rejected:** a task of `mise run check` that failed on an advisory.
+- **Place:** [laws-and-docs.yml](../../.github/workflows/laws-and-docs.yml).
+
 ### Installation
 
 👑 This repository installs what belongs to it, the skills included. The configuration of a machine clones it and calls
