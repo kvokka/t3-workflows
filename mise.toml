@@ -15,7 +15,7 @@ vale = "3.33.1"
 lychee = "0.24.2"
 yq = "4.55.1"
 # check-docs and report-laws. The workflows of .github pin the same release.
-"github:kvokka/gh-workflows" = "v0.0.1"
+"github:kvokka/gh-workflows" = "v0.1.0"
 
 [env]
 CI_BUDGET_SECONDS = { default = "600" }
