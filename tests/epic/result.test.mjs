@@ -19,7 +19,7 @@ const { tree } = await import("../../src/git/tree.mjs");
 const { declare, seenBy } = await import("../../src/loop/board.mjs");
 
 // The platform's CI fails on a decision that says so.
-const gate = '{"scripts":[{"name":"ci","command":"if grep -qx red engineering/decisions.md; then exit 42; fi"}]}';
+const gate = 'check = "if grep -qx red engineering/decisions.md; then exit 42; fi"';
 const head = (path) => git(path, "rev-parse", "HEAD");
 const write = (path, file, text) => {
   mkdirSync(dirname(join(path, file)), { recursive: true });
@@ -42,7 +42,7 @@ const stage = (t, id, { members = ["api", "web"], jobs = [members[0]], plans = {
   records.clear();
   const names = ["platform", ...members];
   const places = Object.fromEntries(names.map((name) => [name, repo(name, {
-    files: { "t3.json": name === "platform" ? gate : GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }) },
+    files: { "tasks.toml": name === "platform" ? gate : GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }) },
   })]));
   const bases = Object.fromEntries(names.map((name) => [name, head(places[name])]));
   const { agent, journal, run } = replay();
@@ -444,7 +444,7 @@ test("an epic whose own last CI leaves a file in the platform ends as failed, wi
   const { platform, run, result, journal } = stage(t, "ci-log", {
     plans: { "plan-1": ({ platform }) => commit(platform, "engineering/decisions.md", "plan") },
   });
-  commit(platform, "t3.json", gate.replace(/if .*fi/, "echo failed > report; exit 42"));
+  commit(platform, "tasks.toml", gate.replace(/if .*fi/, "echo failed > report; exit 42"));
   await run();
   assert.equal(fromText(journal.get("final-ci-platform")).left.dirty, 1);
   assert.equal(result().disposition, "failed");

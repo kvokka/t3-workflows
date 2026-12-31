@@ -82,8 +82,8 @@ const { markerLine } = await import("../../src/github/markers.mjs");
 const { remember } = await import("../../src/github/saved-input.mjs");
 const { ProgramInput } = await import("../../src/program/keys.mjs");
 const { loadSettings, settingsPath } = await import("../../src/settings/file.mjs");
-export const root = repo("shop", { origin: true, files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") } });
-export const apiRepo = repo("api", { origin: true, files: { "t3.json": GATE } });
+export const root = repo("shop", { origin: true, files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") } });
+export const apiRepo = repo("api", { origin: true, files: { "tasks.toml": GATE } });
 for (const path of [root, apiRepo]) git(path, "branch", "stable");
 
 export const URL = "https://github.com/o/shop/issues/1";

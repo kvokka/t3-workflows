@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MISE, tasks } from "./repos.mjs";
 import { git } from "./runtime.mjs";
 
 const plain = (name) => name.replace(/\/[0-9a-f]{8}$/, ""); // a step of one execution has its id in the name
@@ -13,11 +14,10 @@ export const personal = {
   commits: [(path) => git(path, "commit", "--allow-empty", "-qm", "personal"), (path) => git(path, "reset", "-q", "--soft", "HEAD~")],
   "switches the branch": [(path) => git(path, "switch", "-qC", "personal"), (path, branch) => git(path, "switch", "-q", branch)],
   "edits its settings": [(path) => {
-    writeFileSync(join(path, "mise.toml"), "[env]\nCI_BUDGET_SECONDS = 1\n");
-    writeFileSync(join(path, "t3.json"), JSON.stringify({ scripts: ["ci", "stack-up", "stack-down"].map((name) => ({ name, command: "true" })) }));
+    writeFileSync(join(path, "mise.toml"), MISE + "[env]\nCI_BUDGET_SECONDS = 1\n");
+    writeFileSync(join(path, "tasks.toml"), tasks({ check: "true", "stand:up": "true", "stand:down": "true" }));
   }, (path) => {
-    rmSync(join(path, "mise.toml"));
-    git(path, "restore", "t3.json");
+    git(path, "restore", "mise.toml", "tasks.toml");
   }],
   "moves it away": [(path) => renameSync(path, `${path}.away`), (path) => renameSync(`${path}.away`, path)],
 };
@@ -48,7 +48,7 @@ export const disturbEach = async (history, pass, [make, undo], [first, last], en
       return met;
     }
     // What fails to stop a stand says the same without the last words.
-    assert.match(said, /, then (?:run t3 workflow resume \w+(?:-\d+)?|resume the run)|did not stop: `true[^`]*` could not run: The folder \S+ is gone/, `before ${there}`);
+    assert.match(said, /, then (?:run t3 workflow resume \w+(?:-\d+)?|resume the run)|did not stop: `[^`]*stand:down` could not run: The folder \S+ is gone/, `before ${there}`);
     undo();
     there = undefined;
   }

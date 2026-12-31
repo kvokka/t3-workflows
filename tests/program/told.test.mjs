@@ -31,7 +31,7 @@ const moved = () => {
   records.clear();
   const { dir, repo, cleanup } = sandbox("program-told");
   folders.push(cleanup);
-  const old = repo("old", { files: { "t3.json": GATE }, origin: true });
+  const old = repo("old", { files: { "tasks.toml": GATE }, origin: true });
   const origin = `${old}.git`;
   const start = git(old, "rev-parse", "HEAD");
   for (const name of [branch, "epic/e2"]) {

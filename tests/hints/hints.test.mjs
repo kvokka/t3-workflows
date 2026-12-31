@@ -100,7 +100,7 @@ test("a hint reaches a run whose task or files match, whatever its own handoff, 
   assert.equal(await recall(session("other", { cwd: other })), "(none)");
   assert.equal(await recall(session("mismatch", { worktree: other })), "(none)");
   assert.match(journal.get("hints-reviewer-1").reason, /another project/);
-  assert.match(await recall(session("same-gate", { ci: "true" })), /acceptance/);
+  assert.match(await recall(session("same-gate", { ci: "MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise run --continue-on-error check" })), /acceptance/);
   assert.equal(await recall(session("other-gate", { ci: "other" })), "(none)");
   assert.equal(journal.get("hints-reviewer-1").invalidated, 0);
 });
@@ -170,15 +170,15 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
     write(file, "a revised introduction");
     assert.match(await recall(session(file)), /acceptance/, file);
   }
-  for (const file of [
-    "AGENTS.md", "src/AGENTS.md", "src/CLAUDE.md", ".claude/rules/lint.md", "CONTRIBUTING.md", "engineering/laws/tests.md",
+  for (const file of ["AGENTS.md", "src/AGENTS.md", "src/CLAUDE.md", ".claude/rules/lint.md", "CONTRIBUTING.md", "engineering/laws/tests.md",
     "engineering/laws/web/forms.md", "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
     "mise.toml", "tasks.toml", "hk.pkl", ".config/hk.pkl", ".pre-commit-config.yaml", "prek.toml", ".codex/hooks.json", ".claude/settings.json",
   ]) {
     write(file, "");
     assert.equal(await recall(session(file)), "(none)", file);
-    assert.equal(journal.get("hints-reviewer-1").outcome, undefined, file);
-    if (file === "AGENTS.md") write(file, "Use lint --fix");
+    const task = ["mise.toml", "tasks.toml"].includes(file);
+    assert.equal(journal.get("hints-reviewer-1").outcome, task ? "failed" : undefined, file);
+    if (task || file === "AGENTS.md") git(project, "restore", file);
     else rmSync(join(project, file));
   }
   assert.match(await recall(session("restored")), /acceptance/);
@@ -189,7 +189,7 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
     rmSync(join(project, folder), { recursive: true });
   }
   assert.match(await recall(session("unhooked")), /acceptance/);
-  write("t3.json", '{"scripts":[{"name":"ci","command":"true"},{"name":"setup","command":"true"}]}');
+  write("tasks.toml", 'check = "true"\nsetup = "true"');
   commit("another script");
   assert.equal(await recall(session("scripts")), "(none)");
 });

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { catalogs } from "../support/catalogs.mjs";
 import { requestOf } from "../support/records.mjs";
-import { GATE, mapOf, sandbox, useMise } from "../support/repos.mjs";
+import { GATE, MISE, mapOf, sandbox, useMise } from "../support/repos.mjs";
 import { git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
 const { recordsKey } = await import("../../src/github/proven.mjs");
@@ -15,7 +15,8 @@ const { withRequest } = await import("../../src/github/said.mjs");
 const { basePair } = await import("../../src/program/bases.mjs");
 const TOOL = join(import.meta.dirname, "../../bin/check-project.mjs");
 const CONNECTED = 'platform = "o/shop"\nplatformPath = "../shop"\n';
-const STAND = '{"scripts":[{"name":"ci","command":"make check"},{"name":"stack-up","command":"up"},{"name":"stack-down","command":"down"}]}';
+const STAND = '"stand:up" = "up"\n"stand:down" = "down"\n' + GATE;
+const CI = "`MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise run --continue-on-error check`";
 
 // The platform `o/shop` with the member `o/api`, and everything a run needs of T3, GitHub and the plugin. `check(args)`
 // runs the tool in the platform's checkout: its exit code, its lines by what they are about, and its errors.
@@ -27,8 +28,8 @@ const ready = (t) => {
     writeFileSync(path, text, { mode });
   };
   const at = (...parts) => join(dir, ...parts);
-  const shop = repo("shop", { files: { "t3.json": STAND, "engineering/platform.toml": mapOf("api"), "engineering/docs/platform/overview.md": "The shop calls the API.", "PRD.md": "# Shop\n" }, origin: true });
-  const api = repo("api", { files: { "t3.json": GATE, ".engineering-principles.toml": CONNECTED, "mise.toml": '[env]\nCI_BUDGET_SECONDS = "90"\n' }, origin: true });
+  const shop = repo("shop", { files: { "tasks.toml": STAND, "engineering/platform.toml": mapOf("api"), "engineering/docs/platform/overview.md": "The shop calls the API.", "PRD.md": "# Shop\n" }, origin: true });
+  const api = repo("api", { files: { "tasks.toml": GATE, ".engineering-principles.toml": CONNECTED, "mise.toml": MISE + '[env]\nCI_BUDGET_SECONDS = "90"\n' }, origin: true });
   write(at("bin/t3"), `#!/bin/sh
 test "$*" = "thread show --help" && echo --messages --json && exit
 test "$*" = "workflow store list program/p/ --json" && exec cat '${at("store")}'
@@ -104,8 +105,8 @@ test("a platform that is ready passes for an epic and a program, and each line s
   assert.equal(epic.ok.repositories, "api in local copies");
   assert.equal(epic.ok.overview, "engineering/docs/platform/");
   assert.equal(epic.ok["platform commit"], `${git(shop, "rev-parse", "HEAD")} in ${shop}`);
-  assert.equal(epic.ok["platform CI"], "`make check` within 300 seconds, one test within 20");
-  assert.equal(epic.ok["api CI"], "`true` within 90 seconds, one test within 20");
+  assert.equal(epic.ok["platform CI"], CI + " within 300 seconds, one test within 20");
+  assert.equal(epic.ok["api CI"], CI + " within 90 seconds, one test within 20");
   assert.equal(epic.ok["api commit"], `${git(api, "rev-parse", "HEAD")} in ${api}`);
   assert.deepEqual([epic.ok["platform in T3"], epic.ok["api in T3"]], ["registered", "registered"]);
   for (const name of ["platform", "api"]) assert.match(epic.ok[`${name} laws`], /accepts coder and utility/);
@@ -116,7 +117,7 @@ test("a platform that is ready passes for an epic and a program, and each line s
   assert.equal(epic.ok["trusted users"], "owner, from engineering/trusted-users.toml");
   const program = check(["--workflow", "program", "--goal", "PRD.md"]);
   assert.deepEqual([program.status, program.note, program.fail], [0, {}, {}]);
-  assert.deepEqual([program.ok.plan, program.ok.stand], ["the goal is PRD.md", "stack-up and stack-down"]);
+  assert.deepEqual([program.ok.plan, program.ok.stand], ["the goal is PRD.md", "stand:up and stand:down"]);
 });
 
 test("a fault of GitHub that passes fails no project", (t) => {
@@ -165,25 +166,25 @@ test("a review loop asks nothing of GitHub, and its check reads the checkout it 
     assert.equal(ok["platform checkout"], `clean, on ${cwd === api ? "main" : "feature"}`);
   }
   // The branch of the worktree has another gate than the main checkout.
-  commit(at("feature"), { "t3.json": '{"scripts":[]}' });
+  commit(at("feature"), { "tasks.toml": "" });
   assert.deepEqual([api, at("feature")].map((cwd) => Object.keys(check([], { cwd }).fail)), [[], ["platform CI"]]);
 });
 
 test("a review loop needs the committed CI command in its checkout, also behind a link and with the ends of lines that Git writes there", (t) => {
   const { api, check, commit, write } = ready(t);
-  rmSync(join(api, "t3.json"));
-  symlinkSync("./config.json", join(api, "t3.json"));
-  commit(api, { "config.json": `${GATE}\n`, ".gitattributes": "config.json text eol=crlf\n" });
-  rmSync(join(api, "config.json"));
-  git(api, "restore", "config.json");
-  assert.match(readFileSync(join(api, "config.json"), "utf8"), /\r\n$/);
+  rmSync(join(api, "tasks.toml"));
+  symlinkSync("./config.toml", join(api, "tasks.toml"));
+  commit(api, { "config.toml": `${GATE}\n`, ".gitattributes": "config.toml text eol=crlf\n" });
+  rmSync(join(api, "config.toml"));
+  git(api, "restore", "config.toml");
+  assert.match(readFileSync(join(api, "config.toml"), "utf8"), /\r\n$/);
   assert.deepEqual(check([], { cwd: api }).fail, {});
-  git(api, "update-index", "--assume-unchanged", "config.json");
-  write(join(api, "config.json"), '{"scripts":[{"name":"ci","command":"another"}]}');
+  git(api, "update-index", "--assume-unchanged", "config.toml");
+  write(join(api, "config.toml"), 'check = "another"');
   assert.equal(git(api, "status", "--porcelain"), "");
   const { status, fail } = check([], { cwd: api });
   assert.deepEqual([status, Object.keys(fail)], [1, ["platform CI"]]);
-  assert.match(fail["platform CI"], /Working files differ from \w+: \S+t3\.json/);
+  assert.match(fail["platform CI"], /Working files differ from \w+: \S+tasks\.toml/);
   // An epic works in new worktrees.
   assert.deepEqual(check(["--workflow", "epic"]).fail, {});
 });
@@ -221,7 +222,7 @@ test("a misspelled map fails instead of leaving one repository, for an epic and 
 
 test("a project that lacks things fails with a line for each and how to get it", (t) => {
   const { api, at, check, commit, shop, write } = ready(t);
-  commit(api, { "t3.json": '{"scripts":[]}' });
+  commit(api, { "tasks.toml": "" });
   write(at("registered"), `${shop}\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"READ"}');
   write(at("trusted"), 'GitHub = ["owner"]');
@@ -230,7 +231,7 @@ test("a project that lacks things fails with a line for each and how to get it",
   const { status, fail, ok, note } = check(["--workflow", "epic"]);
   assert.equal(status, 1);
   assert.deepEqual(Object.keys(fail), ["platform laws", "api CI", "api in T3", "api laws"]);
-  assert.match(fail["api CI"], /api\/t3\.json has no script named ci/);
+  assert.match(fail["api CI"], /api has no mise check task/);
   assert.ok(fail["api in T3"].endsWith(`register the project with: t3 project add '${api}'`));
   assert.match(fail["api laws"], /On the instance claudeAgent, Engineering Principles refuses a session with the preset coder in .*api at \w+: unknown preset/);
   // An epic without an issue reaches no GitHub.
@@ -265,12 +266,12 @@ test("a pre-push hook that refuses and a key that cannot seal stop a program, an
 test("the laws and limits are those of the commit a run starts from, and a passing copy of it is gone afterwards", (t) => {
   const { api, at, check, commit, refs, shop } = ready(t);
   for (const path of [shop, api]) git(path, "branch", "stable");
-  commit(api, { "mise.toml": '[env]\nCI_BUDGET_SECONDS = "45"\n' });
+  commit(api, { "mise.toml": MISE + '[env]\nCI_BUDGET_SECONDS = "45"\n' });
   const before = refs();
   const { ok, status } = check(["--workflow", "epic", "--base", "stable"]);
   assert.equal(status, 0);
   assert.match(ok["api CI"], /within 90 seconds/);
-  assert.match(readFileSync(at("asked"), "utf8"), /^utility \[env\]\nCI_BUDGET_SECONDS = "90"$/m);
+  assert.match(readFileSync(at("asked"), "utf8"), /^utility \[task_config\]\nincludes = \["tasks\.toml"\]\n\[env\]\nCI_BUDGET_SECONDS = "90"$/m);
   assert.doesNotMatch(readFileSync(at("asked"), "utf8"), /"45"/);
   assert.deepEqual(refs(), before);
 });
@@ -290,9 +291,9 @@ test("a program that goes on is checked at the commits its branches and records 
   git(shop, "branch", "program/p");
   git(at(), "clone", "-qb", "program/p", shop, at("elsewhere"));
   git(at("elsewhere"), "rm", "-q", "PRD.md");
-  const newest = commit(at("elsewhere"), { "t3.json": GATE });
+  const newest = commit(at("elsewhere"), { "tasks.toml": GATE });
   git(at("elsewhere"), "push", "-q", `${shop}.git`, "program/p");
-  commit(api, { "t3.json": '{"scripts":[]}' });
+  commit(api, { "tasks.toml": "" });
   const before = refs();
   const args = ["--workflow", "program", "--program", "p", "--goal", "PRD.md"];
   const { status, ok, note, fail } = check([...args, "--issue", issue.replace("shop", "Shop")]);
@@ -300,10 +301,10 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.equal(ok.program, `${issue} goes on, and an epic builds each milestone`);
   assert.equal(ok["platform commit"], `${newest} in ${shop}: program/p on origin, which is ahead of this clone`);
   assert.equal(ok["api commit"], `${started.api} in ${api}: the recorded start, without a branch program/p yet`);
-  assert.deepEqual([ok["platform CI"].split(" ")[0], ok["api CI"].split(" ")[0]], ["`true`", "`true`"]);
+  for (const name of ["platform", "api"]) assert.ok(ok[`${name} CI`].startsWith(CI));
   assert.match(ok.plan, /PRD\.md is gone at/);
   assert.match(check([...args.slice(0, -1), "./PRD.md", "--issue", issue]).ok.plan, /PRD\.md is gone at/);
-  assert.match(note.stand, /no stack-up/);
+  assert.match(note.stand, /no stand:up/);
   assert.equal(note.program, undefined);
   assert.deepEqual(refs(), before);
   // A T3 that can prove no record refuses to go on, as the run would.
@@ -363,7 +364,7 @@ test("a member without a local copy, a base a repository lacks and a tool that i
 test("what works with an effect is a note, and the run can start", (t) => {
   const { api, at, check, commit, shop, write } = ready(t);
   git(shop, "rm", "-qr", "engineering/docs");
-  commit(shop, { "t3.json": GATE });
+  commit(shop, { "tasks.toml": GATE });
   commit(api, { ".engineering-principles.toml": "" });
   write(at("codex"), '{"installed":[]}');
   rmSync(at("trusted"));
@@ -373,7 +374,7 @@ test("what works with an effect is a note, and the run can start", (t) => {
   assert.match(note.overview, /engineering\/docs\/platform\/ holds no page/);
   assert.match(note.api, /do not get the shared laws/);
   assert.match(note["api laws"], /not in the profile of codex: its sessions get no laws/);
-  assert.match(note.stand, /no stack-up/);
+  assert.match(note.stand, /no stand:up/);
   assert.match(note["trusted users"], /nobody can give a \/t3 command/);
   write(at(".config/engineering-principles/trusted-users.toml"), 'github = ["friend"]');
   assert.equal(check(["--workflow", "program"]).ok["trusted users"], "friend, from your own list");
@@ -395,7 +396,7 @@ test("the goal of a program is a committed file with text inside the repository,
   assert.equal(plan(join(shop, "docs/goal.md")), "the goal is docs/goal.md");
   for (const [goal, message] of [
     ["draft.md", /no file with text.*Commit the goal first/], ["blank.md", /no file with text/], ["alias.md", /regular file/],
-    ["../api/t3.json", /inside the repository/], ["ROADMAP.md", /needs a file of its own/],
+    ["../api/tasks.toml", /inside the repository/], ["ROADMAP.md", /needs a file of its own/],
   ]) assert.match(plan(goal), message);
   assert.equal(check(["--workflow", "program"]).ok.plan, "the goal is a text");
 });

@@ -205,10 +205,8 @@ test("a worktree that has no author for commits, though the main checkout has on
   writeFileSync(own, "[user]\n\tname = t\n\temail = t@example.org\n");
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[user]\n\tuseConfigOnly = true\n[includeIf "gitdir:${project}/.git"]\n\tpath = ${own}\n`);
   await hostOf([project], {}).run();
-  writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "setup", command: "exit 3", runOnWorktreeCreate: true }] }));
-  git(project, "add", "t3.json");
-  git(project, "commit", "-qm", "chore: set up");
-  add("mkdir", "rm");
+  useMise(project, '"worktree:setup" = "exit 3"');
+  add("mkdir", "rm", "mise");
   const make = () => worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run();
   await assert.rejects(make(), /Git has no author for commits in \S+epic-test/);
   // Nor does it count as set up once a person has given one and taken the lock away.

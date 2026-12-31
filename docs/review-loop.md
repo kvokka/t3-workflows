@@ -62,7 +62,7 @@ A new session costs less.
 ### Tests and checks
 
 After each handoff the workflow runs the [full checks](connect.md#give-a-project-its-checks) in the checkout.
-It reads the command and time limits at the coder's commit. A change to the task definitions or actions outside that
+It reads the command and time limits at the coder's commit. A change to the task definitions outside that
 commit fails CI. The workflow stops the command at the [time limit](connect.md#change-the-time-limits).
 A commit without a usable command or budget goes back to a coder without CI.
 

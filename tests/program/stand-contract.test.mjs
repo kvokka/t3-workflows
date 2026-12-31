@@ -1,21 +1,22 @@
-// What the workflow and a project's stack scripts owe each other. That is the environment they get, the resources they
+// What the workflow and a project's stand tasks owe each other. That is the environment they get, the resources they
 // find again under the same identity after a lost reply, and where all they print is kept.
 import assert from "node:assert/strict";
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { sandbox, useMise } from "../support/repos.mjs";
+import { sandbox, tasks } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
+const { scriptsIn } = await import("../../src/project/scripts.mjs");
 const { standUp, ran, stopStands, addresses } = await import("../../src/program/stack.mjs");
 
-// A product with these stack scripts. `start(id)` brings up the stand of the epic `id`, whose worktree is its own.
+// A product with these stand tasks. `start(id)` brings up the stand of the epic `id`, whose worktree is its own.
 const product = (t, scripts) => {
   const { dir, repo, cleanup } = sandbox("stand-contract");
   t.after(cleanup);
   records.clear();
   commands.on = null;
-  const root = repo("store", { files: { "t3.json": JSON.stringify({ scripts: Object.entries(scripts).map(([name, command]) => ({ name, command })) }) } });
+  const root = repo("store", { files: { "tasks.toml": tasks(scripts) } });
   const start = async (id) => {
     const branch = `epic/${id}`;
     const worktree = join(dir, "o", id);
@@ -23,13 +24,13 @@ const product = (t, scripts) => {
     const c = { setup: { places: { platform: worktree }, repos: {} }, run: { id }, heads: [], shows: [] };
     return standUp(c, { branch, repos: [{ repo: "platform", path: root, head: git(root, "rev-parse", branch) }] }, "1").run();
   };
-  return { dir, start, root };
+  return { dir, start };
 };
 const printedBy = (dir, id, file) => join(dir, ".t3/workflow-files", id, `stand-${id}/1`, file);
 
 // Every epic but `ready` needs an access of the owner first. The resource is made before that is found out.
 const RESOURCES = {
-  "stack-up": `set -eu
+  "stand:up": `set -eu
     test "$STAND_REPO_PLATFORM" = "$PWD"
     if ! test -f "$STAND_STATE/resource"; then
       mktemp "$HOME/$STAND_ID.XXXXXX" > "$STAND_STATE/resource"
@@ -38,9 +39,9 @@ const RESOURCES = {
     test -f "$(cat "$STAND_STATE/resource")"
     echo "https://$STAND_ID.example.org trial-login" > "$STAND_STATE/doors"
     cat "$STAND_STATE/doors"`,
-  "stack-e2e": 'test "$(cat "$STAND_STATE/doors")" = "https://$STAND_ID.example.org trial-login" && test -f "$(cat "$STAND_STATE/resource")"',
+  "stand:e2e": 'test "$(cat "$STAND_STATE/doors")" = "https://$STAND_ID.example.org trial-login" && test -f "$(cat "$STAND_STATE/resource")"',
   // It runs in a copy of the commit the stand started from.
-  "stack-down": `set -eu
+  "stand:down": `set -eu
     test "$STAND_REPO_PLATFORM" = "$PWD"
     if test -f "$STAND_STATE/resource"; then
       rm -f "$(cat "$STAND_STATE/resource")" "$STAND_STATE/resource" "$STAND_STATE/doors"
@@ -49,13 +50,17 @@ const RESOURCES = {
 const resources = (dir, id) => readdirSync(dir).filter((file) => file.startsWith(`${id}.`));
 
 // The project's script of the tests, run on the stand.
-const tested = (stand) => ran(stand, "stack-e2e", JSON.parse(readFileSync(join(stand.cwd, "t3.json"), "utf8")).scripts.find(({ name }) => name === "stack-e2e").command).run();
+const tested = async (stand) => ran(stand, "stack-e2e", (await scriptsIn(stand.cwd, stand.head, true))["stand:e2e"]).run();
 
 test("a start repeated after a lost reply finds its resource again, and the stand's login stays out of the journal and the log", async (t) => {
   const { dir, start } = product(t, RESOURCES);
   // A run cancelled during the start leaves half a stand: its record is there before the script runs.
-  commands.on = (_file, args, { env }) => {
-    if (args.includes(RESOURCES["stack-up"])) assert.ok(records.has(`stands/${env.STAND_ID}/${env.STAND_ID}`));
+  const starts = [];
+  commands.on = (file, args, { env }) => {
+    if (file === "sh" && args.some((arg) => arg.endsWith(" stand:up"))) {
+      assert.ok(records.has(`stands/${env.STAND_ID}/${env.STAND_ID}`));
+      starts.push(env.STAND_ID);
+    }
   };
   await Promise.all(["ready", "partial"].map(async (id) => {
     const first = await start(id);
@@ -76,6 +81,7 @@ test("a start repeated after a lost reply finds its resource again, and the stan
     assert.doesNotMatch(JSON.stringify(second.up), /trial-login/);
     assert.doesNotMatch(readFileSync(printedBy(dir, id, "stack-up.log"), "utf8"), /trial-login/);
   }));
+  assert.deepEqual(starts.sort(), ["partial", "partial", "ready", "ready"]);
 });
 
 test("an unavailable log directory neither skips the cleanup nor makes a successful stop look failed", async (t) => {
@@ -106,29 +112,37 @@ test("a stop repeated after a crash before its record was deleted ends clean and
   assert.equal((await tested(ready.stand)).code, 0);
 });
 
-test("the stack scripts get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows", async (t) => {
-  const { dir, start } = product(t, Object.fromEntries(["stack-build", "stack-up", "stack-e2e", "stack-down"].map((name) =>
-    [name, `env > "$HOME/${name}"${name === "stack-e2e" ? "; exit 3" : name === "stack-build" ? "; echo $GH_TOKEN | tee /dev/stderr" : ""}`])));
+test("the stand tasks get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows", async (t) => {
+  const names = ["stand:build", "stand:up", "stand:e2e", "stand:down"];
+  const { dir, start } = product(t, Object.fromEntries(names.map((name) =>
+    [name, `env > "$HOME/${name}"${name === "stand:e2e" ? "; exit 3" : name === "stand:build" ? "; echo $GH_TOKEN | tee /dev/stderr" : ""}`])));
   const server = { SERVER_ONLY: "server", GH_TOKEN: "synthetic-token", PATH: process.env.PATH, HOME: dir };
   t.mock.property(process, "env", server);
-  commands.on = (_file, args) => { assert.ok(!args.some((arg) => arg.includes(server.GH_TOKEN))); };
+  // Check the environment at the shell boundary. mise adds variables of its own before a task runs.
+  const sent = new Map();
+  commands.on = (file, args, { env }) => {
+    assert.ok(!args.some((arg) => arg.includes(server.GH_TOKEN)));
+    const task = file === "sh" && args.find((arg) => arg.includes("mise run "))?.match(/stand:\w+/)?.[0];
+    if (task) sent.set(task, Object.keys(env).sort());
+  };
   const { stand } = await start("bare");
   // What it prints goes to a file and to the journal, neither of which may hold the token.
   for (const end of ["out", "log"]) assert.match(readFileSync(printedBy(dir, "bare", `stack-build.${end}`), "utf8"), /\[secret\]\n$/);
   const failed = await tested(stand);
-  assert.equal(failed.said, "exited 3: Command failed (3)");
+  assert.match(failed.said, /^exited 3: .*task failed/);
   await stopStands("bare").run();
   const own = ["HOME", "PATH", "STAND_EVIDENCE", "STAND_ID", "STAND_REPO_PLATFORM", "STAND_STATE"];
-  for (const name of ["stack-build", "stack-up", "stack-e2e", "stack-down"]) {
+  for (const name of names) {
     const variables = Object.fromEntries(readFileSync(join(dir, name), "utf8").trim().split("\n").map((line) => line.split("=", 2)));
-    const given = Object.keys(variables).filter((key) => !["PWD", "OLDPWD", "SHLVL", "_"].includes(key)).sort(); // the shell's own
-    assert.deepEqual(given, name === "stack-build" ? ["GH_TOKEN", ...own] : own, name);
+    assert.deepEqual(sent.get(name), name === "stand:build" ? ["GH_TOKEN", ...own] : own, name);
+    assert.equal(variables.SERVER_ONLY, undefined);
+    assert.equal(variables.GH_TOKEN, name === "stand:build" ? server.GH_TOKEN : undefined);
     assert.equal(variables.STAND_ID, "bare");
   }
 });
 
 test("a line without a newline stays whole in the private file and bounded in the journal, and a file that cannot be replaced leaves it readable elsewhere", async (t) => {
-  const { dir, start } = product(t, { "stack-up": "true", "stack-down": "true", "stack-e2e": "head -c 1000000 /dev/zero | tr '\\0' x; printf end >&2" });
+  const { dir, start } = product(t, { "stand:up": "true", "stand:down": "true", "stand:e2e": "head -c 1000000 /dev/zero | tr '\\0' x; printf end >&2" });
   const { stand } = await start("ready");
   const result = await tested(stand);
   assert.equal(result.tail, "x".repeat(2997) + "end");
@@ -144,11 +158,10 @@ test("a line without a newline stays whole in the private file and bounded in th
 });
 
 test("mise starts a private stand and stops it from its original commit, including a partial start", async (t) => {
-  const { dir, start, root } = product(t, {});
-  useMise(root, `["stand:up"]
-run = 'echo trial-login; test "$STAND_ID" = ready || exit 75'
-["stand:down"]
-run = 'echo "$STAND_ID" >> "$HOME/stopped"'`);
+  const { dir, start } = product(t, {
+    "stand:up": 'echo trial-login; test "$STAND_ID" = ready || exit 75',
+    "stand:down": 'echo "$STAND_ID" >> "$HOME/stopped"',
+  });
   for (const id of ["ready", "partial"]) {
     const { up, stand } = await start(id);
     assert.equal(up.code, id === "ready" ? 0 : 75);

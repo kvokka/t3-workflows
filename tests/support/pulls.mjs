@@ -130,7 +130,7 @@ export const checkouts = (t, branch) => {
   T3.runs = () => Effect.succeed([]);
   const paths = {}, origins = {};
   for (const name of ["shop", "api", "unchanged"]) {
-    const path = repo(name, { origin: true, files: { "t3.json": GATE, "guide.md": "Export" } });
+    const path = repo(name, { origin: true, files: { "tasks.toml": GATE, "guide.md": "Export" } });
     git(path, "config", "push.followTags", "true");
     git(path, "tag", "-a", "demo", "-m", "local release");
     const key = name === "shop" ? "platform" : name;

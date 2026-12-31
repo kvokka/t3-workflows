@@ -92,7 +92,7 @@ const epic = async () => {
 test("each session of a loop gets the hints for what came up since the one before, nothing of the CI's output is stored with them, and a replay repeats the briefs", async () => {
   const mark = "private-diagnostic";
   write("check.sh", `test -e ledger.ts || { echo currency; echo "error: fixtures ${mark}"; exit 1; }`);
-  write("t3.json", '{"scripts":[{"name":"ci","command":"sh check.sh"}]}');
+  write("tasks.toml", 'check = "sh check.sh"');
   commit("add the checks");
   await shared(offers);
   const saved = replay();

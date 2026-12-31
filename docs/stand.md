@@ -11,7 +11,7 @@ A stand runs the whole system from the worktrees of one milestone. When the plan
 actions or end-to-end tests, the [program](program.md) starts a stand after the build passes. It also starts one
 to show you a milestone before you decide about it. `review-loop` and `epic` never start a stand.
 
-In the platform repository, add the following pair to the [mise tasks](connect.md#give-a-project-its-checks).
+Add the [mise tasks](connect.md#give-a-project-its-checks) to `tasks.toml` in the platform repository.
 For a product with one repository, use that repository. Replace the paths with your scripts.
 
 ```toml
@@ -20,53 +20,45 @@ run = "./scripts/start.sh"
 
 ["stand:down"]
 run = "./scripts/stop.sh"
+
+["stand:build"]
+run = "./scripts/request-build.sh"
+
+["stand:e2e"]
+run = "./scripts/test.sh"
 ```
 
-In reports and file names, `stack-up` means `stand:up` and `stack-down` means `stand:down`.
-Without mise, define both as actions in `t3.json` instead. If you keep actions for import into T3 Code, point
-them to `mise run stand:up` and `mise run stand:down`. A partial pair or conflicting commands stop the run.
+Define `stand:up` and `stand:down` together. Omit the last two tasks unless the project needs them.
 
-Use `t3.json` for a separate build request or a runner that accepts a selection of end-to-end tests.
-Add the actions you need to `scripts`.
-
-```json
-{
-  "scripts": [
-    { "name": "stack-build", "command": "./scripts/stack-build.sh" },
-    { "name": "stack-e2e", "command": "bun run test:e2e" }
-  ]
-}
-```
-
-| Script | Task | Without it |
+| Task | Purpose | Without it |
 | --- | --- | --- |
-| `stack-up` | Start the system, print how to reach it and return | The milestone counts as not checked |
-| `stack-down` | Remove everything `stack-up` created | A run refuses the file: `stack-up and stack-down must be defined together` |
-| `stack-build` | Request images or packages from a build service | The stand starts without a request |
-| `stack-e2e` | Run end-to-end tests on the running stand | A milestone with tests to run counts as not checked |
+| `stand:up` | Start the system, print how to reach it and return | The milestone counts as not checked |
+| `stand:down` | Remove everything `stand:up` created | A run refuses an incomplete pair |
+| `stand:build` | Request images or packages from a build service | The stand starts without a request |
+| `stand:e2e` | Run end-to-end tests on the running stand | A milestone with tests to run counts as not checked |
 
-Leave `runOnWorktreeCreate` out of these scripts. The program takes them from the commit that the build left, so
-the first milestone can write them. It stops the stand with the `stack-down` of the commit that started it.
+The first milestone can add these tasks. The program stops the stand with the task from the commit that started it.
+Reports and log files use `stack-` in place of `stand:`, as in `stack-up.out`.
 
 ```mermaid
 sequenceDiagram
   participant P as Program
   participant S as Scripts
-  P->>S: stack-build
-  P->>S: stack-up
+  P->>S: stand:build
+  P->>S: stand:up
   S-->>P: addresses and credentials
   opt the plan names tests to run
-    P->>S: stack-e2e
+    P->>S: stand:e2e
   end
   opt the plan lists user actions
     P->>P: a QA session uses the stand
   end
-  P->>S: stack-down
+  P->>S: stand:down
 ```
 
 ## Variables
 
-The scripts start in the program's worktree of the platform, on the branch of the milestone. `stack-down`
+The scripts start in the program's worktree of the platform, on the branch of the milestone. `stand:down`
 [runs elsewhere](#stop-the-stand). From the T3 server's own environment they get `PATH`, `HOME`, `USER`, `LOGNAME`,
 `SHELL`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, `DOCKER_HOST`, and `XDG_RUNTIME_DIR`. The program drops all others and adds
 these:
@@ -76,11 +68,11 @@ these:
 | `STAND_ID` | The ID of the epic that built the milestone, such as `4f0c9a1e`. If a review loop built it, `<program>-m<n>`, or `<program>-m<n>-2` in the second attempt |
 | `STAND_REPO_PLATFORM` | The worktree of the platform repository |
 | `STAND_REPO_<NAME>` | The worktree of each member. The name `web-app` gives `STAND_REPO_WEB_APP` |
-| `STAND_STATE` | A private directory that `stack-up`, `stack-e2e` and `stack-down` share |
+| `STAND_STATE` | A private directory that `stand:up`, `stand:e2e` and `stand:down` share |
 | `STAND_EVIDENCE` | The directory for evidence. The captures of QA go to GitHub from here |
 
-`stack-build` also gets `GITHUB_TOKEN` and `GH_TOKEN` if the server has them. Load any other secret in the script that
-needs it. Services that `stack-up` starts inherit its environment.
+`stand:build` also gets `GITHUB_TOKEN` and `GH_TOKEN` if the server has them. Load any other secret in the script that
+needs it. Services that `stand:up` starts inherit its environment.
 
 ## Start the stand
 
@@ -104,7 +96,7 @@ echo "Sign in as octocat with the password demo"
   that this output leaves out. The program keeps the text out of T3's journal and GitHub. When it asks you about a
   milestone, the question in T3 gives the command that shows it.
 - **Write the log to standard error.** Its last 3,000 characters appear in T3. Keep credentials out of it.
-- **Accept a repeated start.** After a lost reply the program runs `stack-up` again with the same `STAND_ID` and
+- **Accept a repeated start.** After a lost reply the program runs `stand:up` again with the same `STAND_ID` and
   `STAND_STATE`. Reuse what the first start created.
 - **Leave the worktrees clean.** Write to `STAND_STATE`, to `STAND_EVIDENCE` or to a path Git ignores.
 
@@ -112,22 +104,23 @@ QA opens a web page in the browser of T3 on the server. When QA reports a browse
 T3's guide on [remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) says. A container
 often needs `T3CODE_SERVER_BROWSER_SANDBOX=0` in the environment of the server.
 
-When `stack-up` fails, the program stops the stand and starts a review loop in the platform repository. That loop
+When `stand:up` fails, the program stops the stand and starts a review loop in the platform repository. That loop
 writes a test that reproduces the failure, then repairs the cause. The program starts the stand once more from the
 repaired commit. If that start fails too, it [builds the milestone again](program.md#check-a-milestone).
 
 ## Request builds
 
-`stack-build` asks a build service for what the stand needs, such as images of the commits in the
-worktrees, and returns at once. Let `stack-up` wait for the results.
+`stand:build` asks a build service for what the stand needs, such as images of the commits in the
+worktrees, and returns at once. Let `stand:up` wait for the results.
 
 Skip finished and pending builds: the program calls the script before each start, and again after a loop
 moves the platform's commit. When a request fails or times out, the program reports it and starts the stand anyway.
 
 ## Run end-to-end tests
 
-The program appends the names of the requested tests to the command, each as one argument. Without arguments,
-run every test. In a `package.json` script, end the command with `--` as in the example.
+The program runs `mise run --quiet stand:e2e --` with each requested name as one argument. Without names,
+run the full suite. Fail if a name doesn't match a test or the selection contains no tests. The separator keeps
+names such as `--help` and `:::` out of the options and task list of mise.
 
 - Test the stand with this `STAND_ID`. Read its address from `STAND_STATE`.
 - Exit with a nonzero code when a test fails. Print the action, the expected result, and the actual result.
@@ -140,7 +133,7 @@ tests changed. The program then pauses. [Cancel it and go on](program.md#go-on-w
 
 ## Ask for a missing prerequisite
 
-Exit 75 from `stack-build`, `stack-up` or `stack-e2e` to report something no code change can supply, such as access to
+Exit 75 from `stand:build`, `stand:up` or `stand:e2e` to report something no code change can supply, such as access to
 a service or a tool on the host. End standard error with the missing item, the page or command that provides it, and
 the steps. Leave secrets out.
 
@@ -160,9 +153,9 @@ question again.
 
 ## Stop the stand
 
-`stack-down` runs in a temporary checkout of the commit that the stand started from. `STAND_REPO_PLATFORM` names that
+`stand:down` runs in a temporary checkout of the commit that the stand started from. `STAND_REPO_PLATFORM` names that
 checkout. It lacks files that Git ignores, such as installed packages. The other variables
-have the values that `stack-up` got.
+have the values that `stand:up` got.
 
 ```sh
 #!/bin/sh
@@ -170,11 +163,11 @@ set -eu
 docker compose --project-name "$STAND_ID" down --volumes >&2
 ```
 
-- Remove everything `stack-up` created, also after a partial start.
+- Remove everything `stand:up` created, also after a partial start.
 - Exit 0 when nothing remains, also on a repeated stop. Exit with another code when something does.
 - Touch resources of this `STAND_ID` alone.
 
-After a failure the program runs `stack-down` once more. After a second failure it pauses before any merge, new build or
+After a failure the program runs `stand:down` once more. After a second failure it pauses before any merge, new build or
 next milestone. Fix the cause, then [resume the run](follow.md#states). The program reserves its worktrees until a stop
 succeeds, also after you cancel it.
 
@@ -182,7 +175,7 @@ succeeds, also after you cancel it.
 
 | What | Limit | Effect |
 | --- | --- | --- |
-| Time of a script | 1 hour | The program stops the script and every process in its group. After a timed-out `stack-up` or `stack-e2e` the milestone counts as not checked |
+| Time of a script | 1 hour | The program stops the script and every process in its group. After a timed-out `stand:up` or `stand:e2e` the milestone counts as not checked |
 | Output of a script | 64 MiB | The program counts the script as failed |
 | A file of evidence | 500 KiB | QA submits a smaller capture |
 

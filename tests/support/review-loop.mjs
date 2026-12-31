@@ -8,25 +8,25 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach } from "node:test";
 import { keepSettings } from "./records.mjs";
-import { sandbox } from "./repos.mjs";
+import { GATE, sandbox, tasks } from "./repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStep, git, records, threadShow, validate } from "./runtime.mjs";
 
 const { ciOfProject, gateOf } = await import("../../src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("loop");
 after(cleanup);
 process.env.TMPDIR = root;
-const project = repo("paint");
+const project = repo("paint", { files: { "tasks.toml": GATE } });
 const owner = { answers: [] }; // what the owner answers, in order
 beforeEach(() => {
   records.clear();
   commands.threads = {};
   owner.answers = [];
 });
-let previous;
+let previous = "true";
 const writeGate = (command) => {
   if (command === previous) return;
-  writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
-  git(project, "add", "t3.json");
+  writeFileSync(join(project, "tasks.toml"), tasks({ check: command }));
+  git(project, "add", "tasks.toml");
   git(project, "commit", "-qm", "test: update gate");
   previous = command;
 };
@@ -37,7 +37,7 @@ const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
 const clean = { branch: "main", head: "h", dirty: 0 };
-const green = { ...clean, left: clean, ci: "check", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "" };
+const green = { ...clean, left: clean, ci: await ciOfProject(project, "HEAD").run(), stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "" };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
 const moved = { ...clean, head: "new" };
@@ -98,7 +98,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name.endsWith("/left")) return Effect.succeed(clean);
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|tree|gate-tree)-/.test(name)) return Effect.succeed(stands = clean);
-  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
+  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? green.ci });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
 });
@@ -137,9 +137,9 @@ T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   }
   return { outcome: "done", value: session.at(-1) };
 });
-// Engineering Principles is not installed. The only other command of a run is the read of its tree.
+// Let the check for mise run. Engineering Principles is absent. Play the state of the checkout.
 commands.on = (file, args, opts) => {
-  if (file === "claude" || threadShow(file, args)) return;
+  if (file === "mise" || file === "claude" || threadShow(file, args)) return;
   assert.equal(file, "git");
   assert.equal(opts.cwd, project);
   assert.ok(args.includes("--porcelain=v2"));
@@ -151,7 +151,7 @@ const { Kept, keptKey } = await import("../../src/loop/continue.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
 const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git"), at: clean };
 const run = (agents, results = {}, input = {}) => {
-  writeGate("check");
+  writeGate("true");
   briefs = {};
   calls = [];
   corrections = [];

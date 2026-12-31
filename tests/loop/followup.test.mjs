@@ -10,7 +10,7 @@ import { commands, fakeAgent, fakeStep, git, records, validate } from "../suppor
 const { dir: tmp, repo, cleanup } = sandbox("loop-follow");
 after(cleanup);
 process.env.TMPDIR = tmp;
-const project = repo("web", { files: { "t3.json": GATE } });
+const project = repo("web", { files: { "tasks.toml": GATE } });
 const issue = "https://github.com/o/web/issues/1";
 const hub = fakeGitHub("https://github.com/o/web");
 commands.runs.issue = { steps: [] };

@@ -5,7 +5,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { stopEach } from "../support/person.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, tasks } from "../support/repos.mjs";
 import { git, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("stopped");
@@ -26,7 +26,7 @@ const coders = [
 ];
 
 test("a loop goes on without a question after a stop at each step", async (t) => {
-  const project = repo("shop", { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: CI }] }) } });
+  const project = repo("shop", { files: { "tasks.toml": tasks({ check: CI }) } });
   const history = replay();
   T3.agent = history.agent((name) => {
     const [role, n] = name.split("-");
@@ -41,7 +41,7 @@ test("a loop goes on without a question after a stop at each step", async (t) =>
 test("a loop reviews no commit whose CI passed only beside the draft of a cut attempt, though T3 loses that result as well", async (t) => {
   // The CI passes on its own from the second attempt on.
   const ci = 'if test -e draft; then rm draft; touch "$HOME/passed"; elif ! test -e "$HOME/passed"; then echo half >draft; exit 137; fi';
-  const project = repo("paint", { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: ci }] }) } });
+  const project = repo("paint", { files: { "tasks.toml": tasks({ check: ci }) } });
   const history = replay();
   const sessions = [];
   T3.agent = history.agent((name) => {

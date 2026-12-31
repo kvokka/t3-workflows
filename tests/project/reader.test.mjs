@@ -101,8 +101,8 @@ test("only the instances that the reading roles of a workflow run on are asked",
 test("a run whose reviews could write ends before its first session, and says so", async () => {
   T3.agent = fakeAgent((name) => assert.fail(`started ${name}`));
   commands.hooks = [];
-  const shop = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
-  repo("api", { files: { "t3.json": GATE }, origin: true });
+  const shop = repo("shop", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  repo("api", { files: { "tasks.toml": GATE }, origin: true });
   await assert.rejects(epic.body({ project: shop, task: "Export" }, { id: "guard-epic" }).run(), /codex could write in a session that only reads/);
   const roles = { reviewer: { client: "codex", model: "gpt-6.3-astra" } };
   await assert.rejects(loop.body({ project: shop, task: "Export", roles }, { id: "guard-loop" }).run(), /codex could write in a session that only reads/);

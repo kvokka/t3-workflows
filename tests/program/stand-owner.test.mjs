@@ -36,7 +36,7 @@ for (const failed of ["e2e-write-1", "e2e-fix-1-1", "stand-fix-1-1"]) {
     const before = s.merged();
     const pending = join(s.root, "pending");
     s.loops = { "e2e-write-1": () => true, [failed]: () => (writeFileSync(pending, "work"), false) };
-    const at = s.milestone(1, all, { ...UP, "stack-up": failed === "stand-fix-1-1" ? "false" : "true", "stack-e2e": "false" });
+    const at = s.milestone(1, all, { ...UP, "stand:up": failed === "stand-fix-1-1" ? "false" : "true", "stand:e2e": "false" });
     const end = await s.check(at);
     assert.equal(end.stored.disposition, "stopped");
     assert.ok(end.shown);
@@ -55,7 +55,7 @@ for (const failed of ["e2e-write-1", "e2e-fix-1-1", "stand-fix-1-1"]) {
 test("a milestone whose repair wrote the commits of its tests anew and stopped goes to the owner, who can drop it", async (t) => {
   const s = stand(t);
   s.loops = { "e2e-write-1": () => (s.commit("tests.js", "one"), true), "e2e-fix-1-1": () => (s.git("commit", "-q", "--amend", "-m", "test: another one"), false) };
-  const at = s.milestone(1, all, { ...UP, "stack-e2e": "false" });
+  const at = s.milestone(1, all, { ...UP, "stand:e2e": "false" });
   const end = await s.check(at);
   assert.deepEqual([end.stored.disposition, end.stored.repos[0].head], ["stopped", s.git("rev-parse", "HEAD")]);
   assert.equal((await s.settle(at, end, (spec) => (assert.ok(choices(spec).includes("drop")), "drop"))).choice, "drop");
@@ -64,7 +64,7 @@ test("a milestone whose repair wrote the commits of its tests anew and stopped g
 
 for (const [what, file, text, says] of [
   ["a map that nobody can read", "engineering/platform.toml", "[repos", /platform\.toml/],
-  ["no CI script", "t3.json", '{"scripts":[]}', /\bci\b/],
+  ["no check task", "tasks.toml", "", /check task/],
 ]) test(`a milestone that passed and leaves ${what} is never offered for merge`, async (t) => {
   const s = stand(t);
   const before = s.merged();
@@ -82,7 +82,7 @@ for (const [what, file, text, says] of [
 
 test("a milestone that begins to ignore the output of its own stand is merged without a question, and the output stays", async (t) => {
   const s = stand(t);
-  const at = s.milestone(1, { qa: scenarios }, { ...UP, "stack-up": "mkdir -p dist && echo built >dist/output" });
+  const at = s.milestone(1, { qa: scenarios }, { ...UP, "stand:up": "mkdir -p dist && echo built >dist/output" });
   at.stored.repos[0].head = s.commit(".gitignore", "dist/\n");
   assert.equal((await s.settle(at, await s.check(at))).choice, "merge");
   assert.deepEqual([s.git("branch", "--show-current"), s.merged(), readFileSync(join(s.root, "dist/output"), "utf8")], [PROGRAM, at.stored.repos[0].head, "built\n"]);
@@ -109,8 +109,8 @@ const lacking = (t, script, plan = all) => {
   const ready = join(s.dir, "ready");
   const needs = "Grant test access at https://example.org/settings";
   s.loops = { "e2e-write-1": () => true };
-  const at = s.milestone(1, plan, { ...UP, "stack-build": "exit 1", "stack-up": "echo private-login", "stack-e2e": "true",
-    [script]: `test -e '${ready}' || { echo '${needs}' >&2; exit 75; }` });
+  const at = s.milestone(1, plan, { ...UP, "stand:build": "exit 1", "stand:up": "echo private-login", "stand:e2e": "true",
+    [script.replace("stack-", "stand:")]: `test -e '${ready}' || { echo '${needs}' >&2; exit 75; }` });
   const before = s.merged();
   const ask = async (end, choice, round = 0) => {
     let asked = 0;
@@ -233,11 +233,11 @@ test("a build that stopped with commits that no milestone can start from goes on
     const s = stand(t, { members });
     const at = s.milestone(1, {});
     at.stored.disposition = "stopped";
-    at.stored.repos[0].head = s.commit("t3.json", '{"scripts":[]}');
+    at.stored.repos[0].head = s.commit("tasks.toml", "");
     const end = await s.check(at);
     assert.equal((await s.settle(at, end, (spec) => (assert.deepEqual(choices(spec), ["again", "drop", "stop"]), "again"))).choice, "again");
     s.restart();
-    const mended = s.commit("t3.json", GATE);
+    const mended = s.commit("tasks.toml", GATE);
     const again = await s.check({ c: at.c, stored: end.stored }, undefined, end.next);
     assert.deepEqual([again.stored.disposition, again.stored.repos[0].head], ["stopped", mended]);
     s.restart();
@@ -256,21 +256,21 @@ test("a repair after the word of the owner that lacks something waits for the re
   const at = s.milestone(2, all);
   s.loops = { "e2e-write-2": () => (s.commit("tests.js", "one"), true) };
   const end = await s.check(at);
-  assert.match(end.blocked, /no script `stack-up`/);
+  assert.match(end.blocked, /no task `stand:up`/);
   s.restart();
-  const scripts = { ci: "true", "stack-up": "true", "stack-e2e": "true" };
+  const scripts = { check: "true", "stand:up": "true", "stand:e2e": "true" };
   s.scripts(scripts);
   const again = () => (s.restart(), s.check({ c: at.c, stored: end.stored }, undefined, end.next));
-  await assert.rejects(again(), /The program can't take milestone\/p-m2: .*stack-up and stack-down must be defined together\. Commit there what it lacks/);
-  s.scripts({ ...scripts, "stack-down": "true" });
+  await assert.rejects(again(), /The program can't take milestone\/p-m2: .*stand:up and stand:down must be defined together\. Commit there what it lacks/);
+  s.scripts({ ...scripts, "stand:down": "true" });
   const { failed, blocked, stored } = await again();
   assert.deepEqual([failed, blocked, stored.repos[0].head], [false, null, s.git("rev-parse", "HEAD")]);
 });
 
 test("a prerequisite that commits without a CI command lack too is no question with a retry", async (t) => {
   const s = stand(t);
-  const at = s.milestone(1, all, { ...UP, "stack-up": "exit 75" });
-  s.loops = { "e2e-write-1": () => (s.scripts({ ...UP, "stack-up": "exit 75" }), true) };
+  const at = s.milestone(1, all, { ...UP, "stand:up": "exit 75" });
+  s.loops = { "e2e-write-1": () => (s.scripts({ ...UP, "stand:up": "exit 75" }), true) };
   const end = await s.check(at);
   const settled = await s.settle(at, end, (spec) => {
     assert.deepEqual(choices(spec), ["again", "drop", "stop"]);
@@ -328,7 +328,7 @@ for (const choice of ["drop", "merge"]) {
     const s = stand(t);
     const program = s.merged();
     const calls = join(s.dir, "calls");
-    const at = s.milestone(1, { qa: scenarios }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
+    const at = s.milestone(1, { qa: scenarios }, { "stand:up": `echo up >> '${calls}'`, "stand:down": `echo down >> '${calls}'; exit 3` });
     at.c.input.autoMerge = choice === "merge";
     const end = await s.check(at);
     await assert.rejects(s.settle(at, end, choice === "drop" ? () => "drop" : undefined), /did not stop: .* exited 3/);
@@ -342,7 +342,7 @@ for (const choice of ["drop", "merge"]) {
 
 // Milestone `n` checked with these checks of QA, and settled.
 const settled = async (s, n, checks, answer, { plan = { qa: scenarios }, scripts = UP, rest = "a part" } = {}) => {
-  const at = s.milestone(n, plan, { ...scripts, "stack-e2e": "true" });
+  const at = s.milestone(n, plan, { ...scripts, "stand:e2e": "true" });
   at.stored.rest = rest;
   s.qa = checks;
   const end = await s.check(at);
@@ -355,7 +355,7 @@ test("the first milestone that falls on its stand is merged unasked, with what i
   s.hub.issue(`${URL}/issues/2`, { parent: ISSUE, viewerDidAuthor: true, body: "<!-- t3 program p m1 -->", state: "CLOSED", stateReason: "NOT_PLANNED" });
   const once = join(s.dir, "once");
   const { at, end, issue, choice, report } = await settled(s, 2, states("fail"), undefined,
-    { scripts: { ...UP, "stack-down": `test -e '${once}' || { touch '${once}'; exit 3; }` } });
+    { scripts: { ...UP, "stand:down": `test -e '${once}' || { touch '${once}'; exit 3; }` } });
   for (const place of [`${PROGRAM}..HEAD`, s.root, s.repos.api]) assert.ok(s.briefs["qa-2-1"].includes(place), place);
   assert.equal(choice, "merge");
   for (const { path, head } of at.stored.repos)
@@ -447,7 +447,7 @@ test("a drop goes on after the commit that its error asks for, which stays on th
   assert.deepEqual([s.git("branch", "--show-current"), s.git("show", "stash^3:draft.txt"), s.git("show", `${at.stored.branch}:.gitattributes`)], [PROGRAM, "work", "*.txt text eol=lf"]);
 });
 
-for (const place of ["part", "t3.json"]) test(`a drop waits on the milestone's branch while another repository lies at ${place} in its worktree, which no stash takes`, async (t) => {
+for (const place of ["part", "tasks.toml"]) test(`a drop waits on the milestone's branch while another repository lies at ${place} in its worktree, which no stash takes`, async (t) => {
   const s = stand(t);
   const at = s.milestone(1, all, UP);
   const part = join(s.root, place);
@@ -459,7 +459,7 @@ for (const place of ["part", "t3.json"]) test(`a drop waits on the milestone's b
     return false;
   };
   const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
-  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /No stash can keep (?:part|t3\.json) in \S+ and bring it back, since .*\. Move it away, then resume the run/);
+  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /No stash can keep (?:part|tasks\.toml) in \S+ and bring it back, since .*\. Move it away, then resume the run/);
   assert.equal(s.git("branch", "--show-current"), at.stored.branch);
   assert.equal(readFileSync(join(part, "pending"), "utf8"), "work");
   renameSync(part, join(s.dir, "moved"));

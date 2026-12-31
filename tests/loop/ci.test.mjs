@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, u
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
-import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
+import { CRASH, MISE, provenTo, sandbox, tasks } from "../support/repos.mjs";
 import { commands, records, replay } from "../support/runtime.mjs";
 
 const { runFiles } = await import("../../src/engine/files.mjs");
@@ -25,7 +25,7 @@ process.env.PATH = `${root}:${path}`;
 let worktree, options, made = 0; // the repository of the test, on the branch `main`
 beforeEach(() => {
   records.clear();
-  worktree = repo(`paint-${++made}`, { files: { fixture: "baseline" } });
+  worktree = repo(`paint-${++made}`, { files: { fixture: "baseline", "mise.toml": MISE } });
   options = { logs: join(root, "logs"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "paint" };
 });
 const git = (...args) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim();
@@ -36,14 +36,10 @@ const tool = (t, name, body) => {
   writeFileSync(join(root, name), "#!/bin/sh\n" + body, { mode: 0o755 });
   t.after(() => rmSync(join(root, name)));
 };
-const commitGate = (source) => {
-  write("t3.json", typeof source === "string" ? source : JSON.stringify({ scripts: source }));
-  git("add", "t3.json");
-  git("commit", "-qm", "test: configure scripts");
-};
-const gateOf = (source) => {
-  commitGate(source);
-  return ciOfProject(worktree, head()).run();
+const commitGate = (command) => {
+  write("tasks.toml", tasks({ check: command }));
+  git("add", "tasks.toml");
+  git("commit", "-qm", "test: configure the check task");
 };
 let round = 0; // each is another script of the run
 const ciWith = (ci) => ciOf(++round, { ...options, ci }).run();
@@ -63,20 +59,23 @@ test("the budgets of a loop come from the mise.toml of its commit, and one that 
   await assert.rejects(budgets("[env\n"), /mise\.toml does not parse/);
 });
 
-test("the gate of a project is its one committed script named ci, with a command and no run on worktree creation", async () => {
-  await assert.rejects(gateOf([]), /no script named ci.*pass "ci"/);
-  await assert.rejects(gateOf("{"), /No CI command.*JSON.*pass "ci"/);
-  const gate = { name: "ci", command: "make check" };
-  assert.equal(await gateOf([gate]), "make check");
-  for (const scripts of [
-    [gate, gate], [{ ...gate, command: "  " }], [{ ...gate, runOnWorktreeCreate: true }], [{ ...gate, runOnWorktreeCreate: "false" }],
-  ]) await assert.rejects(gateOf(scripts), /duplicate script|nonblank command|worktree creation|boolean/);
+test("a missing, malformed or empty check gives the standalone caller a repair and an override", async () => {
+  for (const [source, why] of [
+    ['test = "true"', /no mise check task.*pass "ci"/],
+    ["[check", /No CI command.*TOML.*pass "ci"/],
+    [tasks({ check: " " }), /check needs a command.*pass "ci"/],
+  ]) {
+    write("tasks.toml", source);
+    git("add", "tasks.toml");
+    git("commit", "-qm", "test: break the check task");
+    await assert.rejects(ciOfProject(worktree, head()).run(), why);
+  }
 });
 
 test("a gate that differs in the working files from the tested head is refused", async () => {
-  commitGate([{ name: "ci", command: "make check" }]);
-  write("t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "true" }] }));
-  await assert.rejects(ciOfProject(worktree, head()).run(), /Working files differ.*t3.json\)\. Restore that file\.$/);
+  commitGate("make check");
+  write("tasks.toml", tasks({ check: "true" }));
+  await assert.rejects(ciOfProject(worktree, head()).run(), /Working files differ.*tasks\.toml\)\. Restore that file\.$/);
 });
 
 test("CI on a clean commit keeps its branch, head and log, and a log that is gone is reported as unreadable", async (t) => {
@@ -213,7 +212,7 @@ const program = "program/a";
 test("the last CI of an epic and of a program begins only in the clean checkout at the commit it is for, whenever a person writes there", async (t) => {
   t.after(() => { commands.on = null; });
   git("switch", "-qc", program);
-  commitGate([{ name: "ci", command: "printf generated > fixture" }]);
+  commitGate("printf generated > fixture");
   provenTo(worktree, program);
   const at = head();
   const gates = {
@@ -226,7 +225,7 @@ test("the last CI of an epic and of a program begins only in the clean checkout 
     for (let moment = 1; ; moment++) {
       let moments = 0, written = false, ran = false;
       commands.on = (file, args) => {
-        const script = args.includes("printf generated > fixture");
+        const script = args.some((arg) => arg.endsWith("mise run --continue-on-error check"));
         if (!(file === "git" && args.includes("--porcelain=v2")) && !script) return;
         // Whoever writes after the script has a file of their own there, and the run says so.
         if (++moments === moment && !ran) write("fixture", "mine"), written = true;
@@ -246,9 +245,9 @@ test("the last CI of an epic and of a program begins only in the clean checkout 
 
 test("the last CI has the time that its commit gives", async () => {
   git("switch", "-qc", program);
-  write("mise.toml", "[env]\nCI_BUDGET_SECONDS = 1\n");
+  write("mise.toml", MISE + "[env]\nCI_BUDGET_SECONDS = 1\n");
   git("add", "mise.toml");
-  commitGate([{ name: "ci", command: "sleep 9" }]);
+  commitGate("sleep 9");
   provenTo(worktree, program);
   const began = Date.now();
   const { failed } = await recheck({ id: "timed" }, program, { repo: "platform", worktree, head: head(), creator: program }).run();
@@ -259,7 +258,7 @@ test("the last CI has the time that its commit gives", async () => {
 test("a change that somebody made after the last CI of an epic and of a program goes away by the advice of its error, and no run takes it for its own", async (t) => {
   t.after(() => { commands.on = null; });
   git("switch", "-qc", program);
-  commitGate([{ name: "ci", command: "true" }]);
+  commitGate("true");
   provenTo(worktree, program);
   const at = head();
   const gates = {
@@ -298,7 +297,7 @@ test("a change that somebody made after the last CI of an epic and of a program 
 test("the last CI of an epic and of a program runs once, also where the server had gone before its end, and what it left is its own", async () => {
   git("switch", "-qc", program);
   const runs = join(root, "last-runs");
-  commitGate([{ name: "ci", command: `echo run >>'${runs}'; echo report >report; test "$(grep -c '' '${runs}')" -gt 1 || exit 42` }]);
+  commitGate(`echo run >>'${runs}'; echo report >report; test "$(grep -c '' '${runs}')" -gt 1 || exit 42`);
   provenTo(worktree, program);
   const at = head();
   const gates = {
@@ -330,7 +329,7 @@ test("the last CI of an epic and of a program runs once, also where the server h
 test("the last CI that a lost server had left at work is waited for, and what it leaves is its own", async () => {
   git("switch", "-qc", program);
   const [runs, over] = ["still-runs", "still-over"].map((name) => join(root, name));
-  commitGate([{ name: "ci", command: `echo run >>'${runs}'; echo half >report; while ! test -e '${over}'; do sleep .02; done` }]);
+  commitGate(`echo run >>'${runs}'; echo half >report; while ! test -e '${over}'; do sleep .02; done`);
   provenTo(worktree, program);
   const gate = () => recheck({ id: "still" }, program, { repo: "platform", worktree, head: head(), creator: program }).run().then(({ failed, left }) => [failed, left.dirty]);
   const first = gate();
@@ -344,7 +343,7 @@ test("the last CI that a lost server had left at work is waited for, and what it
 
 test("a script that never began, as the store or its shell failed, says nothing about the files that are there later", async (t) => {
   git("switch", "-qc", program);
-  commitGate([{ name: "ci", command: "echo generated > output" }]);
+  commitGate("echo generated > output");
   const at = await tree(worktree).run();
   const ci = () => ciOf(1, { ...options, setup: { worktree, branch: program }, at, project: true }).run();
   const { set } = records;
@@ -368,7 +367,7 @@ test("a script that never began, as the store or its shell failed, says nothing 
 test("no script begins in another worktree that took the place of its own while it waited for its turn", async (t) => {
   t.after(() => { commands.on = null; });
   git("switch", "-qc", program);
-  commitGate([{ name: "ci", command: "touch ../ran" }]);
+  commitGate("touch ../ran");
   provenTo(worktree, program);
   const at = await tree(worktree).run();
   for (const run of [
@@ -376,7 +375,7 @@ test("no script begins in another worktree that took the place of its own while 
     () => ciOf(60, { ...options, setup: { worktree, branch: program, creator: program }, at, ci: "touch ../ran" }).run(),
   ]) {
     commands.on = (file, args) => {
-      if (!args.includes("touch ../ran")) return;
+      if (!args.some((arg) => arg === "touch ../ran" || arg.endsWith("mise run --continue-on-error check"))) return;
       renameSync(worktree, `${worktree}-own`);
       execFileSync("git", ["clone", "-qb", program, `${worktree}-own`, worktree], { stdio: "pipe" });
     };
@@ -392,7 +391,7 @@ test("a green build leaves no proof, and a result recorded for the same commit o
   const milestone = "milestone/a-m1";
   git("switch", "-qc", program);
   git("switch", "-qc", milestone);
-  commitGate([{ name: "ci", command: `test "$(git branch --show-current)" = "${milestone}"` }]);
+  commitGate(`test "$(git branch --show-current)" = "${milestone}"`);
   const checked = await ciOf(1, { ...options, project: true, setup: { worktree, branch: milestone } }).run();
   assert.equal(checked.code, 0);
   assert.equal(await checkedGate(worktree, milestone).get.run(), null);
@@ -410,7 +409,7 @@ test("a green build leaves no proof, and a result recorded for the same commit o
 
 test("green CI of a program's branch leaves a proof for its commit and command, which the next run of CI there drops unless it passes too", async () => {
   git("switch", "-qc", program);
-  commitGate([{ name: "ci", command: 'test ! -e "$HOME/red"' }]);
+  commitGate('test ! -e "$HOME/red"');
   const check = () => ciOf(++round, { ...options, project: true, setup: { worktree, branch: program } }).run();
   const { ci, log } = await check();
   const proof = checkedGate(worktree, program);

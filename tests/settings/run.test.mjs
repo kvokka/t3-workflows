@@ -95,7 +95,7 @@ test("an invented parent ends at the reservation: its settings are not read and 
 });
 
 test("a real child keeps the settings its parent started with, after an edit of the file, a restart and the end of the parent's record", async () => {
-  const project = repo("child", { files: { "t3.json": GATE } });
+  const project = repo("child", { files: { "tasks.toml": GATE } });
   save("[owner]", 'language = "Dutch"', "[roles.coder]", 'model = "gpt-6-luna"');
   await started({ roles: { reviewer: { model: "sonnet" } } }, "parent").settle();
   await claim(project, { id: "parent" }).run();

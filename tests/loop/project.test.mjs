@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { nodeRunner } from "../support/node-runner.mjs";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { GATE, MISE, sandbox, tasks } from "../support/repos.mjs";
 import { commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("loop-project");
@@ -22,7 +22,7 @@ const calls = [];
 let project, code, review, made = 0;
 beforeEach(() => {
   records.clear();
-  project = repo(`worker-${++made}`, { files: { "t3.json": GATE } });
+  project = repo(`worker-${++made}`, { files: { "tasks.toml": GATE } });
 });
 T3.agent = fakeAgent((name, { brief }) => {
   calls.push(name);
@@ -46,10 +46,10 @@ const run = async (id, options, coder = () => ({})) => {
 };
 
 test("a gate that git ignores is no gate, and a command the input gives runs in its place", async () => {
-  git(project, "rm", "-q", "--cached", "t3.json");
-  write(project, ".gitignore", "t3.json\n");
+  git(project, "rm", "-q", "--cached", "tasks.toml");
+  write(project, ".gitignore", "tasks.toml\n");
   commit(project);
-  await assert.rejects(run("ignored"), /No CI command.*t3.json.*pass "ci"/s);
+  await assert.rejects(run("ignored"), /No CI command.*tasks\.toml.*pass "ci"/s);
   assert.deepEqual(calls, []);
   assert.equal((await run("override", { ci: 'echo once >> "$HOME/override"' })).disposition, "passed");
   assert.equal(readFileSync(join(tmp, "override"), "utf8"), "once\n");
@@ -204,10 +204,10 @@ test("a gate or a requested check that switches the branch goes to the coder, an
 
 test("a gate the coder takes out of the commit ends the run after that round", async () => {
   await assert.rejects(run("removed", {}, () => {
-    git(project, "rm", "-q", "--cached", "t3.json");
-    write(project, ".gitignore", "t3.json\n");
+    git(project, "rm", "-q", "--cached", "tasks.toml");
+    write(project, ".gitignore", "tasks.toml\n");
     commit(project);
-  }), /No CI command.*t3.json/s);
+  }), /No CI command.*tasks\.toml/s);
   assert.deepEqual(calls, ["coder-1", "summary"]);
 });
 
@@ -269,7 +269,7 @@ test("a loop pauses where somebody changed a file that it reads right after its 
   t.after(() => { T3.step = step; });
   const { beforeStep, replay } = await import("../support/runtime.mjs");
   code = () => ({});
-  for (const [name, file, body] of [["ci-command", "t3.json", GATE + "\n"], ["budgets", "mise.toml", "[env"], ["gate-1", "t3.json", GATE + "\n"]]) {
+  for (const [name, file, body] of [["ci-command", "tasks.toml", GATE + "\n"], ["budgets", "mise.toml", "[env"], ["gate-1", "tasks.toml", GATE + "\n"]]) {
     records.clear();
     const h = replay();
     beforeStep(name, () => write(project, file, body));
@@ -302,7 +302,7 @@ test("a loop judges the coder's commit, also where its CI went to another one an
     if (built) return {}; // the played agent runs again with the loop
     built = true;
     write(project, "feature", "built");
-    write(project, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "git reset -q --hard baseline && test -f feature" }] }));
+    write(project, "tasks.toml", tasks({ check: "git reset -q --hard baseline && test -f feature" }));
     commit(project);
     return {};
   };
@@ -321,7 +321,8 @@ test("a loop judges the coder's commit, also where its CI went to another one an
     if (stop) await assert.rejects(go(), /the server stopped/);
     T3.step = h.step;
     await assert.rejects(go(), /CI limit reached/, String(stop));
-    assert.match(JSON.stringify(h.journal.get("ci-1")), /git reset -q --hard baseline/);
+    assert.match(JSON.stringify(h.journal.get("ci-1")), /mise run --continue-on-error check/);
+    assert.equal(git(project, "rev-parse", "HEAD"), git(project, "rev-parse", "baseline"));
     assert.ok(!calls.includes("reviewer-1"));
     T3.step = step;
   }
@@ -332,9 +333,10 @@ test("a loop takes the CI command and the budgets from behind the links that a p
   t.after(() => { T3.step = step; });
   const { replay } = await import("../support/runtime.mjs");
   mkdirSync(join(project, "config"));
-  renameSync(join(project, "t3.json"), join(project, "config/gate.json"));
-  write(project, "config/budgets.toml", "[env]\nCI_BUDGET_SECONDS = 123\n");
-  symlinkSync("./config/gate.json", join(project, "t3.json"));
+  renameSync(join(project, "tasks.toml"), join(project, "config/tasks.toml"));
+  rmSync(join(project, "mise.toml"));
+  write(project, "config/budgets.toml", MISE + "[env]\nCI_BUDGET_SECONDS = 123\n");
+  symlinkSync("./config/tasks.toml", join(project, "tasks.toml"));
   symlinkSync("./config/budgets.toml", join(project, "mise.toml"));
   commit(project);
   const h = replay();
@@ -345,7 +347,7 @@ test("a loop takes the CI command and the budgets from behind the links that a p
   assert.match(JSON.stringify(h.journal.get("budgets")), /ci: 123\b/);
 });
 
-test("the next loop of an epic goes on with an edit of `t3.json` that the one before had left without a commit", async (t) => {
+test("the next loop of an epic goes on with an edit of `tasks.toml` that the one before had left without a commit", async (t) => {
   const { step } = T3;
   t.after(() => { T3.step = step; });
   const { keepSettings } = await import("../support/records.mjs");
@@ -354,7 +356,7 @@ test("the next loop of an epic goes on with an edit of `t3.json` that the one be
   commands.runs.epic = { run: { endedAt: null }, steps: [] };
   const parent = { run: "epic", tag: "epic/one", key: "epic/build/app", branch: "main", epic: { id: "one", repo: "app", working: ["app"], platform: project, gaps: [] } };
   T3.runs = () => Effect.succeed([]);
-  const another = JSON.stringify({ scripts: [{ name: "ci", command: "echo another" }] });
+  const another = tasks({ check: "echo another" });
   const play = (id, more, coder) => {
     code = coder;
     calls.length = 0;
@@ -362,8 +364,8 @@ test("the next loop of an epic goes on with an edit of `t3.json` that the one be
     records.set(`worktrees${project}`, ["epic"]);
     return replay().run(loop.body({ project, ciCycles: 1, parent, ...more }, { id }));
   };
-  await assert.rejects(play("left", { task: "Change the check" }, () => (write(project, "t3.json", another), { requests: [] })), /CI limit|uncommitted/);
-  assert.equal(git(project, "status", "--porcelain"), "M t3.json");
+  await assert.rejects(play("left", { task: "Change the check" }, () => (write(project, "tasks.toml", another), { requests: [] })), /CI limit|uncommitted/);
+  assert.equal(git(project, "status", "--porcelain"), "M tasks.toml");
   commands.runs.left = { run: { runId: "left", workflow: "review-loop", status: "stopped", endedAt: "then" }, steps: [{ name: "onEnd", kind: "step", status: "completed" }] };
   assert.equal((await play("next", { continue: "left" }, () => (commit(project), { requests: [] }))).disposition, "passed");
   assert.deepEqual(calls.slice(0, 1), ["coder-2"]);
@@ -373,11 +375,11 @@ test("a loop keeps nothing of an edit or a commit that somebody takes back while
   const { step } = T3;
   t.after(() => { T3.step = step; commands.on = null; });
   const { beforeStep, replay } = await import("../support/runtime.mjs");
-  const others = JSON.stringify({ scripts: [{ name: "ci", command: "echo personal" }] });
+  const others = tasks({ check: "echo personal" });
   code = () => ({});
-  write(project, "mise.toml", "[env]\nCI_BUDGET_SECONDS = 77\n");
+  write(project, "mise.toml", MISE + "[env]\nCI_BUDGET_SECONDS = 77\n");
   const head = commit(project);
-  for (const [name, file, body] of [["ci-command", "t3.json", others], ["budgets", "mise.toml", "[env]\nCI_BUDGET_SECONDS = 1\n"], ["gate-1", "t3.json", others]]) for (const commits of [false, true]) {
+  for (const [name, file, body] of [["ci-command", "tasks.toml", others], ["budgets", "mise.toml", MISE + "[env]\nCI_BUDGET_SECONDS = 1\n"], ["gate-1", "tasks.toml", others]]) for (const commits of [false, true]) {
     records.clear();
     const h = replay();
     beforeStep(name, () => {

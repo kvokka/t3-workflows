@@ -42,7 +42,7 @@ const store = (...names) => {
   T3.step = step;
   const { dir, repo, cleanup } = sandbox("recovery");
   folders.push(cleanup);
-  const files = { "t3.json": GATE };
+  const files = { "tasks.toml": GATE };
   const members = Object.fromEntries(names.map((name) => [name, repo(name, { files, origin: true })]));
   const project = repo("store", { files: { ...files, [MAP]: mapOf(...names) }, origin: true });
   const hub = fakeGitHub("https://github.com/o/store");
@@ -166,7 +166,7 @@ test("a checkout that is away keeps the only copy of its staged edit through the
 
 test("a milestone that drops, renames or moves a member in the map goes to the owner, who can drop it, before a worktree is switched, and one that adds a member goes on", async () => {
   const { dir, repo, project, api } = store("api");
-  const web = repo("web", { files: { "t3.json": GATE }, origin: true });
+  const web = repo("web", { files: { "tasks.toml": GATE }, origin: true });
   const branch = "program/multi";
   const resume = (id = "owner") => resumeOf("multi", branch, project, "main", issue, [], id).run();
   const setup = await setupOf(project, branch, "main", "owner", undefined, issue).run();
@@ -191,11 +191,11 @@ test("a milestone that drops, renames or moves a member in the map goes to the o
   }
   // The next milestone begins with the gate of each repository.
   const ready = git(web, "rev-parse", "HEAD");
-  git(web, "rm", "-q", "t3.json");
+  git(web, "rm", "-q", "tasks.toml");
   git(web, "commit", "-qm", "no gate");
   assert.equal((await build(mapOf("api", "web"))).choice, "stop");
   assert.deepEqual(asked[0], ["again", "drop", "stop"]);
-  assert.match(asked[1], /web at \w+: .*t3\.json/);
+  assert.match(asked[1], /web at \w+: .*tasks\.toml/);
   git(web, "reset", "-q", "--hard", ready);
   assert.equal((await build(`${mapOf("api", "web")}\n`)).choice, "merge");
   // Shared commits are no proof that another checkout is the same member.

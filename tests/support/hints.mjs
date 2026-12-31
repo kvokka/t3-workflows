@@ -41,7 +41,7 @@ const stage = () => {
   commands.on = null;
   T3.step = fakeStep(record);
   scenarios++;
-  const files = { "tasks.sh": script, "AGENTS.md": "Use lint --fix", "t3.json": GATE };
+  const files = { "tasks.sh": script, "AGENTS.md": "Use lint --fix", "tasks.toml": GATE };
   [project, other] = ["app", "other"].map((name) => repo(`${name}-${scenarios}`, { files }));
   for (const cwd of [project, other]) git(cwd, "tag", "start");
 };

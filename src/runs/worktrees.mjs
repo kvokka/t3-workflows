@@ -169,18 +169,21 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
     });
     return found;
   });
-  let at = yield* ready;
-  // A script can change the file that lists them.
-  for (const script of (yield* tryPromise(() => scriptsIn(path, base))).filter((s) => s.runOnWorktreeCreate)) {
+  const at = yield* ready;
+  // Even a setup interrupted after changing its own definition must resume with the committed command.
+  const scripts = yield* Effect.mapError(scriptsOf(path, base), (cause) => cause.differs === undefined ? cause
+    : forPerson(new Error(`${cause.message}. Restore the committed task files, then run t3 workflow resume ${owner.id}`, { cause })));
+  const setup = scripts["worktree:setup"];
+  if (setup) {
     const still = stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id);
-    const ran = yield* inTurn(owner.id, still, (check) => runScript(script.command, path, { trace, check }));
+    const ran = yield* inTurn(owner.id, still, (check) => runScript(setup, path, { trace, check }));
     if (ran.code !== 0) {
-      const said = `${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
+      const said = `worktree:setup in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
       // The next attempt compares with what this one left, where that is known. A person has to answer first where it is not.
       yield* Effect.catch(ready, (cause) => cause.forPerson ? Effect.fail(forPerson(new Error(`${said}\n\n${cause.message}`))) : Effect.void);
       return yield* Effect.fail(new Error(said));
     }
-    at = yield* ready;
+    yield* ready;
   }
   // Both callers check the tree again once the lock is gone, so none follows the last script here.
   if ((yield* worktrees(repo)).find((entry) => entry.path === path)?.lock === lockOf(creatorOf(branch, owner))) yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);

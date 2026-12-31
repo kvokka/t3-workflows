@@ -58,11 +58,6 @@ def after_restart():
 
     The question: exit 75 of a stand's script asks the owner for what is missing. After the restart no finished step
     repeats. The stand comes up on the same commits, and the milestone merges on the answer given before."""
-    # This time the API is a product of its own and needs the same build and end-to-end commands.
-    (api / "t3.json").write_bytes((shop / "t3.json").read_bytes())
-    run("git", "add", "t3.json", cwd=api)
-    run("git", "commit", "-qm", "test: connect the stand", cwd=api)
-    run("git", "push", "-q", "origin", "main", cwd=api)
     issue = open_issue(api)
     parent = launch("program", "crash", project=str(api), issue=issue, goal="List orders", milestones=1, planReviewers=[])
     checkpoint(parent, "waiting", "owner-merge-1")
@@ -107,14 +102,15 @@ def merged_milestone():
         assert {"@pool:loop-session", "@pool:project-ci"} <= queued, queued
     assert (base / "workflow-files/project-ci/0").is_file()
     branch = f"program/{parent[:8]}"
+    assert (home / "setup").read_text().splitlines() == [branch, branch]
     for repo in [shop, api]:
+        assert not run("git", "ls-tree", branch, "--", "t3.json", cwd=repo)
         assert run("git", "show", f"{branch}:orders", cwd=repo) == repo.name
         assert (base / "worktrees" / repo.name / f"program-{parent[:8]}" / "orders").read_text().strip() == repo.name
     # The server has no program of its own that could take the token out of what the build of the stand prints.
     printed = [file.read_text() for file in (base / "workflow-files" / parent).glob("stand-*/*/stack-build.out")]
     assert printed and set(printed) == {"built with [secret]\n"}, printed
-    # Each repository has exactly one CI run, at the commit that was merged. The member needs no T3 actions.
-    assert not run("git", "ls-tree", branch, "--", "t3.json", cwd=api)
+    # Each repository has exactly one CI run, at the commit that was merged.
     heads = [run("git", "rev-parse", branch, cwd=repo) for repo in (shop, api)]
     observed = (home / "ci").read_text().splitlines()
     assert sorted(observed) == sorted(heads), observed

@@ -60,7 +60,7 @@ export const architect = (c) =>
     const start = { branch, head: setup.heads[PLATFORM], dirty: 0 };
     // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
     const stands = yield* step("stands", { returns: S.Boolean, retry: READ_RETRY },
-      whileThere(asRecorded(run.id, { worktree: setup.worktree, creator: branch }, start), Effect.map(scriptsOf(setup.worktree, start.head), (scripts) => scripts.some(({ name }) => name === "stack-up"))));
+      whileThere(asRecorded(run.id, { worktree: setup.worktree, creator: branch }, start), Effect.map(scriptsOf(setup.worktree, start.head), (scripts) => !!scripts["stand:up"])));
     const session = { project: input.project, refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,

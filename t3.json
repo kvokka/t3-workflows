@@ -1,6 +1,6 @@
 {
   "scripts": [
-    { "name": "setup", "command": "mise run setup", "runOnWorktreeCreate": true },
+    { "name": "setup", "command": "mise run worktree:setup", "runOnWorktreeCreate": true },
     { "name": "ci", "command": "mise run check" }
   ]
 }

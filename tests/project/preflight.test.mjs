@@ -34,8 +34,8 @@ const recordOf = (name, sha, path) => `Starting commits\n\n<!-- t3 program p bas
 const product = (t) => {
   const { dir, repo, cleanup } = sandbox("preflight");
   t.after(cleanup);
-  const shop = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
-  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
+  const shop = repo("shop", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  const api = repo("api", { files: { "tasks.toml": GATE }, origin: true });
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue(issue);
   hub.on = (args, go) => {

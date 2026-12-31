@@ -63,7 +63,7 @@ ID form the program's ID. You find it in the branch `program/<id>`.
 ### Check a milestone
 
 The architect lists what a user can newly do. A QA session performs each action once on the stand, through the addresses
-and commands that `stack-up` printed. It saves a picture or a text file for each action.
+and commands that `stand:up` printed. It saves a picture or a text file for each action.
 The milestone's issue shows the results with links to them.
 
 For end-to-end tests, ask in the goal or in a comment on the issue. A review loop then

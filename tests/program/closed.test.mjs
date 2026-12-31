@@ -202,7 +202,7 @@ test("a program that couldn't deliver its goal at first delivers nothing once so
 
 test("a program whose issue somebody closes while QA looks at its stand leaves none up", async () => {
   const up = join(dir, "stand-is-up");
-  const p = product({ plan: { qa: [{ id: "export", action: "Export the orders" }] }, scripts: { "stack-up": `touch '${up}'`, "stack-down": `rm -f '${up}'` } });
+  const p = product({ plan: { qa: [{ id: "export", action: "Export the orders" }] }, scripts: { "stand:up": `touch '${up}'`, "stand:down": `rm -f '${up}'` } });
   const plan = { done: false, title: "Export", task: "Export", note: "", qa: [{ id: "export", action: "Export the orders" }] };
   T3.agent = p.history.agent((name) => {
     if (!name.startsWith("qa-")) return { outcome: "done", value: plan };

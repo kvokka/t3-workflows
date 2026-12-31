@@ -1,124 +1,123 @@
-// The commands a project gives the workflows through mise and T3 actions, read as data.
+// The commands a project gives the workflows through mise, read as data.
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { sandbox, useMise } from "../support/repos.mjs";
+import { GATE, MISE, sandbox, useMise } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
 const { checkGates, gateIn, scriptsIn } = await import("../../src/project/scripts.mjs");
-const ci = { name: "ci", command: "make check" };
+const CI = "MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise run --continue-on-error check";
 const project = (t, source) => {
   const { repo, cleanup } = sandbox("scripts");
   t.after(cleanup);
-  const path = repo("shop", { files: source === undefined ? {} : { "t3.json": typeof source === "string" ? source : JSON.stringify(source) } });
-  const write = (value) => writeFileSync(join(path, "t3.json"), typeof value === "string" ? value : JSON.stringify(value));
+  const path = repo("shop", { files: source === undefined ? {} : { "tasks.toml": source } });
+  const write = (value) => writeFileSync(join(path, "tasks.toml"), value);
   return { path, write, head: git(path, "rev-parse", "HEAD") };
 };
 
-test("the full CI is the script `ci` of the commit, whatever the working file says, or of the working file when no commit is named", async (t) => {
-  const { head, path, write } = project(t, { scripts: [ci, { name: "stack-up", command: "up" }, { name: "stack-down", command: "down" }] });
-  write({ scripts: [{ ...ci, command: "true" }] });
-  assert.equal(await gateIn(path, head), "make check");
-  assert.deepEqual((await scriptsIn(path, head)).map((s) => s.name), ["ci", "stack-up", "stack-down"]);
-  assert.equal(await gateIn(path), "true");
+test("only the committed tasks count when reading a revision", async (t) => {
+  const { head, path, write } = project(t, GATE);
+  write('lint = "true"');
+  assert.equal(await gateIn(path, head), CI);
+  await assert.rejects(gateIn(path), /has no mise check task/);
 });
 
 test("a gate that must be the committed one is refused while the working file differs, is gone or was never committed", async (t) => {
-  const { head, path, write } = project(t, { scripts: [ci] });
-  const differs = /Working files differ from .*t3\.json/;
-  assert.equal(await gateIn(path, head, true), "make check");
-  write({ scripts: [{ ...ci, command: "true" }] });
+  const { head, path, write } = project(t, GATE);
+  const differs = /Working files differ from .*tasks\.toml/;
+  assert.equal(await gateIn(path, head, true), CI);
+  write('check = "false"');
   await assert.rejects(gateIn(path, head, true), differs);
-  rmSync(join(path, "t3.json"));
+  rmSync(join(path, "tasks.toml"));
   await assert.rejects(gateIn(path, head, true), differs);
-  git(path, "rm", "-q", "--cached", "t3.json");
-  writeFileSync(join(path, ".git/info/exclude"), "t3.json\n");
+  git(path, "rm", "-q", "--cached", "tasks.toml");
+  writeFileSync(join(path, ".git/info/exclude"), "tasks.toml\n");
   git(path, "commit", "-qm", "no gate");
-  write({ scripts: [ci] });
+  write(GATE);
   assert.equal(git(path, "status", "--porcelain"), "");
   await assert.rejects(gateIn(path, git(path, "rev-parse", "HEAD"), true), differs);
 });
 
 test("a gate is the committed one in each form that Git gives its file in a checkout", async (t) => {
-  for (const [name, attributes, settings, links] of [["ends of lines", "*.json text eol=crlf"], ["a keyword", "*.json ident"], ["a link", "*.json text eol=crlf", [], true], ["no links", "", ["core.symlinks", "false"], true]]) {
-    const { path, write } = project(t, `${JSON.stringify({ scripts: [ci], note: "$Id$" })}\n`);
+  for (const [name, attributes, settings, links] of [["ends of lines", "*.toml text eol=crlf"], ["a keyword", "*.toml ident"], ["a link", "*.toml text eol=crlf", [], true], ["no links", "", ["core.symlinks", "false"], true]]) {
+    const { path, write } = project(t, `${GATE}# $Id$\n`);
     if (links) {
-      git(path, "mv", "t3.json", "config.json");
-      symlinkSync("config.json", join(path, "t3.json"));
+      git(path, "mv", "tasks.toml", "config.toml");
+      symlinkSync("config.toml", join(path, "tasks.toml"));
     }
     writeFileSync(join(path, ".gitattributes"), `${attributes}\n`);
     git(path, "add", ".");
     git(path, "commit", "-qm", "a form");
     const head = git(path, "rev-parse", "HEAD");
     if (settings?.length) git(path, "config", ...settings);
-    for (const file of ["t3.json", ...(links ? ["config.json"] : [])]) {
+    for (const file of ["tasks.toml", ...(links ? ["config.toml"] : [])]) {
       rmSync(join(path, file));
       git(path, "restore", file);
     }
     assert.equal(git(path, "status", "--porcelain"), "", name);
-    assert.equal(await gateIn(path, head, true), "make check", name);
+    assert.equal(await gateIn(path, head, true), CI, name);
     // A rule that came later leaves the ends of lines that a commit has.
     if (name === "a keyword") {
-      write(`${JSON.stringify({ scripts: [ci] })}\r\n`);
+      write(`${GATE.trim()}\r\n`);
       writeFileSync(join(path, ".gitattributes"), "");
       git(path, "-c", "core.autocrlf=false", "commit", "-qam", "other ends");
       writeFileSync(join(path, ".gitattributes"), "* text=auto\n");
       git(path, "commit", "-qam", "a rule");
       assert.equal(git(path, "status", "--porcelain"), "");
-      assert.equal(await gateIn(path, "HEAD", true), "make check");
-      write(`${JSON.stringify({ scripts: [ci], note: "$Id$" })}\r\n`);
+      assert.equal(await gateIn(path, "HEAD", true), CI);
+      write(`${GATE}# $Id$\r\n`);
       writeFileSync(join(path, ".gitattributes"), "");
       git(path, "-c", "core.autocrlf=false", "commit", "-qam", "a keyword and other ends");
-      writeFileSync(join(path, ".gitattributes"), "*.json text=auto ident\n");
+      writeFileSync(join(path, ".gitattributes"), "*.toml text=auto ident\n");
       git(path, "commit", "-qam", "both rules");
       const fresh = `${path}-fresh`;
       git(path, "worktree", "add", "-q", "--detach", fresh);
       assert.equal(git(fresh, "status", "--porcelain"), "");
-      assert.equal(await gateIn(fresh, "HEAD", true), "make check");
+      assert.equal(await gateIn(fresh, "HEAD", true), CI);
       // Nobody may trust the status of a file that Git was told not to look at.
-      git(fresh, "update-index", "--assume-unchanged", "t3.json");
-      assert.equal(await gateIn(fresh, "HEAD", true), "make check");
-      writeFileSync(join(fresh, "t3.json"), `${JSON.stringify({ scripts: [ci] })}\r\n`);
+      git(fresh, "update-index", "--assume-unchanged", "tasks.toml");
+      assert.equal(await gateIn(fresh, "HEAD", true), CI);
+      writeFileSync(join(fresh, "tasks.toml"), `${GATE.trim()}\r\n`);
       await assert.rejects(gateIn(fresh, "HEAD", true), /Working files differ/);
     }
-    if (name === "a link") write(JSON.stringify({ scripts: [{ ...ci, command: "true" }] })), await assert.rejects(gateIn(path, head, true), /Working files differ/);
+    if (name === "a link") write('check = "true"'), await assert.rejects(gateIn(path, head, true), /Working files differ/);
   }
 });
 
 test("a gate behind a link is that of the committed target, also where Git was told not to look at the link", async (t) => {
-  const { path, write } = project(t, { scripts: [ci] });
-  git(path, "mv", "t3.json", "ci.json");
-  writeFileSync(join(path, "dev.json"), JSON.stringify({ scripts: [{ ...ci, command: "false" }] }));
-  const link = (target, name = "t3.json") => { rmSync(join(path, name), { force: true }); symlinkSync(target, join(path, name)); };
-  link("ci.json");
+  const { path, write } = project(t, GATE);
+  git(path, "mv", "tasks.toml", "ci.toml");
+  writeFileSync(join(path, "dev.toml"), 'check = "false"');
+  const link = (target, name = "tasks.toml") => { rmSync(join(path, name), { force: true }); symlinkSync(target, join(path, name)); };
+  link("ci.toml");
   git(path, "add", ".");
   git(path, "commit", "-qm", "link");
   const gate = () => gateIn(path, "HEAD", true);
   for (const mark of ["assume-unchanged", "skip-worktree"]) {
-    git(path, "update-index", `--${mark}`, "t3.json");
-    assert.equal(await gate(), "make check");
-    link("dev.json");
+    git(path, "update-index", `--${mark}`, "tasks.toml");
+    assert.equal(await gate(), CI);
+    link("dev.toml");
     assert.equal(git(path, "status", "--porcelain"), "");
     await assert.rejects(gate(), /Working files differ/, mark);
-    link("ci.json");
-    git(path, "update-index", `--no-${mark}`, "t3.json");
+    link("ci.toml");
+    git(path, "update-index", `--no-${mark}`, "tasks.toml");
   }
   write("{}"); // through the link
   await assert.rejects(gate(), /Working files differ/);
   git(path, "restore", ".");
   // Another link and a folder that is one can lie on the way.
   mkdirSync(join(path, "conf"));
-  git(path, "mv", "ci.json", "conf/ci.json");
+  git(path, "mv", "ci.toml", "conf/ci.toml");
   link("conf", "folder");
-  link("folder/ci.json", "second");
+  link("folder/ci.toml", "second");
   link("second");
   git(path, "add", ".");
   git(path, "commit", "-qm", "links");
-  assert.equal(await gate(), "make check");
+  assert.equal(await gate(), CI);
   // The folder of a developer, which Git ignores, has another gate at the same path.
   mkdirSync(join(path, "dev"));
-  writeFileSync(join(path, "dev/ci.json"), JSON.stringify({ scripts: [{ ...ci, command: "true" }] }));
+  writeFileSync(join(path, "dev/ci.toml"), 'check = "true"');
   writeFileSync(join(path, ".git/info/exclude"), "dev/\n");
   for (const mark of ["assume-unchanged", "skip-worktree"]) {
     git(path, "update-index", `--${mark}`, "folder");
@@ -128,7 +127,7 @@ test("a gate behind a link is that of the committed target, also where Git was t
     link("conf", "folder");
     git(path, "update-index", `--no-${mark}`, "folder");
   }
-  assert.equal(await gate(), "make check");
+  assert.equal(await gate(), CI);
   write("{}");
   await assert.rejects(gate(), /Working files differ/);
   git(path, "restore", ".");
@@ -136,52 +135,23 @@ test("a gate behind a link is that of the committed target, also where Git was t
   await assert.rejects(gate(), /Working files differ/);
 });
 
-test("a project without a check task or a ci script has no gate, and the error names the project and the commit", async (t) => {
+test("a project without a check task has no gate, and the error names the project and the commit", async (t) => {
   const { head, path } = project(t);
-  assert.deepEqual(await scriptsIn(path, head), []);
-  await assert.rejects(gateIn(path, head), /shop\/t3\.json has no script named ci/);
-  await assert.rejects(checkGates({ api: { path, base: head } }), (error) => error.message.startsWith(`api at ${head}: `) && /no script named ci/.test(error.message));
+  assert.deepEqual(await scriptsIn(path, head), {});
+  await assert.rejects(gateIn(path, head), /shop has no mise check task/);
+  await assert.rejects(checkGates({ api: { path, base: head } }), (error) => error.message.startsWith(`api at ${head}: `) && /no mise check task/.test(error.message));
 });
 
 test("a run needs a limit it can use for the CI of each project", async (t) => {
-  const { path, head } = project(t, { scripts: [ci] });
+  const { path, head } = project(t, GATE);
   await checkGates({ api: { path, base: head } });
   for (const [value, works] of [["0", false], ["-1", false], ["1", true]]) {
-    writeFileSync(join(path, "mise.toml"), `[env]\nCI_BUDGET_SECONDS = ${value}\n`);
+    writeFileSync(join(path, "mise.toml"), MISE + `[env]\nCI_BUDGET_SECONDS = ${value}\n`);
     git(path, "add", ".");
     git(path, "commit", "-qm", "a limit");
     const checked = checkGates({ api: { path, base: "HEAD" } });
     await (works ? checked : assert.rejects(checked, /^Error: api at HEAD: CI_BUDGET_SECONDS must be a positive whole number of seconds/));
   }
-});
-
-test("a t3.json that cannot be taken as it reads is refused", async (t) => {
-  const { path, write } = project(t);
-  const scripts = (...list) => ({ scripts: list });
-  for (const [source, message] of [
-    ["{", /t3\.json: /],
-    ["[]", /must be a JSON object/],
-    [{ scripts: {} }, /scripts must be an array/],
-    ['{"scripts":[],"scripts":[{"name":"ci","command":"true"}]}', /duplicate key "scripts"/],
-    ['{"scripts":[{"name":"ci","command":"make","\\u0063ommand":"true"}]}', /duplicate key "command"/],
-    [scripts({ command: "true" }), /needs a name and a nonblank command \(unnamed\)/],
-    [scripts({ name: "ci", command: " " }), /needs a name and a nonblank command \(ci\)/],
-    [scripts({ name: "ci ", command: "true" }), /needs a name/],
-    [scripts(null), /needs a name/],
-    [scripts(ci, { ...ci, command: "true" }), /duplicate script ci/],
-    [scripts({ name: "setup", command: "npm ci", runOnWorktreeCreate: "yes" }), /runOnWorktreeCreate must be boolean/],
-    [scripts({ ...ci, runOnWorktreeCreate: true }), /ci cannot run on worktree creation/],
-    [scripts({ name: "stack-up", command: "up" }), /stack-up and stack-down must be defined together/],
-  ]) {
-    write(source);
-    await assert.rejects(scriptsIn(path), message, JSON.stringify(source));
-  }
-});
-
-test("a command may hold braces, quotes and what looks like a key", async (t) => {
-  const command = `jq '{"name": .a, "name": .b}' "x" } {`;
-  const { head, path } = project(t, { name: "shop", scripts: [{ ...ci, command }] });
-  assert.equal(await gateIn(path, head), command);
 });
 
 test("mise checks follow the commit, including the task file behind an include", async (t) => {
@@ -206,37 +176,45 @@ test("mise checks follow the commit, including the task file behind an include",
   await assert.rejects(gateIn(path), /no .*check/);
 });
 
-test("importable T3 actions can refer to the same tasks without overriding them or running a setup twice", async (t) => {
-  const { path, write } = project(t);
-  useMise(path, '[check]\nrun = "true"\n[setup]\nrun = "true"\n');
-  const setup = { name: "prepare", command: "mise run setup", runOnWorktreeCreate: true };
-  const gate = { ...ci, command: "mise run check" };
-  write({ scripts: [setup, gate, { name: "stack-e2e", command: "sh tests.sh" }] });
-  const scripts = await scriptsIn(path);
-  assert.deepEqual(scripts.filter((s) => s.runOnWorktreeCreate), [setup]);
-  assert.equal(scripts.filter((s) => s.name === "ci").length, 1);
-  assert.equal(scripts.find((s) => s.name === "stack-e2e").command, "sh tests.sh");
-  write({ scripts: [ci] });
-  await assert.rejects(gateIn(path), /ci.*conflicts.*check/);
-  write({});
-  assert.ok(!(await scriptsIn(path)).some((s) => s.runOnWorktreeCreate));
+test("the stand is optional, but either half alone is invalid", async (t) => {
+  const { path, write } = project(t, GATE);
+  for (const task of ["stand:up", "stand:down"]) {
+    write(`"${task}" = "true"\n${GATE}`);
+    await assert.rejects(gateIn(path), /stand:up and stand:down must be defined together/);
+  }
 });
 
-test("a stand needs a pair from the same source, even with other T3 actions", async (t) => {
-  const { path, write } = project(t);
-  useMise(path, 'check = "true"\n"stand:up" = "true"\n');
-  write({ scripts: [{ name: "stack-down", command: "down" }] });
-  await assert.rejects(gateIn(path), /stand:up and stand:down/);
+test("missing includes and duplicate definitions cannot select a different check", async (t) => {
+  const { path, write } = project(t, GATE);
+  writeFileSync(join(path, "mise.toml"), MISE + '[tasks]\ncheck = "true"');
+  await assert.rejects(gateIn(path), /duplicate task check/);
+  write(GATE + GATE);
+  await assert.rejects(gateIn(path), /tasks.toml does not parse/);
+  rmSync(join(path, "tasks.toml"));
+  await assert.rejects(gateIn(path), /task_config.includes needs .*tasks.toml/);
 });
 
-test("an imported CI action cannot use an uncommitted or global check task", async (t) => {
-  const { path, head } = project(t, { scripts: [{ ...ci, command: "mise run check" }] });
-  writeFileSync(join(path, "tasks.toml"), 'check = "true"');
-  await assert.rejects(gateIn(path, head), /ci refers to a missing mise task check/);
-});
-
-test("the repository's importable actions point to its own checks and worktree setup", async () => {
+test("this repository opts into worktree setup and exposes its full check", async () => {
   const scripts = await scriptsIn(join(import.meta.dirname, "../.."));
-  assert.deepEqual(scripts.filter((s) => s.runOnWorktreeCreate).map((s) => s.command), ["mise run setup"]);
-  assert.deepEqual(scripts.filter((s) => s.name === "ci").map((s) => s.task), ["check"]);
+  assert.match(scripts["worktree:setup"], /mise run --quiet worktree:setup$/);
+  assert.equal(scripts.check, CI);
+});
+
+test("only committed mise tasks configure the workflows, independent of a project's T3 UI actions", async (t) => {
+  const { path } = project(t);
+  writeFileSync(join(path, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command: "false" },
+    { name: "setup", command: "false", runOnWorktreeCreate: true }] }));
+  git(path, "add", "t3.json");
+  git(path, "commit", "-qm", "test: import UI actions");
+  await assert.rejects(gateIn(path, "HEAD"), /has no mise check task/);
+  const head = useMise(path, `check = "true"
+"worktree:setup" = "true"
+"stand:build" = "true"
+"stand:up" = "true"
+"stand:e2e" = "true"
+"stand:down" = "true"`);
+  const commands = await scriptsIn(path, head, true);
+  assert.deepEqual(Object.keys(commands).sort(), ["check", "stand:build", "stand:down", "stand:e2e", "stand:up", "worktree:setup"]);
+  assert.match(commands["stand:e2e"], /stand:e2e --$/);
+  assert.match(await gateIn(path, head), /mise run .*check$/);
 });

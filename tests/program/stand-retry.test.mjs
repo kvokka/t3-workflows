@@ -23,8 +23,8 @@ const ordering = (t) => {
 test("the writer of the tests and the repair of the start move the platform before its stand is up, and the repair of a test runs the tests again on the stand as it is", async (t) => {
   const { s, build, ordered, orders } = ordering(t);
   const at = s.milestone(1, { e2e: { write: "Check the CSV", run: all } }, {
-    "stack-build": build, "stack-up": `${ordered} && test -f stand-fix-1-1`, "stack-down": "true",
-    "stack-e2e": `if test -f e2e-fix-1-1; then echo success; exit 0; fi
+    "stand:build": build, "stand:up": `${ordered} && test -f stand-fix-1-1`, "stand:down": "true",
+    "stand:e2e": `if test -f e2e-fix-1-1; then echo success; exit 0; fi
       echo 'first line'
       echo 'first diagnostic' >&2
       printf '%10000s' 'end of failure'
@@ -74,7 +74,7 @@ test("work begun before is withheld from the loops of a milestone the owner want
 test("tests whose reply was lost keep their outcome, are not run again, and answer for no other selection", async (t) => {
   const s = stand(t);
   const calls = join(s.dir, "calls");
-  const at = s.milestone(1, { e2e: { write: "", run: all } }, { ...UP, "stack-e2e": `echo run >> '${calls}'
+  const at = s.milestone(1, { e2e: { write: "", run: all } }, { ...UP, "stand:e2e": `echo run >> '${calls}'
     if test -e "$STAND_STATE/order"; then echo OK; exit 0; fi
     touch "$STAND_STATE/order"
     echo 'fail: missing order'
@@ -93,6 +93,7 @@ test("tests whose reply was lost keep their outcome, are not run again, and answ
   await s.check(at, () => Effect.sync(() => (builds++, { built: { runId: "again" }, stored: null })));
   assert.equal(builds, 1);
   assert.equal(readFileSync(calls, "utf8"), "run\n");
+  assert.match(s.started["e2e-fix-1-1"].task, /mise run --quiet stand:e2e -- "\$@"' sh/);
   assert.match(s.started["e2e-fix-1-1"].task, /stack-e2e exited 1\.\n\nfail: missing order/);
 });
 
@@ -117,8 +118,8 @@ test("tests that exist need no writer, and the repair of their runner uses the s
   const { s, build, ordered, orders } = ordering(t);
   const ups = join(s.dir, "ups");
   s.loops = { "e2e-fix-1-1": () => (s.commit("repaired", "runner"), true) };
-  const at = s.milestone(1, { e2e: { write: "", run: all } }, { "stack-build": build, "stack-up": `${ordered} && echo up >> '${ups}'`, "stack-down": "true",
-    "stack-e2e": "test -f repaired || { echo 'runner broken'; exit 1; }" });
+  const at = s.milestone(1, { e2e: { write: "", run: all } }, { "stand:build": build, "stand:up": `${ordered} && echo up >> '${ups}'`, "stand:down": "true",
+    "stand:e2e": "test -f repaired || { echo 'runner broken'; exit 1; }" });
   const end = await s.check(at);
   assert.deepEqual([end.failed, end.blocked, end.next.reworks], [false, null, 0]);
   const { task, ...fix } = s.started["e2e-fix-1-1"];
@@ -135,7 +136,7 @@ for (const code of [0, 9, 75]) {
     const s = stand(t);
     s.qa = states("blocked");
     for (const [n, preview] of [[1, false], [2, true]]) {
-      const at = s.milestone(n, { qa: scenarios }, { ...UP, "stack-build": `exit ${code}` });
+      const at = s.milestone(n, { qa: scenarios }, { ...UP, "stand:build": `exit ${code}` });
       const shown = preview ? await standUp(at.c, at.stored, "1").run() : (await s.check(at)).shown;
       assert.equal(shown.blocker?.script, code === 75 ? "stack-build" : undefined);
       assert.equal(shown.up?.code, code === 75 ? undefined : 0);
@@ -149,7 +150,7 @@ for (const code of [0, 9, 75]) {
 test("a dirty checkout leaves the outcome of the tests unknown, and neither cleaning it nor a new commit runs them again", async (t) => {
   const s = stand(t);
   const calls = join(s.dir, "calls");
-  const at = s.milestone(1, { e2e: { write: "", run: all } }, { ...UP, "stack-e2e": `echo run >> '${calls}'; touch pending` });
+  const at = s.milestone(1, { e2e: { write: "", run: all } }, { ...UP, "stand:e2e": `echo run >> '${calls}'; touch pending` });
   const check = (head) => {
     s.restart();
     return s.check({ ...at, stored: { ...at.stored, repos: [{ ...at.stored.repos[0], head }] } });
@@ -229,6 +230,6 @@ test("a change of a person during a run without a script of the tests waits for 
     Map.prototype.set.call(records, key, value);
   };
   t.after(() => { delete records.set; });
-  assert.match((await s.check(at)).blocked, /no script `stack-e2e`/);
+  assert.match((await s.check(at)).blocked, /no task `stand:e2e`/);
   assert.deepEqual(claims, []);
 });

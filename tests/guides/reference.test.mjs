@@ -66,13 +66,11 @@ test("the examples of a project's files are read as the guide says", async (t) =
   t.after(cleanup);
   const text = guide("connect");
   const [includes, checks, budgets, connection, trusted] = examples(text, "toml");
-  const [map] = examples(guide("product"), "toml");
+  const [map, setup] = examples(guide("product"), "toml");
   const [stand] = examples(guide("stand"), "toml");
-  const [actions] = examples(guide("stand"), "json");
-  const [ci] = examples(text, "json");
   const shop = repo("shop", { files: { "engineering/platform.toml": map, "mise.toml": includes + budgets,
-    "tasks.toml": 'lint = "true"\ntest = "true"\n' + checks + stand, "t3.json": actions } });
-  const api = repo("shop-api", { files: { ".engineering-principles.toml": connection, "t3.json": ci } });
+    "tasks.toml": 'lint = "true"\ntest = "true"\n' + checks + stand } });
+  const api = repo("shop-api", { files: { ".engineering-principles.toml": connection, "mise.toml": includes, "tasks.toml": 'setup = "true"\n' + setup } });
   for (const [path, name] of [[shop, "shop"], [api, "shop-api"]]) git(path, "remote", "set-url", "origin", `https://github.com/octocat/${name}.git`);
   const head = git(api, "rev-parse", "HEAD");
   assert.deepEqual((await membersAt(shop, "HEAD", { required: true })).members, { api: { path: api, repository: "octocat/shop-api" } });
@@ -81,12 +79,10 @@ test("the examples of a project's files are read as the guide says", async (t) =
   assert.deepEqual(await budgetsIn(api, "HEAD"), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
     [name === "CI_BUDGET_SECONDS" ? "ci" : "test", Number(value)])));
   assert.deepEqual(namesIn(trusted, "example"), ["octocat"]);
-  assert.equal((await scriptsIn(api, head))[0].command, "bun run test");
-  const [setup] = examples(guide("product"), "json");
-  const prepared = repo("prepared", { files: { "mise.toml": includes, "tasks.toml": checks, "t3.json": setup } });
-  assert.deepEqual((await scriptsIn(prepared)).filter((s) => s.runOnWorktreeCreate).map((s) => s.command), ["mise run setup"]);
-  assert.equal((await scriptsIn(shop, "HEAD")).find((s) => s.name === "ci").task, "check");
-  assert.deepEqual(table(guide("stand"), "Script", "Task").map(([name]) => name).sort(), (await scriptsIn(shop)).map(({ name }) => name).filter((name) => name !== "ci").sort());
+  assert.match((await scriptsIn(api, head))["worktree:setup"], /mise run --quiet worktree:setup$/);
+  const { check, ...tasks } = await scriptsIn(shop, "HEAD");
+  assert.match(check, /mise run --continue-on-error check$/);
+  assert.deepEqual(table(guide("stand"), "Task", "Purpose").map(([name]) => name).sort(), Object.keys(tasks).sort());
 });
 
 test("each input table lists the fields its workflow takes, the ones other workflows set apart, and the limits as they are", () => {
@@ -123,7 +119,7 @@ test("the first review loop example runs the shop test through the committed mis
   const [create, configure, check, commit] = examples(guide("first-run"), "sh");
   const env = { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
   execFileSync("sh", ["-ec", [create, configure, check, commit].join("\n")], { cwd: dir, env, timeout: 10000, stdio: "pipe" });
-  const [gate] = await scriptsIn(`${dir}/shop`, "HEAD", true);
-  assert.equal(gate.task, "check");
+  const { check: gate } = await scriptsIn(`${dir}/shop`, "HEAD", true);
+  assert.match(gate, /mise run --continue-on-error check$/);
   assert.equal(git(`${dir}/shop`, "status", "--porcelain"), "");
 });

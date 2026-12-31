@@ -17,7 +17,7 @@ const BRANCH = "qa/p/m1-1";
 const looked = (t) => {
   const s = stand(t);
   const [events, blocked] = ["events", "blocked"].map((name) => join(s.dir, name));
-  const at = s.milestone(1, { qa: scenarios }, { "stack-up": `test ! -e '${blocked}' || exit 75; echo up >> '${events}'`, "stack-down": `echo down >> '${events}'` });
+  const at = s.milestone(1, { qa: scenarios }, { "stand:up": `test ! -e '${blocked}' || exit 75; echo up >> '${events}'`, "stand:down": `echo down >> '${events}'` });
   const origin = `${s.root}.git`;
   return {
     s, at, origin, blocked,

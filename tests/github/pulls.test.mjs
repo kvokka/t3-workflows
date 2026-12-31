@@ -376,7 +376,7 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
     const path = at.paths[repo];
     places[repo] = { path, base: git(path, "rev-parse", "main"), created: false };
     git(path, "switch", "-qc", branch);
-    if (gate && repo === "platform") writeFileSync(join(path, "t3.json"), gate);
+    if (gate && repo === "platform") writeFileSync(join(path, "tasks.toml"), gate);
     git(path, "add", ".");
     commit(path);
   }
@@ -390,7 +390,7 @@ const ending = (t, { tasks = ["api"], gate } = {}) => {
 };
 
 test("a red gate on the architect's commit, which no loop checked, fails the epic and leaves both pull requests in draft", async (t) => {
-  const { branch, end, heads, hub, journal } = ending(t, { gate: '{"scripts":[{"name":"ci","command":"exit 42"}]}' });
+  const { branch, end, heads, hub, journal } = ending(t, { gate: 'check = "exit 42"' });
   await end("passed", { last: { api: { left: { branch, head: heads.api, dirty: 0 }, result: { disposition: "passed", head: heads.api } } } });
   assert.equal(records.get("run-results/e1").disposition, "failed");
   assert.match(hub.reports.at(-1), /platform at \S+ failed CI \(exit 42\)/);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox, tasks } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 import { toolPath } from "../../src/engine/tools.mjs";
 
@@ -38,14 +38,14 @@ const scenario = (status, bare = false) => {
   process.env.TMPDIR = dir;
   const hub = fakeGitHub(url);
   hub.issue(issue, { title: "Export" });
-  const project = repo("product", { files: { "t3.json": GATE }, origin: true });
+  const project = repo("product", { files: { "tasks.toml": GATE }, origin: true });
   const s = { dir, hub, project, origin: project + ".git", history: replay(), runs: [], offline: false };
   hub.on = (args, go) => s.offline ? refused("offline") : go();
   // Only the requested base has a usable gate. The main checkout has a different, invalid map.
   git(project, "branch", "feature");
   mkdirSync(join(project, "engineering"));
   writeFileSync(join(project, "engineering/platform.toml"), "broken");
-  writeFileSync(join(project, "t3.json"), "{}");
+  writeFileSync(join(project, "tasks.toml"), "");
   git(project, "add", ".");
   git(project, "commit", "-qm", "other project state");
   Object.assign(T3, {
@@ -79,7 +79,7 @@ const scenario = (status, bare = false) => {
         assert.equal(key, "parent/m2/parent");
         const { report, ...chain } = input.chain;
         assert.deepEqual(chain, { first: "parent", milestone: 2 });
-        assert.match(report, bare ? /not checked.*stack-up/ : /exited 75[\s\S]*end-to-end tests pass/);
+        assert.match(report, bare ? /not checked.*no task `stand:up`/ : /exited 75[\s\S]*end-to-end tests pass/);
         s.successor = input;
         s.runs.push({ id: "next", workflow: name, key, status: "running", endedAt: null });
         return { runId: "next" };
@@ -92,15 +92,15 @@ const scenario = (status, bare = false) => {
       s.build = input;
       s.building?.();
       if (status === "stopped") git(worktree, "switch", "-qc", "personal-work");
-      const scripts = [
-        { name: "ci", command: "true" },
-        { name: "stack-up", command: `test -f "$TMPDIR/access" || { echo 'Enable test access at https://example.org/settings' >&2; exit 75; }
-            test -f "$TMPDIR/stopped" && test "$(git rev-parse HEAD)" = "$(cat "$TMPDIR/access")"` },
-        { name: "stack-down", command: 'touch "$TMPDIR/stopped"' },
-        { name: "stack-e2e", command: `test -f t3.json && sh -c 'test "$#" = 2 && test "$1" = export && test "$2" = "$0"' "owner's orders"` },
-      ];
-      writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts: bare ? scripts.slice(0, 1) : scripts }) + "\n");
-      git(worktree, "add", "t3.json");
+      const checks = { check: "test -f tasks.toml" };
+      const stand = {
+        "stand:up": `test -f "$TMPDIR/access" || { echo 'Enable test access at https://example.org/settings' >&2; exit 75; }
+            test -f "$TMPDIR/stopped" && test "$(git rev-parse HEAD)" = "$(cat "$TMPDIR/access")"`,
+        "stand:down": 'touch "$TMPDIR/stopped"',
+        "stand:e2e": `test -f tasks.toml && sh -c 'test "$#" = 2 && test "$1" = export && test "$2" = "$0"' "owner's orders"`,
+      };
+      writeFileSync(join(worktree, "tasks.toml"), tasks(bare ? checks : { ...checks, ...stand }));
+      git(worktree, "add", "tasks.toml");
       git(worktree, "commit", "-qm", "export");
       s.checked = git(worktree, "rev-parse", "HEAD");
       const disposition = status === "stopped" ? status : "passed";
@@ -179,7 +179,7 @@ test("a project without a stand has its milestone merged with the checks not mad
     if (name === "milestone-2") assert.match(brief, /Missing CSV check/);
     else assert.ok(brief.includes(JSON.stringify(deferred)), name);
     if (name === "milestone-1") return { outcome: "done", value: {
-      done: true, note: "Export", coverage: [{ criterion: "Export", repo: "platform", file: "t3.json", line: 1 }],
+      done: true, note: "Export", coverage: [{ criterion: "Export", repo: "platform", file: "tasks.toml", line: 1 }],
     } };
     if (name === "completion-1") {
       reviewed = readFileSync(/The file `(.+?)` contains what the workflow wrote/.exec(brief)[1], "utf8");
@@ -244,8 +244,8 @@ test("a product of several repositories has its milestone built by one epic in t
   const { dir, repo, cleanup } = sandbox("program-epic");
   folders.push(cleanup);
   process.env.TMPDIR = dir;
-  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
-  const project = repo("product", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  const api = repo("api", { files: { "tasks.toml": GATE }, origin: true });
+  const project = repo("product", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
   // GitHub has both repositories. The task of the member is an issue of its own, under the milestone's.
   const service = fakeGitHub("https://github.com/o/api"), ofApi = commands.gh;
   const hub = fakeGitHub(url);

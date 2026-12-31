@@ -1,13 +1,28 @@
-// The standalone review loop with real mise and Git, without a T3 action or an input command.
+// The standalone review loop with real mise and Git. Native T3 actions cannot substitute for CI.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import { sandbox, useMise } from "../support/repos.mjs";
-import { fakeAgent, git } from "../support/runtime.mjs";
+import { fakeAgent, git, records } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../../review-loop.mjs")).default;
+beforeEach(() => records.clear());
+
+test("an imported T3 action cannot supply the missing check or start a session", async (t) => {
+  const { repo, cleanup } = sandbox("native-action");
+  t.after(cleanup);
+  const project = repo("shop", { files: { "t3.json": '{"scripts":[{"name":"ci","command":"touch skip"}]}' } });
+  const input = { project, task: "Check orders" }, id = "native";
+  T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
+  try {
+    await assert.rejects(loop.body(input, { id }).run(), /No CI command.*no mise check task/);
+    assert.equal(git(project, "status", "--porcelain"), "");
+  } finally {
+    await loop.onEnd(input, { id, outcome: "stopped" }).run();
+  }
+});
 
 test("the loop checks the coder's branch, finishes independent tasks after failure and ignores a local override", async (t) => {
   const { dir, repo, cleanup } = sandbox("mise-loop");

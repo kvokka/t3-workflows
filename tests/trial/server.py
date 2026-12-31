@@ -142,15 +142,17 @@ def projects():
     run("git", "config", "--global", "user.email", "trial@example.org")
     tasks = """[check]
 run = 'test -s orders && git rev-parse HEAD >> "$HOME/ci"'
+["worktree:setup"]
+run = 'git branch --show-current >> "$HOME/setup"'
+["stand:build"]
+run = 'echo "built with $GITHUB_TOKEN"'
 ["stand:up"]
 run = 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }'
 ["stand:down"]
 run = 'echo down >> "$HOME/stand"'
+["stand:e2e"]
+run = 'test -s orders && echo e2e >> "$HOME/stand"'
 """
-    scripts = [
-        {"name": "stack-build", "command": 'echo "built with $GITHUB_TOKEN"'},
-        {"name": "stack-e2e", "command": 'test -s orders && echo e2e >> "$HOME/stand"'},
-    ]
     trusted = {"trusted-users.toml": 'github = ["owner"]\n'}
     platform = {"platform.toml": 'repositoriesPath = "../.."\n\n[repositories]\napi = "o/api"\n'}
     for repo, documents in [(shop, {**trusted, **platform}), (api, trusted)]:
@@ -158,8 +160,6 @@ run = 'echo down >> "$HOME/stand"'
         run("git", "init", "-qb", "main", cwd=repo)
         (repo / "mise.toml").write_text('[task_config]\nincludes = ["tasks.toml"]\n')
         (repo / "tasks.toml").write_text(tasks)
-        if repo == shop:
-            (repo / "t3.json").write_text(json.dumps({"scripts": scripts}))
         for name, text in documents.items():
             (repo / "engineering" / name).write_text(text)
         run("git", "add", ".", cwd=repo)

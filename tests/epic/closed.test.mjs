@@ -22,8 +22,8 @@ const stage = (t, when, { question = "", choice = "more", reviewers } = {}) => {
   const { repo, cleanup } = sandbox("epic-closed");
   t.after(cleanup);
   records.clear();
-  const platform = repo("platform", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
-  repo("api", { files: { "t3.json": GATE }, origin: true });
+  const platform = repo("platform", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  repo("api", { files: { "tasks.toml": GATE }, origin: true });
   const hub = fakeGitHub(url);
   hub.issue(issue, { title: "Build" });
   const { agent, run } = replay();

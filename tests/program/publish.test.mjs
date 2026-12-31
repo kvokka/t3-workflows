@@ -35,8 +35,8 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   folders.push(cleanup);
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue(issue);
-  const platform = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api").replace("api =", `${member} =`) }, origin: true });
-  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
+  const platform = repo("shop", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api").replace("api =", `${member} =`) }, origin: true });
+  const api = repo("api", { files: { "tasks.toml": GATE }, origin: true });
   const paths = { platform, [member]: api }, origins = { platform: `${platform}.git`, [member]: `${api}.git` };
   const settings = settingsFrom(sealed ? '[commands]\nidentity = "key"' : "", join(dir, "settings.toml"));
   const { identity } = settings.commands;

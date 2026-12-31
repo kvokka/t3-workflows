@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { wordKey } from "../support/records.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, tasks } from "../support/repos.mjs";
 import { commands, git, records, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("cancelled");
@@ -36,7 +36,7 @@ const play = async (probe) => {
   records.clear();
   Object.assign(commands, { on: null, threads: {}, runs: {} });
   const id = `cut${++scenes}`, history = replay(), seen = [];
-  const project = repo(`shop-${scenes}`, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: CI }] }), ".gitignore": "*.done\n" } });
+  const project = repo(`shop-${scenes}`, { files: { "tasks.toml": tasks({ check: CI }), ".gitignore": "*.done\n" } });
   const s = { project, at: (file) => join(project, file) };
   T3.agent = history.agent((name) => {
     coders[name]?.(s.at);
