@@ -12,7 +12,7 @@ description = "Check the JavaScript for mistakes"
 run = "bun run --bun eslint --max-warnings 0 ."
 
 [lines]
-run = "check-file-lines"
+run = "tests/lines.sh"
 
 [markers]
 run = "check-markers"

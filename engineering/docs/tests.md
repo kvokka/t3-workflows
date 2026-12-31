@@ -24,7 +24,7 @@ mise run setup
 ```
 
 It installs the packages of the checks and of the workflows. The pinned tools, T3 included, come from `mise.toml`. The
-system must supply `git`, `flock`, `timeout`, and `tail`.
+system must supply `git`, `flock`, `timeout`, `tail`, and `xargs` with `-0`.
 
 The setup leaves the Git hooks to you. If Git has no `core.hooksPath`, run `mise exec -- hk install` once.
 Then [hk](https://hk.jdx.dev) runs those of [hk.pkl](../../hk.pkl) on each commit. A machine with the
