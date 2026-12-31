@@ -61,10 +61,10 @@ A new session costs less.
 
 ### Tests and checks
 
-After each handoff the workflow runs full CI: the script `ci` from `t3.json`, in the checkout. It reads the script at
-the commit of the coder. If `t3.json` has an edit that no commit has, CI counts as failed. The run stops
-the command at the [budget of the project](connect.md). It also reads the budgets there. A commit without a usable
-script or budget goes back to a coder without CI.
+After each handoff the workflow runs the [full checks](connect.md#give-a-project-its-checks) in the checkout.
+It reads the command and time limits at the coder's commit. A change to the task definitions or actions outside that
+commit fails CI. The workflow stops the command at the [time limit](connect.md#change-the-time-limits).
+A commit without a usable command or budget goes back to a coder without CI.
 
 The review needs a green CI on a clean commit. CI also counts as failed when it leaves changed files,
 another commit, or another branch behind. The workflow reuses a green result for the same commit, branch, and
@@ -172,7 +172,7 @@ Pass these fields as JSON to `t3 workflow start review-loop`. Give paths in abso
 | `worktree` | See [Prepare the checkout](#prepare-the-checkout) | The folder to work in |
 | `base` | `HEAD`, or the base of the continued run | The commit from which the reviewer reads the change |
 | `continue` | None | The ID of an ended run |
-| `ci` | The script `ci` in `t3.json` | A command that replaces full CI in this run |
+| `ci` | The project’s [full checks](connect.md#give-a-project-its-checks) | A command that replaces full CI in a standalone run |
 | `issue` | None | The address of an issue. It gets the start, the questions, and a cancellation, but no final report. If you close it, the loop ends before its next session, script, or question |
 | `ciCycles` | `15` | The most runs of full CI. A positive integer |
 | `reviews` | `3` | The most reviews. A positive integer |

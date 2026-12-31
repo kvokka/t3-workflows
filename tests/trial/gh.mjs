@@ -1,4 +1,4 @@
-// GitHub for a scenario, as tests/support/github.mjs plays it. `bin/gh` passes the calls on, and this process answers them
+// GitHub for a scenario, as tests/support/github.mjs plays it. `bin/gh.sh` passes the calls on, and this process answers them
 // one at a time. It outlives the T3 server. With a process of its own for each call, the longest scenario spent a sixth of its
 // processor time on them.
 //

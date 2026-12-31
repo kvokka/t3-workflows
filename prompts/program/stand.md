@@ -4,7 +4,9 @@ This repository has no scripts that start the system, so the workflow can't chec
 of them must first have the scripts written, here in `platform`. Copy the rest of this section into its `task`
 unchanged.
 
-`t3.json` of the repository `platform` lists two scripts for the whole system, `stack-up` and `stack-down`.
+In `platform`, define the mise tasks `stand:up` and `stand:down` in `tasks.toml` and include it from `mise.toml`.
+The workflow calls these operations `stack-up` and `stack-down`. For a project without mise, use those names in
+`t3.json` instead. Define the pair once.
 
 - `stack-up` starts every repository from the worktree in `STAND_REPO_PLATFORM` or `STAND_REPO_<NAME>`. It returns once
   a user can connect to the system. It prints on standard output how to do that, with addresses, credentials, and

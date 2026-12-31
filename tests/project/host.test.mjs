@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, useMise } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { placeOf } = await import("../../src/loop/setup.mjs");
@@ -267,4 +267,13 @@ test("a loop asks for an author in the checkout it works in, and an epic on the 
   writeFileSync(join(dir, "main"), "[user]\n\tname = t\n");
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[user]\n\tuseConfigOnly = true\n[includeIf "onbranch:work"]\n\tpath = ${join(dir, "main")}\n`);
   await assert.rejects(worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), linked, { id: "test" }).run(), /Git has no author for commits in \S+linked/);
+});
+
+test("only projects with mise tasks require mise on the server before a session", async (t) => {
+  const { gateIn } = await import("../../src/project/scripts.mjs");
+  const { project, play } = machine(t);
+  useMise(project, 'check = "true"');
+  await assert.rejects(gateIn(project, "HEAD"), /mise is not on the PATH/);
+  play("mise", 'echo "old mise"');
+  await assert.rejects(gateIn(project, "HEAD"), /does not know --continue-on-error/);
 });

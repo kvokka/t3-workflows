@@ -4,12 +4,22 @@ run = "bun install --frozen-lockfile --ignore-scripts"
 
 [check]
 description = "Run every check of the project within its time budget and report all failures"
-run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: structure ::: unused ::: actions ::: docs ::: test ::: trial'
+run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: structure ::: unused ::: actions ::: lines ::: markers ::: docs:check ::: suite'
 
 [lint]
-description = "Check the JavaScript for mistakes, and all source for files over 500 lines"
+description = "Check the JavaScript for mistakes"
 # `--bun` runs a tool that asks for Node in its first line on Bun.
-run = ["bun run --bun eslint --max-warnings 0 .", "bun tests/lines.mjs"]
+run = "bun run --bun eslint --max-warnings 0 ."
+
+[lines]
+run = "tests/lines.sh"
+
+[markers]
+run = "check-markers"
+
+[suite]
+description = "Run the tests and the scheduler trial"
+depends = ["test", "trial"]
 
 [structure]
 description = "Check the directions of dependency between the modules"
@@ -23,7 +33,7 @@ run = "bun run --bun knip"
 description = "Check the GitHub workflows"
 run = "actionlint"
 
-[docs]
+["docs:check"]
 description = "Check the prose with Vale and the links with Lychee"
 run = "check-docs --offline"
 
@@ -33,6 +43,6 @@ run = "bun tests/run.mjs"
 
 [trial]
 # Its scenarios have deadlines and need the processors for themselves.
-wait_for = ["lint", "structure", "unused", "actions", "docs", "test"]
+wait_for = ["lint", "structure", "unused", "actions", "lines", "markers", "docs:check", "test"]
 description = "Run the workflows on T3's own scheduler with played agents and GitHub. Arguments select scenarios, --seed repeats an order"
 run = "python3 -I tests/trial/scheduler.py"

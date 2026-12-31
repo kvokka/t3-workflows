@@ -193,7 +193,7 @@ export default workflow(
       place = locationIn(setup);
       at = taken;
       const reading = (effect) => whileThere(asRecorded(run.id, setup, taken), effect);
-      // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
+      // The gate of the branch the run works on: its committed checks, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });

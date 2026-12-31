@@ -45,7 +45,8 @@ Commit what the task needs first, since a new worktree lacks uncommitted edits.
    "${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}/bin/check-project.mjs"
    ```
 
-   If the project has no `ci` script, ask the user for the command of its full CI and offer to add it to `t3.json`.
+   Use the committed mise task `check` or the project's `ci` action. Never copy a list of checks into the input.
+   If both lack a command, ask the user for the full check command before passing a standalone `ci` override.
 4. Write the task to a file outside the repository. A coder without this conversation must understand it. Include the goal, the
    decisions made so far, the limits, and how to check the result. Show it to the user, unless they gave you this text or
    already told you to start.

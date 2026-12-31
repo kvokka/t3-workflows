@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox, useMise } from "../support/repos.mjs";
 import { beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 const issue = "https://github.com/o/platform/issues/1";
@@ -433,4 +433,16 @@ test("an epic waits for a person who renamed the branch of a member that its pro
   await assert.rejects(configOf(platform, "main", heads, "child").run(), (cause) => cause.forPerson && /found no such branch\. Move that branch back, then run t3 workflow resume child$/.test(cause.message));
   git(api, "branch", "-m", "main");
   assert.deepEqual(Object.keys((await configOf(platform, "main", heads, "child").run()).repos), ["platform", "api"]);
+});
+
+test("an epic requires the check task in each repository before planning or creating branches", async (t) => {
+  const { platform, api, run, sessions } = stage(t);
+  useMise(platform, 'check = "true"');
+  useMise(api, 'test = "true"');
+  await assert.rejects(run("missing"), /api at .*check/);
+  assert.equal(sessions.size, 0);
+  assert.equal(git(platform, "branch", "--list", "epic/missing"), "");
+  useMise(api, 'check = "true"');
+  await assert.rejects(run("ready"), /the owner ended the run/);
+  assert.ok(sessions.has("plan-1"));
 });

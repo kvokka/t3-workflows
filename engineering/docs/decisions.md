@@ -96,10 +96,10 @@ Without it, checks such as Gitleaks first run on the pull request.
 nothing outside the repository they run in, and they also run on your machine.
 
 A copy in each project would drift apart from the others. 🧩 `mise run check` stays the one full command, so it checks the
-documentation too. A pull request then gets this check in two jobs.
+documentation too. On a pull request, the shared jobs check the hooks and documentation. The project job runs the tests and scheduler trial.
 
 - **Rejected:** a check of the documentation written for this repository.
-- **Place:** `docs` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
+- **Place:** `docs:check` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
   [laws-and-docs.yml](../../.github/workflows/laws-and-docs.yml).
 
 ### Known vulnerabilities
@@ -315,7 +315,7 @@ Cite it and update the entry.
 | Commands of Git that delete work wait for a person | With a folder in the place of a tracked file, a stash deleted what Git ignores there, [also another repository with its commits](../../tests/program/left.test.mjs). A real merge of Git 2.56.1 wrote [over a file that Git ignores](../../tests/program/recovery.test.mjs) despite `--no-overwrite-ignore`. A switch emptied the folder of a submodule. The [test](../../tests/git/obstacles.test.mjs) shows for each case what Git does, and follows the advice of the error. An unfinished move of a file into a folder of the same name also waits. A person can stage it, and a stash then keeps it | Git refuses these itself |
 | A copy shows whether a stash gives the same file back | A look at the attributes missed [a smudge filter and `eol=crlf`](../../tests/git/obstacles.test.mjs), which change a file on the way out alone. The copy goes through an index of its own. A trial on 2026-12-27 went through 1,020 states of one path with Git 2.56.1. It lost nothing, and each advice led on | Git tells before a stash what it can't bring back |
 | Uncommitted work counts as committed with the same text alone | A commit of the text in the index [hid the loss of another one in the folder](../../tests/git/work.test.mjs), and so did a commit of the mode or of another edit. Whoever finishes a draft and commits that gets a question for it, and the error has the command that goes on. A trial on 2026-12-27 made 6,300 random sequences of edits and commits with Git 2.56.1. No text went without a question | Git keeps each text that a file had |
-| Git decides whether the working copy of `t3.json` differs from the commit | A comparison of the texts refused a clean checkout with [other ends of lines, a keyword, or a link that Git writes as a file](../../tests/project/scripts.test.mjs). The check before a run compared less than the run and passed it | The run works in a copy of the commit |
+| Git decides whether the working copy of a project command file differs from the commit | A comparison of the texts refused a clean checkout with [other ends of lines, a keyword, or a link that Git writes as a file](../../tests/project/scripts.test.mjs). The check before a run compared less than the run and passed it | The run works in a copy of the commit |
 | The CI command, the budgets, and the commands of a stand come from a commit | A look after the read doesn't show which text the step had read. Somebody once changed a budget and took that back before the look, and the run [kept their number](../../tests/loop/project.test.mjs) | A step can read a file and its state at once |
 | Each child and each session that writes checks who made its worktree | The program checked its mark, and the epic it started switched the branch of [another worktree in that place](../../tests/runs/worktrees.test.mjs) in a later step. A pause can separate any two steps | Git gives a worktree an ID that a caller can require |
 | A comparison goes out as the reviewer saw it, or stays on the server | The workflow once cut spaces at the ends of lines to pass Git hooks. For a change of such spaces the two sides then [became the same](../../tests/program/evidence.test.mjs) | Evidence has a home without the hooks of the server |
@@ -355,9 +355,3 @@ Cite it and update the entry.
 | The codecs of T3 alone miss invalid replies | They drop unknown fields, so a premature reply or an extra field passed unseen. The [test runtime](../../tests/support/runtime.mjs) and the [trial](../../tests/trial/fakes.mjs) refuse such a reply before the journal gets it. The store of the test runtime does the same | T3 refuses unknown fields itself |
 | The time of a CI run includes the wait for locks | A queued command can pass after a longer time than its budget. The report shows the total, and the signal of `timeout` decides whether the command [reached its limit](../../tests/loop/ci.test.mjs) | A decision needs the time in the queue, or the runner reports it |
 | The preview for the owner has three states of a stand | No stand yet, so the preview may start one. None to start, after the checks stopped it or found no `stack-up`. The running stand. With the first two as one, a preview could restart a stand that the checks [stopped on purpose](../../tests/program/stand-owner.test.mjs) | The preview no longer starts a stand itself |
-
-### Checks of this repository
-
-| Finding | Reason | Reopen when |
-| --- | --- | --- |
-| `tests/lines.mjs` counts the lines of the Python and shell files, and the shared `check-file-lines` doesn't | The shared check knows a source file by its extension. The programs in `tests/trial/bin/` have none, so it would skip them | The shared check finds a script without an extension |

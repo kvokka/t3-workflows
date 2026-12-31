@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { catalogs } from "../support/catalogs.mjs";
 import { requestOf } from "../support/records.mjs";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox, useMise } from "../support/repos.mjs";
 import { git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
 const { recordsKey } = await import("../../src/github/proven.mjs");
@@ -438,4 +438,23 @@ test("what GitHub and the plugin answer is told without a credential of the envi
   const {stdout, status} = spawnSync(TOOL, ["--workflow", "program"], {cwd:shop, env, encoding:"utf8"});
   assert.equal(status,0);
   assert.deepEqual([stdout.includes(env.GH_TOKEN),stdout.includes(env.NPM_TOKEN)], [false,false]);
+});
+
+test("the project check reads the mise tasks at the requested base without executing them", (t) => {
+  const { shop, api, check, commit, at } = ready(t);
+  const gate = '[check]\nrun = \'touch "$HOME/ran"\'\n';
+  useMise(api, gate);
+  useMise(shop, gate + '["stand:up"]\nrun = "false"\n["stand:down"]\nrun = "false"\n', "[env]\nCI_BUDGET_SECONDS = 70\n");
+  const args = ["--workflow", "program", "--goal", "PRD.md"];
+  for (const options of [[], args, ["--workflow", "epic"]]) {
+    const { status, fail, ok } = check(options);
+    assert.equal(status, 0, JSON.stringify(fail));
+    assert.match(ok["platform CI"], /mise run .*check` within 70/);
+    if (options === args) assert.match(ok.stand, /stand:up.*stand:down/);
+  }
+  for (const path of [shop, api]) git(path, "branch", "ready");
+  commit(shop, { "tasks.toml": '[test]\nrun = "true"' });
+  assert.match(check(args).fail["platform CI"], /check/);
+  assert.equal(check([...args, "--base", "ready"]).status, 0);
+  assert.equal(existsSync(at("ran")), false);
 });

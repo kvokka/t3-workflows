@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { branch, cleanup, dir, placeOf, product, run, tried } from "../support/program.mjs";
 import { startedBy } from "../support/records.mjs";
-import { CRASH } from "../support/repos.mjs";
+import { CRASH, useMise } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 import { toolPath } from "../../src/engine/tools.mjs";
 
@@ -418,4 +418,23 @@ test("an architect that leaves its worktree at an older commit gets it back", as
   });
   assert.match(await tried(p), /limit of milestones/);
   assert.match(briefs[1], /on \(detached\)\. Switch it back to program\/abcd1234.*does not descend from/);
+});
+
+test("a program runs the committed check without t3.json and never guesses a setup action", async () => {
+  const p = product();
+  useMise(p.project, '[check]\nrun = \'echo checked >> "$HOME/checked"\'\n[setup]\nrun = "exit 7"');
+  git(p.project, "push", "-q", "origin", "HEAD");
+  T3.agent = p.history.agent((name) => ({ outcome: "done", value: name.startsWith("completion") ? { gaps: [] }
+    : { done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "tasks.toml", line: 1 }] } }));
+  assert.equal((await p.play()).note.split("\n")[0], "Export");
+  assert.equal(readFileSync(join(dir, "checked"), "utf8"), "checked\n");
+});
+
+test("a program without a check refuses the commit before recording branches or starting a build", async () => {
+  const p = product();
+  useMise(p.project, 'lint = "true"');
+  git(p.project, "push", "-q", "origin", "HEAD");
+  await assert.rejects(p.play(), /platform at .*check/);
+  assert.deepEqual(p.runs, []);
+  assert.equal(git(p.project, "branch", "--list", branch), "");
 });

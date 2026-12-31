@@ -33,7 +33,8 @@ each loop passes and every request between repositories has an answer.
   alone. Put independent interfaces together.
 - **The start of the system as an interface**. Treat it as one if the feature adds a service or changes how one starts,
   and the project has scripts that start the system. Treat it as one also if the owner requests such scripts. `platform`
-  serves it, with `stack-up` and `stack-down` in its `t3.json`, and every repository it starts uses it. It comes first.
+  serves it with the mise tasks `stand:up` and `stand:down` or the actions `stack-up` and `stack-down` in `t3.json`.
+  Every repository it starts uses it. It comes first.
 - **Readers**. Tell each repository whose scenario changes which steps or results change and what readers need to learn.
   Assign each explanation once, and give the repository with a shared guide a task even if nothing but the guide
   changes.

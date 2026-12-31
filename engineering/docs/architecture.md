@@ -77,7 +77,8 @@ A review loop passes through the modules in this order:
    push where the run will push later, and the key that signs its comments. An epic or a program tries each repository of its map, since
    the plan can give any of them a task. A child run skips this, since its parent has looked on the same machine.
 3. `loop/setup.mjs` reserves and verifies the checkout.
-4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
+4. `project/scripts.mjs` resolves [project commands](../../docs/connect.md#give-a-project-its-checks) for the workflows and the project check.
+   `project` and `ci` read the budgets. Engineering Principles confirms the presets if the machine
    has it. Without a usable command or budget at its commit, a new loop ends. A loop that continues another one tells
    its coder instead, since the one before can have stopped between two commits. Engineering Principles can refuse every session there.
    No coder can repair that, so the continued loop then waits for the commit of a person (`repaired` in `loop/setup.mjs`).

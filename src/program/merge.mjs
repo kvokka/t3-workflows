@@ -243,7 +243,7 @@ export const settle = (c) =>
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
           "The closing comment on GitHub includes your reason for merging or dropping. Keep private details out.",
-          unfit ? publicStep(c.run.id, `usable-${at}`, "A merge requires the goal, a usable map of the repositories, and a usable t3.json and mise.toml in each")
+          unfit ? publicStep(c.run.id, `usable-${at}`, "A merge requires the goal, a usable map of the repositories, and valid checks and time limits in each")
             : unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
           shows.length && `## What its stand showed\n\n${bullets(heads)}`,

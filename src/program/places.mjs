@@ -76,7 +76,7 @@ export const checkMap = ({ project, base }, head, setup, branch) => tryPromise(a
   await checkGates(Object.fromEntries(await Promise.all(added.map(async ([name, { path }]) => [name, { path, base: (await selectSource(path, branch, undefined, base)).head }]))));
 });
 
-// The program takes only commits from which the next milestone can start: with the goal, a usable map of the repositories, and a usable t3.json and mise.toml in
+// The program takes only commits from which the next milestone can start: with the goal, a usable map of the repositories, and valid checks and time limits in
 // each. Only the architect retires a goal, once the program has reached it.
 export const startable = (c, repos) => Effect.gen(function* () {
   const { places } = c.setup, { head } = repos.find((r) => r.repo === PLATFORM);

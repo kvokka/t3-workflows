@@ -1,9 +1,9 @@
-// The commands a project gives the workflows in its t3.json, read as data.
+// The commands a project gives the workflows through mise and T3 actions, read as data.
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, useMise } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 
 const { checkGates, gateIn, scriptsIn } = await import("../../src/project/scripts.mjs");
@@ -136,7 +136,7 @@ test("a gate behind a link is that of the committed target, also where Git was t
   await assert.rejects(gate(), /Working files differ/);
 });
 
-test("a project without t3.json or without the script has no gate, and the error names the project and the commit", async (t) => {
+test("a project without a check task or a ci script has no gate, and the error names the project and the commit", async (t) => {
   const { head, path } = project(t);
   assert.deepEqual(await scriptsIn(path, head), []);
   await assert.rejects(gateIn(path, head), /shop\/t3\.json has no script named ci/);
@@ -182,4 +182,61 @@ test("a command may hold braces, quotes and what looks like a key", async (t) =>
   const command = `jq '{"name": .a, "name": .b}' "x" } {`;
   const { head, path } = project(t, { name: "shop", scripts: [{ ...ci, command }] });
   assert.equal(await gateIn(path, head), command);
+});
+
+test("mise checks follow the commit, including the task file behind an include", async (t) => {
+  const { path, head } = project(t);
+  const base = useMise(path, '[check]\ndepends = ["lint"]\n[lint]\nrun = "true"\n');
+  await assert.rejects(gateIn(path, head), /no .*check/);
+  assert.match(await gateIn(path, base, true), /mise run .*check$/);
+  for (const file of ["mise.toml", "tasks.toml"]) {
+    writeFileSync(join(path, file), "");
+    assert.match(await gateIn(path, base), /mise run .*check$/);
+    await assert.rejects(gateIn(path, base, true), /Working files differ/);
+    git(path, "restore", file);
+  }
+  git(path, "switch", "-qc", "broken");
+  for (const tasks of ["[check]", 'check = " "', "[check]\nrun = []", "[check]\ndepends = []", "[check"]) {
+    const bad = useMise(path, tasks);
+    await assert.rejects(gateIn(path, bad), /tasks.toml.*(check|TOML)/);
+  }
+  assert.match(await gateIn(path, base), /mise run .*check$/);
+  writeFileSync(join(path, "mise.toml"), "");
+  writeFileSync(join(path, "tasks.toml"), 'check = "true"');
+  await assert.rejects(gateIn(path), /no .*check/);
+});
+
+test("importable T3 actions can refer to the same tasks without overriding them or running a setup twice", async (t) => {
+  const { path, write } = project(t);
+  useMise(path, '[check]\nrun = "true"\n[setup]\nrun = "true"\n');
+  const setup = { name: "prepare", command: "mise run setup", runOnWorktreeCreate: true };
+  const gate = { ...ci, command: "mise run check" };
+  write({ scripts: [setup, gate, { name: "stack-e2e", command: "sh tests.sh" }] });
+  const scripts = await scriptsIn(path);
+  assert.deepEqual(scripts.filter((s) => s.runOnWorktreeCreate), [setup]);
+  assert.equal(scripts.filter((s) => s.name === "ci").length, 1);
+  assert.equal(scripts.find((s) => s.name === "stack-e2e").command, "sh tests.sh");
+  write({ scripts: [ci] });
+  await assert.rejects(gateIn(path), /ci.*conflicts.*check/);
+  write({});
+  assert.ok(!(await scriptsIn(path)).some((s) => s.runOnWorktreeCreate));
+});
+
+test("a stand needs a pair from the same source, even with other T3 actions", async (t) => {
+  const { path, write } = project(t);
+  useMise(path, 'check = "true"\n"stand:up" = "true"\n');
+  write({ scripts: [{ name: "stack-down", command: "down" }] });
+  await assert.rejects(gateIn(path), /stand:up and stand:down/);
+});
+
+test("an imported CI action cannot use an uncommitted or global check task", async (t) => {
+  const { path, head } = project(t, { scripts: [{ ...ci, command: "mise run check" }] });
+  writeFileSync(join(path, "tasks.toml"), 'check = "true"');
+  await assert.rejects(gateIn(path, head), /ci refers to a missing mise task check/);
+});
+
+test("the repository's importable actions point to its own checks and worktree setup", async () => {
+  const scripts = await scriptsIn(join(import.meta.dirname, "../.."));
+  assert.deepEqual(scripts.filter((s) => s.runOnWorktreeCreate).map((s) => s.command), ["mise run setup"]);
+  assert.deepEqual(scripts.filter((s) => s.name === "ci").map((s) => s.task), ["check"]);
 });

@@ -173,7 +173,7 @@ test("a hint ends with a change to the laws, agent maps, presets or hooks of the
   for (const file of [
     "AGENTS.md", "src/AGENTS.md", "src/CLAUDE.md", ".claude/rules/lint.md", "CONTRIBUTING.md", "engineering/laws/tests.md",
     "engineering/laws/web/forms.md", "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
-    "hk.pkl", ".config/hk.pkl", ".pre-commit-config.yaml", "prek.toml", ".codex/hooks.json", ".claude/settings.json",
+    "mise.toml", "tasks.toml", "hk.pkl", ".config/hk.pkl", ".pre-commit-config.yaml", "prek.toml", ".codex/hooks.json", ".claude/settings.json",
   ]) {
     write(file, "");
     assert.equal(await recall(session(file)), "(none)", file);

@@ -13,6 +13,7 @@ export const TESTED = {
   timeout: "0.10.0",
   tail: "0.10.0",
   bun: "1.5.0",
+  mise: "2026.12.20",
   gh: "2.103.2",
   age: "1.4.0",
   "ssh-keygen": "10.2p1",
@@ -45,6 +46,7 @@ const missing = (name) => new Error(`${name} is not on the PATH of the T3 server
 // The calls: with `names`, one that prints its usage, which has to list them. The others do what a run does and exit
 // with 0. All work offline, in any folder and without an account.
 const CALLS = {
+  mise: { args: ["run", "--help"], names: ["--continue-on-error", "--quiet"] },
   // The youngest of what a run needs of Git. It prints the help of other commands inside a repository only.
   git: { args: ["merge-tree", "-h"], names: ["--write-tree"] },
   t3: { args: ["thread", "show", "--help"], names: ["--messages", "--json"] },
@@ -62,6 +64,8 @@ const tryOut = async (name) => {
   if (lacks.length) throw await unusable(name, `does not know ${lacks.join(", ")} of \`${name} ${args.slice(0, -1).join(" ")}\``);
   if (!names && code !== 0) throw await unusable(name, `fails at \`${name} ${args.join(" ")}\`: ${lastLine(stderr) || code}`);
 };
+
+export const checkMise = () => tryOut("mise");
 
 // The key that `commands.identity` names signs what a run writes on an issue, seals its input there and opens it for the
 // run that goes on. All of it is tried, for `age` takes some kinds of SSH keys only and nobody is there to type a
