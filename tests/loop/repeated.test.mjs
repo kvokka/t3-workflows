@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { wordKey } from "../support/records.mjs";
-import { CRASH, sandbox } from "../support/repos.mjs";
+import { CRASH, MISE, sandbox, tasks } from "../support/repos.mjs";
 import { commands, git as gitIn, NO_CONSENT, records } from "../support/runtime.mjs";
 
 const { tree } = await import("../../src/git/tree.mjs");
-const { checksOf, ciOf, failureKey } = await import("../../src/ci/ci.mjs");
+const { checksOf, ciOf, ciOfProject, failureKey } = await import("../../src/ci/ci.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-again");
 after(cleanup);
 let worktree, options, made = 0; // the repository of the test, on the branch `main`
@@ -250,22 +250,24 @@ test("a script passes nothing of a coder's unfinished work that it took away, al
 });
 
 test("a script that writes over its own command goes back to the coder, and an edit of a person does not", async () => {
-  write("t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "echo >> t3.json" }] }));
+  write("mise.toml", MISE);
+  write("tasks.toml", tasks({ check: "echo >> tasks.toml" }));
   git("add", ".");
   git("commit", "-qm", "chore: add the CI");
   const at = await tree(worktree).run();
+  const command = await ciOfProject(worktree, at.head).run();
   for (const again of [() => {}, unseen]) {
     records.clear();
-    const run = () => ciOf(66, { ...options, at, project: true, ci: "echo >> t3.json" }).run();
+    const run = () => ciOf(66, { ...options, at, project: true, ci: command }).run();
     for (let i = 0; i < 3; i++) {
       const { stable, ci, head: judged, left } = await run();
-      assert.deepEqual([stable, ci, judged, left.dirty], [false, "echo >> t3.json", at.head, 1]);
+      assert.deepEqual([stable, ci, judged, left.dirty], [false, command, at.head, 1]);
       again();
     }
     await setTimeout(20); // the clock of a file system ticks every few milliseconds
-    write("t3.json", "{}");
+    write("tasks.toml", "{}");
     await assert.rejects(run(), /Move your work away|Put the files of the run back/);
-    git("restore", "t3.json");
+    git("restore", "tasks.toml");
   }
 });
 

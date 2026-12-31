@@ -227,9 +227,8 @@ if (workflow === "program" && known) {
   });
   await check("stand", async () => {
     const scripts = await scriptsIn(project, await commitOf(project, projects[PLATFORM].base));
-    const up = scripts.find(({ name }) => name === "stack-up");
-    if (!up) return "note stand: no stack-up action or stand:up task. Milestones that need QA or end-to-end tests count as not checked";
-    return up.task ? "stand:up and stand:down" : "stack-up and stack-down";
+    return scripts["stand:up"] ? "stand:up and stand:down"
+      : "note stand: no stand:up task. Milestones that need QA or end-to-end tests count as not checked";
   });
 }
 if (!alone) {

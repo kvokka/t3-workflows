@@ -21,6 +21,7 @@ import { marker } from "../github/gh.mjs";
 import { abandon } from "../github/issues.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
+import { E2E_COMMAND } from "../project/scripts.mjs";
 import { leftByChild, noted, stillAsLeft } from "../runs/checkouts.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { child, LOOP } from "../runs/runs.mjs";
@@ -191,8 +192,8 @@ const started = (c, r) =>
     // Writing tests alone needs no stand.
     if (!r.looked) return over(r, null);
     if (r.stand === null) {
-      yield* told(c, r, "Stand", "⛔ there is none", "The project has neither a stand:up task nor a stack-up action. The requested stand checks could not run.");
-      return over(r, NONE, "the project has no script `stack-up` to bring its stand up");
+      yield* told(c, r, "Stand", "⛔ there is none", "The project has no stand:up task. The requested stand checks could not run.");
+      return over(r, NONE, "the project has no task `stand:up` to bring its stand up");
     }
     let { stand } = r;
     const start = (up) => `\`${stand.up}\` exited ${up.code}` + (up.code === 0 ? "." : `:\n\n${up.tail}`);
@@ -231,7 +232,7 @@ const started = (c, r) =>
       }
       r = yield* ordered(c, r, "-fixed");
       if (r.over) return r;
-      if (r.stand === null) return over(r, NONE, "the project has no script `stack-up` to bring its stand up");
+      if (r.stand === null) return over(r, NONE, "the project has no task `stand:up` to bring its stand up");
       ({ stand } = r);
       up = yield* upOf(c, stand, `${tag}-again`, verify(c, r));
       text += `\n\nStarted again from its commit: ${start(up)}`;
@@ -259,8 +260,8 @@ const tested = (c, r) =>
     let output = "stack-e2e";
     let tests = yield* runE2E(c.run.id, stand, `e2e-${tag}`, names, output, verify(c, r));
     if (tests === null) {
-      yield* told(c, r, "E2E", "⛔ nothing runs them", "The project's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
-      return over(r, shown, "the project has no script `stack-e2e` to run its end-to-end tests");
+      yield* told(c, r, "E2E", "⛔ nothing runs them", "The project has no stand:e2e task: the end-to-end tests the owner asked for did not run.");
+      return over(r, shown, "the project has no task `stand:e2e` to run its end-to-end tests");
     }
     let fix = "";
     if (tests.code !== 0 && !unchecked("stack-e2e", tests)) {
@@ -270,6 +271,7 @@ const tested = (c, r) =>
       const task = fill(prompts["e2e-red"], {
         run: names.map(quoted).join(" "),
         bare: bare(stand),
+        command: quoted(E2E_COMMAND + ' "$@"'),
         out: `stack-e2e exited ${tests.code}.\n\n${tests.tail}\n\n${printed(stand, output)}`,
       });
       const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, same ? { continue: writer.runId, task } : {
@@ -294,8 +296,8 @@ const tested = (c, r) =>
         output = `stack-${retry}`;
         tests = yield* runE2E(c.run.id, stand, retry, names, output, verify(c, r));
         if (!tests) {
-          yield* told(c, r, "E2E", "⛔ nothing runs them", `The repair left no stack-e2e script.${fix}`);
-          return over(r, shown, "the repair left no stack-e2e script");
+          yield* told(c, r, "E2E", "⛔ nothing runs them", `The repair left no stand:e2e task.${fix}`);
+          return over(r, shown, "the repair left no stand:e2e task");
         }
       }
     }

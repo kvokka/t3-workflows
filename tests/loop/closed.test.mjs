@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings } from "../support/records.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, tasks } from "../support/repos.mjs";
 import { beforeStep, commands, records, refused, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("loop-closed");
@@ -28,7 +28,7 @@ let scenes = 0;
 const stage = (when, { child, acts = {}, say = "again", ci, thread } = {}) => {
   records.clear();
   endExecution("closed");
-  const project = repo(`shop-${++scenes}`, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: ci ?? `echo ci >>'${join(dir, `did-${scenes}`)}'` }] }) } });
+  const project = repo(`shop-${++scenes}`, { files: { "tasks.toml": tasks({ check: ci ?? `echo ci >>'${join(dir, `did-${scenes}`)}'` }) } });
   const hub = fakeGitHub(url);
   hub.issue(issue);
   commands.on = null;
@@ -54,7 +54,7 @@ const stage = (when, { child, acts = {}, say = "again", ci, thread } = {}) => {
 };
 const ENDS = /^not passed: somebody closed \S+\/issues\/1, which ends the work on it\./;
 const WAITS = /^Somebody closed \S+\/issues\/1, which ends the work on it\. Open it again, then run t3 workflow resume closed\./;
-const ran = (s) => [...s.history.journal.keys()].filter((name) => /^ci-\d/.test(name));
+const ran = (s) => [...s.history.journal.keys()].filter((name) => /^ci-\d+$/.test(name));
 
 for (const child of [false, true]) {
   const whose = child ? "of a run whose issue" : "whose issue";

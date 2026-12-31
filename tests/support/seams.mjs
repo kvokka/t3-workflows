@@ -37,7 +37,7 @@ export const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, 
   records.clear();
   commands.threads = { lost: { threadId: "lost", status: "failed", activeRunId: null } };
   const paths = Object.fromEntries(repos.map((name) => [name, repo(name, {
-    files: { "t3.json": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...repos.slice(1)) }), ...files[name] },
+    files: { "tasks.toml": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...repos.slice(1)) }), ...files[name] },
   })]));
   const seen = { paths, bases: Object.fromEntries(repos.map((name) => [name, head(paths[name])])),
     sessions: new Map(), loops: new Map(), trees: [], finished: [], peak: 0 };

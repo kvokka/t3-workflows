@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { branch, cleanup, dir, placeOf, product, run, tried } from "../support/program.mjs";
 import { startedBy } from "../support/records.mjs";
-import { CRASH, useMise } from "../support/repos.mjs";
+import { MISE_CRASH, tasks, useMise } from "../support/repos.mjs";
 import { beforeStep, commands, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 import { toolPath } from "../../src/engine/tools.mjs";
 
@@ -16,6 +16,8 @@ const { default: program } = await import("../../program.mjs");
 const { successorKey } = await import("../../src/program/stop.mjs");
 const { runFiles } = await import("../../src/engine/files.mjs");
 after(cleanup);
+const setupTask = (p, command, check = "true") =>
+  useMise(p.project, tasks({ check, "worktree:setup": command }));
 // What every end after a merge leaves: the pull request and origin at the accepted commit, the later one unpushed.
 const delivered = (p) => {
   assert.ok(p.said().at(-1).includes(p.hub.pulls[0].url));
@@ -104,12 +106,12 @@ test("a program whose issue holds all the sub-issues GitHub takes plans its mile
 });
 
 test("the last failed gate is told to the architect and named on the issue, and its log reaches no call to GitHub", async () => {
-  const p = product({ ci: "echo PRIVATE-diagnostic; exit 42" });
+  const p = product({ scripts: { check: "echo PRIVATE-diagnostic; exit 42" } });
   const briefs = [];
   T3.agent = p.history.agent((_, { brief }) => {
     briefs.push(brief);
     return { outcome: "done", value: {
-      done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "t3.json", line: 1 }],
+      done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "tasks.toml", line: 1 }],
     } };
   });
   await assert.rejects(p.play(), /PRIVATE-diagnostic/);
@@ -121,10 +123,7 @@ test("the last failed gate is told to the architect and named on the issue, and 
 
 test("a failed setup leaves no branch to report: the issue names the step and keeps its output private", async () => {
   const p = product();
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "setup", command: "echo PRIVATE-setup; exit 1", runOnWorktreeCreate: true },
-  ] }));
-  git(p.project, "commit", "-qam", "setup");
+  setupTask(p, "echo PRIVATE-setup; exit 1");
   await assert.rejects(p.play(), /PRIVATE-setup/);
   assert.match(p.said().at(-1), /ended at milestone 1.*Setup failed.*\[setup\].*run=abcd1234/s);
   assert.equal(p.hub.pulls.length, 0);
@@ -132,11 +131,8 @@ test("a failed setup leaves no branch to report: the issue names the step and ke
 });
 
 test("what only a person can say of a cut setup and of the last CI pauses the program, which goes on by the advice of the error", async (t) => {
-  const p = product({ ci: "echo checked >> ../ci" });
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "echo checked >> ../ci" }, { name: "setup", command: `rm -f made; test ! -e ../cut || { rm ../cut; echo half > made; ${CRASH}; }`, runOnWorktreeCreate: true },
-  ] }));
-  git(p.project, "commit", "-qam", "setup");
+  const p = product();
+  setupTask(p, `rm -f made; test ! -e ../cut || { rm ../cut; echo half > made; ${MISE_CRASH}; }`, "echo checked >> ../ci");
   git(p.project, "push", "-q", "origin", "HEAD");
   const worktree = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
   mkdirSync(dirname(worktree), { recursive: true });
@@ -145,7 +141,7 @@ test("what only a person can say of a cut setup and of the last CI pauses the pr
   T3.agent = p.history.agent((name) => {
     briefs.push(name);
     return { outcome: "done", value: name.startsWith("completion") ? { gaps: [] }
-      : { done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "t3.json", line: 1 }] } };
+      : { done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "tasks.toml", line: 1 }] } };
   });
   const advice = () => p.play().then(assert.fail, ({ message }) => message);
   const said = await advice();
@@ -218,10 +214,7 @@ test("the report of a milestone counts the usage without a credential that the c
 
 test("a change beside a setup script that failed is a question to the person, which pauses the program with the failure", async (t) => {
   const p = product();
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({scripts:[
-    {name:"ci",command:"true"}, {name:"setup",command:"exit 9",runOnWorktreeCreate:true}
-  ]}));
-  git(p.project, "commit", "-qam", "setup");
+  setupTask(p, "exit 9");
   const old = commands.on;
   t.after(() => { commands.on = old; });
   let checked = false;
@@ -239,7 +232,7 @@ test("a change beside a setup script that failed is a question to the person, wh
   };
   const err = await p.play().then(assert.fail, e => e.message);
   assert.equal(checked,true);
-  assert.match(err, /setup in \S+ exited 9: [^]*changed while its setup waited/);
+  assert.match(err, /worktree:setup in \S+ exited 9: [^]*changed while its setup waited/);
   assert.equal(p.history.journal.has("setup"),false);
 });
 
@@ -248,10 +241,7 @@ test("a file that the setup leaves pauses the program after the word of the pers
   const worktree = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
   mkdirSync(dirname(worktree), { recursive: true });
   writeFileSync(join(worktree, "../cut"), "");
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "setup", command: `test ! -e ../cut || { rm ../cut; echo data > generated; ${CRASH}; }`, runOnWorktreeCreate: true },
-  ] }));
-  git(p.project, "commit", "-qam", "setup");
+  setupTask(p, `test ! -e ../cut || { rm ../cut; echo data > generated; ${MISE_CRASH}; }`);
   const failing = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
   records.set(/store set '([^']+)' true$/.exec(await failing())[1], true);
   assert.match(await failing(), /^Uncommitted changes on program\/abcd1234 in \S+, .* then run t3 workflow resume abcd1234\. If a script of the setup makes them/);
@@ -263,10 +253,7 @@ test("a file that the setup leaves pauses the program after the word of the pers
 test("a commit that somebody makes during the setup is no new start for the program, however often the step runs again", async (t) => {
   const p = product();
   const path = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "setup", command: "echo setup >> ../ran", runOnWorktreeCreate: true },
-  ] }));
-  git(p.project, "commit", "-qam", "setup");
+  setupTask(p, "echo setup >> ../ran");
   const { on } = commands;
   t.after(() => { commands.on = on; });
   commands.on = (file, args, options) => {
@@ -285,18 +272,16 @@ test("a commit that somebody makes during the setup is no new start for the prog
   assert.doesNotMatch(git(p.origin, "log", "--format=%s", branch), /personal/);
 });
 
-test("a setup that rewrites the list of scripts can be accepted, and the program then waits until the file is as committed", async () => {
+test("a setup that rewrites the task definitions can be accepted, and the program then waits until the file is as committed", async () => {
   const p = product();
   const path = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "setup", command: `test -e ../once || { touch ../once; echo >> t3.json; ${CRASH}; }`, runOnWorktreeCreate: true },
-  ] }));
-  git(p.project, "commit", "-qam", "setup");
+  setupTask(p, `test -e ../once || { touch ../once; echo >> tasks.toml; ${MISE_CRASH}; }`);
   const again = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
   records.set(/store set '([^']+)' true$/.exec(await again())[1], true);
-  assert.match(await again(), /^Uncommitted changes on program\/abcd1234 .* then run t3 workflow resume abcd1234/);
+  assert.match(await again(), /^Working files differ from \w+: \S+\/tasks\.toml\. Restore the committed task files, then run t3 workflow resume abcd1234$/);
+  assert.equal(git(path, "status", "--porcelain"), "M tasks.toml");
   assert.ok(!p.history.journal.has("setup"));
-  git(path, "restore", "t3.json");
+  git(path, "restore", "tasks.toml");
   assert.match(await again(), /limit of milestones/);
 });
 
@@ -309,11 +294,8 @@ for (const [what, change, undo, asks] of [
   ["deletes the worktree", (place) => rmSync(place, { recursive: true }), (_place, _p, said) => execFileSync("sh", ["-c", /for good, run (git .*'), then run t3 workflow resume abcd1234$/.exec(said)[1]], { stdio: "pipe" }), /^Missing worktree/],
 ]) test(`a program that paused in its setup and finds that somebody ${what} asks them, and goes on from its first commit`, async () => {
   const p = product();
-  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "setup", command: "test -e ../once || touch ../once generated", runOnWorktreeCreate: true },
-  ] }));
+  setupTask(p, "test -e ../once || touch ../once generated");
   rmSync(join(dirname(placeOf(p)), "once"), { force: true });
-  git(p.project, "commit", "-qam", "setup");
   assert.match(await tried(p), /^Uncommitted changes/);
   rmSync(join(placeOf(p), "generated"));
   change(placeOf(p), p);
@@ -338,12 +320,12 @@ test("a gate that somebody edits right behind the last look of the setup pauses 
     if (!switched || file !== "git" || !args.includes("--porcelain=v2") || options.cwd !== placeOf(p)) return on(file, args, options);
     commands.on = on;
     const status = git(placeOf(p), ...args);
-    writeFileSync(join(placeOf(p), "t3.json"), "mine");
+    writeFileSync(join(placeOf(p), "tasks.toml"), "mine");
     return status;
   };
   assert.match(await tried(p), /^Expected a clean program\/abcd1234 in .*\. Move your work away, then run t3 workflow resume abcd1234$/);
   assert.ok(!p.history.journal.has("setup"));
-  git(placeOf(p), "restore", "t3.json");
+  git(placeOf(p), "restore", "tasks.toml");
   assert.match(await tried(p), /limit of milestones/);
 });
 
@@ -420,9 +402,9 @@ test("an architect that leaves its worktree at an older commit gets it back", as
   assert.match(briefs[1], /on \(detached\)\. Switch it back to program\/abcd1234.*does not descend from/);
 });
 
-test("a program runs the committed check without t3.json and never guesses a setup action", async () => {
+test("a program runs the committed check without t3.json and ignores a generic setup task", async () => {
   const p = product();
-  useMise(p.project, '[check]\nrun = \'echo checked >> "$HOME/checked"\'\n[setup]\nrun = "exit 7"');
+  useMise(p.project, tasks({ check: 'echo checked >> "$HOME/checked"', setup: "exit 7" }));
   git(p.project, "push", "-q", "origin", "HEAD");
   T3.agent = p.history.agent((name) => ({ outcome: "done", value: name.startsWith("completion") ? { gaps: [] }
     : { done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "tasks.toml", line: 1 }] } }));
@@ -432,9 +414,9 @@ test("a program runs the committed check without t3.json and never guesses a set
 
 test("a program without a check refuses the commit before recording branches or starting a build", async () => {
   const p = product();
-  useMise(p.project, 'lint = "true"');
+  useMise(p.project, tasks({ lint: "true" }));
   git(p.project, "push", "-q", "origin", "HEAD");
-  await assert.rejects(p.play(), /platform at .*check/);
+  await assert.rejects(p.play(), /platform at .*has no mise check task/);
   assert.deepEqual(p.runs, []);
   assert.equal(git(p.project, "branch", "--list", branch), "");
 });

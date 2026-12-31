@@ -19,9 +19,9 @@ const plan = async (t, members, refuses, session = () => ({ outcome: "failed", r
   const { dir, repo, cleanup } = sandbox("members");
   t.after(cleanup);
   const map = members.length ? { "engineering/platform.toml": mapOf(...members) } : {};
-  const shop = repo("shop", { files: { "t3.json": GATE, ...map }, origin: true });
+  const shop = repo("shop", { files: { "tasks.toml": GATE, ...map }, origin: true });
   for (const name of members)
-    repo(name, { files: { "t3.json": GATE, ".engineering-principles.toml": connection }, origin: true });
+    repo(name, { files: { "tasks.toml": GATE, ".engineering-principles.toml": connection }, origin: true });
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue("https://github.com/o/shop/issues/1", { title: "Shop" });
   const asked = [], sessions = [];

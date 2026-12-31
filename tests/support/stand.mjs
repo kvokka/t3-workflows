@@ -1,10 +1,10 @@
 // The stand of a program's milestone, for the tests of its check (`checkOf`) and of what becomes of it (`settle`). Each
-// test gets a product of its own with its stack scripts, GitHub and T3 played, and a journal it can replay.
+// test gets a product of its own with its stand tasks, GitHub and T3 played, and a journal it can replay.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
-import { GATE, mapOf, provenTo, sandbox } from "./repos.mjs";
+import { GATE, mapOf, MISE, provenTo, sandbox, tasks } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
 const { tree } = await import("../../src/git/tree.mjs");
@@ -23,15 +23,15 @@ export const PROGRAM = "program/p";
 export const scenarios = [{ id: "export", action: "Export orders" }];
 export const states = (...all) => all.map((state) => ({ id: "export", expected: "A file", state, seen: "s",
   ...(state === "blocked" ? { shot: "", bytes: 0 } : { shot: "export.txt", bytes: 4 }) }));
-// Stack scripts of a stand that comes up and goes down.
-export const UP = { "stack-up": "true", "stack-down": "true" };
+// Tasks of a stand that comes up and goes down.
+export const UP = { "stand:up": "true", "stand:down": "true" };
 
 // The product `o/shop` with the given members, on its program's branch, which is on origin too. Fields of the result:
 // - `dir`: HOME of the test. `root`: the checkout of the platform, where its milestones are built. `repos`: those of
-//   the members. `git(...args)`, `commit(file, text)` and `scripts(all)`: Git in the platform, and its stack scripts
+//   the members. `git(...args)`, `commit(file, text)` and `scripts(all)`: Git in the platform, and its stand tasks
 //   replaced.
 // - `hub`: GitHub. `journal`: the steps that settled. `restart()`: what follows is a new pass of the run over them.
-// - `milestone(n, plan, scripts)`: the context and the build's result of milestone `n`, built with these stack scripts.
+// - `milestone(n, plan, scripts)`: the context and the build's result of milestone `n`, built with these stand tasks.
 //   It begins a run of its own.
 // - `check({ c, stored }, build, from)` and `settle({ c }, end, answer, more)`: one after the other they are one pass, in
 //   which no step may have the name of another. `answer(spec, name, details)` is the owner's choice, null none.
@@ -44,9 +44,9 @@ export const stand = (t, { members = [] } = {}) => {
   t.after(cleanup);
   records.clear();
   Object.assign(commands, { on: null, threads: {}, runs: {} });
-  const files = members.length ? { [MAP]: mapOf(...members) } : {};
+  const files = { "mise.toml": MISE, ...(members.length && { [MAP]: mapOf(...members) }) };
   const root = repo("shop", { branch: PROGRAM, files, origin: true });
-  const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, files: { "t3.json": GATE }, origin: true })]));
+  const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, files: { "tasks.toml": GATE }, origin: true })]));
   const places = { platform: root, ...repos };
   for (const path of Object.values(places)) provenTo(path, PROGRAM);
   const bases = Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
@@ -93,7 +93,7 @@ export const stand = (t, { members = [] } = {}) => {
     s.git("commit", "-qm", file);
     return s.git("rev-parse", "HEAD");
   };
-  s.scripts = (all) => s.commit("t3.json", JSON.stringify({ scripts: Object.entries(all).map(([name, command]) => ({ name, command })) }));
+  s.scripts = (all) => s.commit("tasks.toml", tasks(all));
   s.milestone = (n, plan, scripts) => {
     history.journal.clear();
     s.restart();
@@ -102,7 +102,7 @@ export const stand = (t, { members = [] } = {}) => {
       git(path, "switch", "-q", PROGRAM);
       git(path, "switch", "-qc", branch);
     }
-    s.scripts({ ci: `echo milestone ${n}`, ...scripts });
+    s.scripts({ check: `echo milestone ${n}`, ...scripts });
     const ticket = s.hub.issue(`${URL}/issues/${n + 1}`, { parent: ISSUE, viewerDidAuthor: true, body: `<!-- t3 program p m${n} -->` }).url;
     return {
       c: { endIfClosed: () => Effect.void, input: { project: root }, run: { id: `run${n}` }, settings, id: "p", branch: PROGRAM, n, m: `m${n}`, headline: "Shop", issue: ISSUE, ticket,

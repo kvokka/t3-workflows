@@ -26,7 +26,7 @@ let scenarios = 0;
 const published = async () => {
   records.clear();
   const name = `shop${++scenarios}`;
-  const project = repo(name, { files: { "t3.json": GATE }, origin: true });
+  const project = repo(name, { files: { "tasks.toml": GATE }, origin: true });
   const hub = fakeGitHub(`https://github.com/o/${name}`);
   const issue = hub.issue(`${hub.url}/issues/1`, { title: "Export" }).url, ticket = `${hub.url}/issues/2`;
   const made = { project, origin: `${project}.git`, hub, issue, ticket, builds: [], closes: 0 };

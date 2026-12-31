@@ -22,7 +22,7 @@ start on a Linux machine with an empty home directory. Skip those that your mach
 | Git as `git` | 2.56.1 | The branches and commits of every run |
 | Linux with `flock` from util-linux | 2.41.3 | The CI and other commands that a run starts |
 | `timeout` and `tail` from coreutils | 0.10.0 of uutils | The same |
-| [Mise](https://mise.jdx.dev/) as `mise` | 2026.12.20 | Projects that use mise tasks for checks or a stand |
+| [Mise](https://mise.jdx.dev/) as `mise` | 2026.12.20 | Project checks, new worktrees and stands |
 | [Bun](https://bun.sh/docs/installation) as `bun` | 1.5.0 | The installation, the project check, the hook for reviews, the stands and the reports of a `program` |
 | `jq` | 1.8.2 | The commands in these guides |
 | [GitHub CLI](https://cli.github.com) as `gh` | 2.103.2 | `epic` with an issue, `program`, and commands on issues |

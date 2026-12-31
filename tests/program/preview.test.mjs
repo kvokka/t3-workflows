@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
+import { tasks } from "../support/repos.mjs";
 import { git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
 
@@ -36,13 +37,13 @@ const stopped = (t, options, scripts) => {
   };
   return { s, base, branch, repos, origin, ask, assertDiff };
 };
-const LOGIN = { ...UP, "stack-up": "echo trial-login" };
+const LOGIN = { ...UP, "stand:up": "echo trial-login" };
 const printed = (s) => join(s.dir, ".t3/workflow-files/run1/stand-p-m1/1/stack-up.out");
 
 test("a build without a commit of its own is offered only to drop or stop", async (t) => {
   const { s, ask, origin, branch } = stopped(t);
   s.git("branch", "-f", PROGRAM, "HEAD");
-  writeFileSync(join(s.root, "t3.json"), "{");
+  writeFileSync(join(s.root, "tasks.toml"), "{");
   const { choices, facts } = await ask();
   assert.deepEqual(choices, ["drop", "stop"]);
   assert.match(facts, /No stand was started/);
@@ -79,9 +80,9 @@ test("an uncommitted edit in a build leaves only drop and stop, and stays in the
 });
 
 test("a build whose commit has no usable list of scripts can be mended and checked again, with the reason, or dropped, and the drop goes on", async (t) => {
-  for (const [text, reason] of [['{"scripts":[{"name":"ci","command":"true"},{"name":"stack-up","command":"true"}]}', /stack-up and stack-down must be defined together/], ["{", /t3\.json/]]) {
+  for (const [text, reason] of [[tasks({ check: "true", "stand:up": "true" }), /stand:up and stand:down must be defined together/], ["{", /tasks\.toml/]]) {
     const { s, repos, ask } = stopped(t, {}, LOGIN);
-    repos[0].head = s.commit("t3.json", text);
+    repos[0].head = s.commit("tasks.toml", text);
     const { choices, details, facts } = await ask();
     assert.deepEqual(choices, ["again", "drop", "stop"]);
     assert.match(details, /## Preview unavailable/);
@@ -188,8 +189,8 @@ test("a drop leaves nothing uncommitted behind: what a session, the start of the
   const s = stand(t, { members: ["api"] });
   const { api } = s.repos;
   const at = s.milestone(1, {}, {
-    "stack-up": 'echo up >"$STAND_REPO_API/up.log"; echo up >"$STAND_REPO_API/preview.log"; echo up >"$STAND_REPO_PLATFORM/up.log"',
-    "stack-down": 'rm "$STAND_REPO_API/up.log"',
+    "stand:up": 'echo up >"$STAND_REPO_API/up.log"; echo up >"$STAND_REPO_API/preview.log"; echo up >"$STAND_REPO_PLATFORM/up.log"',
+    "stand:down": 'rm "$STAND_REPO_API/up.log"',
   });
   at.c.input.autoMerge = false;
   const { choice } = await s.settle(at, await s.check(at), (spec) => {

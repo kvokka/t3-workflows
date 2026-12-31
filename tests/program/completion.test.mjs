@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { forgetLooks } from "../support/records.mjs";
-import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
+import { mapOf, provenTo, sandbox, tasks } from "../support/repos.mjs";
 import { assertReviewBrief, beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 const { checkedGate, ciOf } = await import("../../src/ci/ci.mjs");
@@ -31,7 +31,7 @@ const commit = (cwd, files = {}) => {
   git(cwd, "commit", "-qm", "work");
   return git(cwd, "rev-parse", "HEAD");
 };
-const gate = (command) => JSON.stringify({ scripts: [{ name: "ci", command }] });
+const gate = (check) => tasks({ check });
 // Each CI counts its runs beside its repository, and is red while the README of its commit says so.
 const counted = (repo) => gate(`echo checked >> ../${repo}.ci; ! grep -q broken README.md`);
 
@@ -50,8 +50,8 @@ const product = () => {
   const { dir, repo, cleanup } = sandbox("program-completion");
   folders.push(cleanup);
   process.env.TMPDIR = dir;
-  const platform = repo("product", { files: { "README.md": "Product manual", "t3.json": counted("product"), "engineering/platform.toml": mapOf("service") } });
-  const service = repo("service", { files: { "README.md": "Service manual", "t3.json": counted("service") } });
+  const platform = repo("product", { files: { "README.md": "Product manual", "tasks.toml": counted("product"), "engineering/platform.toml": mapOf("service") } });
+  const service = repo("service", { files: { "README.md": "Service manual", "tasks.toml": counted("service") } });
   // Milestone 1 with the workflow's own record, below which a passer-by wrote.
   const hub = fakeGitHub("https://github.com/o/product");
   const issue = "https://github.com/o/product/issues/1";
@@ -202,7 +202,7 @@ test("files that the final CI leaves in the worktree go to the architect with it
   const { step } = T3;
   t.after(() => { T3.step = step; });
   const p = product();
-  commit(p.platform, { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: "touch leftover" }] }) });
+  commit(p.platform, { "tasks.toml": gate("touch leftover") });
   const tidy = () => (rmSync(join(p.platform, "leftover")), plan);
   assert.equal((await p.plans(text, done, tidy)).done, false);
   assert.match(p.briefs[1], /platform CI.*failed/);
@@ -377,13 +377,13 @@ test("a CI command that somebody changes right behind the look at the checkout w
       if (file === "git" && args.includes("--porcelain=v2")) {
         commands.on = null;
         const prior = git(p.service, ...args);
-        write(p.service, "t3.json", gate("echo personal"));
+        write(p.service, "tasks.toml", gate("echo personal"));
         return prior;
       }
     };
   });
   await p.plans(text, done, plan).catch(e => assert.match(e.message, /Working files differ|Expected a clean/));
-  assert.match(readFileSync(join(p.service, "t3.json"),"utf8"), /personal/);
+  assert.match(readFileSync(join(p.service, "tasks.toml"),"utf8"), /personal/);
   if (p.briefs[1]) assert.match(p.briefs[1], /Working files differ/);
   assert.equal(p.briefs.length,1);
 });
@@ -435,7 +435,7 @@ test("what the final CI of a member leaves there goes to the architect until it 
   t.after(() => { T3.step = step; });
   const p = product();
   const leftover = join(p.service, "leftover");
-  commit(p.service, { "t3.json": gate("echo checked >> ../service.ci; echo rubbish > leftover") });
+  commit(p.service, { "tasks.toml": gate("echo checked >> ../service.ci; echo rubbish > leftover") });
   await assert.rejects(p.plans(text, done, done, done), /Your last session left 1 uncommitted paths in \S+service, and 1 of them are there now\. Take them out/);
   assert.match(p.briefs[1], /service CI for \w+ failed \(exit 0\)[^]*Take what CI left in \S+service out of it/);
   assert.deepEqual([p.briefs.length, p.checks("service")], [3, 1]);
@@ -448,7 +448,7 @@ test("what the final CI of a member leaves there goes to the architect until it 
 
 test("a commit that the final CI of a member makes goes to the architect", async () => {
   const p = product();
-  commit(p.service, { "t3.json": gate("git -c user.name=t -c user.email=t@example.org commit --allow-empty -qm generated") });
+  commit(p.service, { "tasks.toml": gate("git -c user.name=t -c user.email=t@example.org commit --allow-empty -qm generated") });
   assert.equal((await p.plans(text, done, () => (git(p.service, "reset", "--soft", "HEAD~"), plan))).task, plan.task);
   assert.match(p.briefs[1], /service CI/);
 });
@@ -494,7 +494,7 @@ test("a program that the owner ends after a failed planning session ends, whatev
 
 test("a final CI that switches the branch of the platform goes to the architect", async () => {
   const p = product();
-  commit(p.platform, { "t3.json": gate("git switch -qc generated") });
+  commit(p.platform, { "tasks.toml": gate("git switch -qc generated") });
   assert.equal((await p.plans(text, done, () => (git(p.platform, "switch", "-q", branch), plan))).task, plan.task);
   assert.match(p.briefs[1], /platform CI/);
 });

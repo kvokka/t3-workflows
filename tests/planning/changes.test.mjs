@@ -11,7 +11,7 @@ const { openGoal } = await import("../../src/program/completion.mjs");
 const { dir, repo, cleanup } = sandbox("changes");
 after(cleanup);
 
-const files = { "t3.json": "{}", "service.js": "serve()", "PRD.md": "# Export", "AGENTS.md": "Read PRD.md.\nRun the tests.", "engineering/map.md": "The map." };
+const files = { "tasks.toml": 'check = "true"', "service.js": "serve()", "PRD.md": "# Export", "AGENTS.md": "Read PRD.md.\nRun the tests.", "engineering/map.md": "The map." };
 let path, base;
 beforeEach(() => {
   rmSync(join(dir, "o"), { recursive: true, force: true });

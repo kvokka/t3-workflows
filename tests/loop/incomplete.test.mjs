@@ -5,7 +5,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { GATE, MISE, sandbox, tasks } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("incomplete");
@@ -22,7 +22,7 @@ const scene = () => {
   records.clear();
   Object.assign(commands, { on: null, threads: {}, runs: { epic: { run: { endedAt: null, status: "waiting" }, steps: [] } } });
   keepSettings("epic");
-  const project = repo(`shop-${++scenes}`, { files: { "t3.json": GATE } });
+  const project = repo(`shop-${++scenes}`, { files: { "tasks.toml": GATE } });
   const s = { project };
   s.commit = (files) => {
     for (const [file, text] of Object.entries(files)) writeFileSync(join(project, file), text);
@@ -64,12 +64,10 @@ const scene = () => {
   };
   return s;
 };
-const scripts = (...all) => JSON.stringify({ scripts: all.map((name) => ({ name, command: "true" })) });
-
 for (const [what, broken, whole, reason] of [
-  ["half of a stand", { "t3.json": scripts("ci", "stack-up") }, { "t3.json": scripts("ci", "stack-up", "stack-down") }, /stack-up and stack-down must be defined together/],
-  ["no CI command", { "t3.json": scripts() }, { "t3.json": GATE }, /No CI command for/],
-  ["a budget that is no number", { "mise.toml": '[env]\nCI_BUDGET_SECONDS = "soon"\n' }, { "mise.toml": '[env]\nCI_BUDGET_SECONDS = "150"\n' }, /CI_BUDGET_SECONDS must be a positive whole number of seconds, not "soon"/],
+  ["half of a stand", { "tasks.toml": tasks({ check: "true", "stand:up": "true" }) }, { "tasks.toml": tasks({ check: "true", "stand:up": "true", "stand:down": "true" }) }, /stand:up and stand:down must be defined together/],
+  ["no CI command", { "tasks.toml": "" }, { "tasks.toml": GATE }, /No CI command for/],
+  ["a budget that is no number", { "mise.toml": MISE + '[env]\nCI_BUDGET_SECONDS = "soon"\n' }, { "mise.toml": MISE + '[env]\nCI_BUDGET_SECONDS = "150"\n' }, /CI_BUDGET_SECONDS must be a positive whole number of seconds, not "soon"/],
 ]) for (const end of ["cancelled", "limit"]) test(`a commit with ${what} at the end of a loop (${end}) goes to the next coder, whose repair gets CI and a review`, async () => {
   const s = scene();
   if (end === "cancelled") s.cut = "gate-1";
@@ -97,13 +95,13 @@ test("where Engineering Principles refuses every session at the last commit, the
     if (command !== "python3") return;
     return readFileSync(join(s.project, "mise.toml"), "utf8").includes('"soon"') ? refused("CI_BUDGET_SECONDS must be a positive integer in seconds") : { interfaceVersion: 1, split: [] };
   };
-  s.commit({ "mise.toml": "[env]\n" });
+  s.commit({ "mise.toml": MISE + "[env]\n" });
   s.cut = "coder-1/idle";
-  assert.equal(await s.play("first", { "coder-1": () => { s.commit({ "mise.toml": '[env]\nCI_BUDGET_SECONDS = "soon"\n' }); writeFileSync(join(s.project, "draft"), "work"); } }), "cancelled");
+  assert.equal(await s.play("first", { "coder-1": () => { s.commit({ "mise.toml": MISE + '[env]\nCI_BUDGET_SECONDS = "soon"\n' }); writeFileSync(join(s.project, "draft"), "work"); } }), "cancelled");
   let mended = false;
   const repair = () => {
     mended = true;
-    writeFileSync(join(s.project, "mise.toml"), '[env]\nCI_BUDGET_SECONDS = "180"\n');
+    writeFileSync(join(s.project, "mise.toml"), MISE + '[env]\nCI_BUDGET_SECONDS = "180"\n');
     git(s.project, "commit", "-qm", "fix: the budget", "mise.toml");
   };
   for (let i = 0; i < 2; i++) assert.match(await s.play("second", {}, { continue: "first" }), new RegExp(`must be a positive integer in seconds\\. No session can start in ${s.project} until somebody repairs that\\. Commit the repair there, then run t3 workflow resume second$`));
@@ -124,7 +122,7 @@ test("where Engineering Principles refuses every session at the last commit, the
 
 test("a new loop needs a commit that can be tested, and a coder that spoils a budget gets it back", async () => {
   const s = scene();
-  assert.equal(await s.play("first", { "coder-1": () => { s.commit({ "mise.toml": "[env" }); }, "coder-2": () => { s.commit({ "mise.toml": "[env]\n" }); } }), "passed");
+  assert.equal(await s.play("first", { "coder-1": () => { s.commit({ "mise.toml": "[env" }); }, "coder-2": () => { s.commit({ "mise.toml": MISE + "[env]\n" }); } }), "passed");
   assert.match(s.briefs["coder-2"], /mise\.toml does not parse/);
   s.commit({ "mise.toml": "[env" });
   assert.match(await s.play("next", {}), /mise\.toml does not parse/);

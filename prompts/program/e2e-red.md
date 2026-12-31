@@ -9,10 +9,10 @@ defect.
   unchanged for a new build of the milestone.
 
 The workflow alone controls the stand and runs live checks. It reruns the tests once and stops the stand. The arguments
-and environment of `stack-e2e` in `t3.json` come from this invocation.
+and environment of the mise task `stand:e2e` come from this invocation.
 
 ```sh
-{{bare}} '<the command of stack-e2e> "$@"' sh {{run}}
+{{bare}} {{command}} sh {{run}}
 ```
 
 ## Output of the tests

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, MISE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStart, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
@@ -32,7 +32,7 @@ const product = (...members) => {
   folders.push(cleanup);
   return Object.fromEntries(["platform", ...members].map((name) => [name, repo(name, {
     origin: true,
-    files: { "t3.json": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }) },
+    files: { "tasks.toml": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }) },
   })]));
 };
 const plan = { title: "build", shared: "", criteria: ["1. Built"], seams: [], repos: [{ repo: "b", task: "build", done: "built" }] };
@@ -41,14 +41,14 @@ const digest = (name) => ({ involved: true, digest: name });
 
 test("a gate repaired only in the working files does not pass for the committed project, before any session", async () => {
   const { platform, b } = product("b");
-  commit(b, "t3.json", "{}");
-  writeFileSync(join(b, "t3.json"), GATE);
+  commit(b, "tasks.toml", "");
+  writeFileSync(join(b, "tasks.toml"), GATE);
   T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
-  await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*t3.json has no script named ci/);
+  await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*has no mise check task/);
   assert.equal(git(platform, "branch", "--list", "epic/nocheck"), "");
   // So does a limit that no CI can have.
-  commit(b, "t3.json", GATE);
-  commit(b, "mise.toml", "[env]\nCI_BUDGET_SECONDS = 0\n");
+  commit(b, "tasks.toml", GATE);
+  commit(b, "mise.toml", MISE + "[env]\nCI_BUDGET_SECONDS = 0\n");
   await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*CI_BUDGET_SECONDS must be a positive whole number/);
 });
 
@@ -151,7 +151,7 @@ const story = async () => {
   const paths = product("a", "b", "c", "d", "e", "f");
   const { platform, a, b } = paths;
   const base = head(b);
-  writeFileSync(join(a, "t3.json"), "{}");
+  writeFileSync(join(a, "tasks.toml"), "{}");
   const calls = [], runs = [];
   let loop, planned;
   const answers = {
@@ -185,10 +185,10 @@ const story = async () => {
       calls.push([name, options]);
       if (options.runtimeMode) {
         const { workspace: { worktreePath: copy } } = options; // gone with the session
-        options.copy = { head: head(copy), branch: git(copy, "branch", "--show-current"), gate: readFileSync(join(copy, "t3.json"), "utf8") };
+        options.copy = { head: head(copy), branch: git(copy, "branch", "--show-current"), gate: readFileSync(join(copy, "tasks.toml"), "utf8") };
       }
       // Move the main checkout both before and after the scout that the draft adds.
-      if (name === "plan-4" || name === "plan-5") commit(b, "t3.json", `{"scripts":[],"moved":"${name}"}`);
+      if (name === "plan-4" || name === "plan-5") commit(b, "tasks.toml", `# moved ${name}`);
       if (name === "plan-4") {
         planned = commit(Object.fromEntries(calls)["select-1"].workspace.worktreePath, law, "Use doubles.");
         commit(platform, law, "Unrelated");

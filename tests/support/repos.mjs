@@ -9,7 +9,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { git } from "./runtime.mjs";
 
 // A project whose CI passes.
-export const GATE = '{"scripts":[{"name":"ci","command":"true"}]}';
+export const MISE = '[task_config]\nincludes = ["tasks.toml"]\n';
+export const tasks = (commands) => Object.entries(commands)
+  .map(([name, run]) => `[${JSON.stringify(name)}]\nrun = ${JSON.stringify(run)}\n`).join("");
+export const GATE = tasks({ check: "true" });
 // The map of a platform whose members lie beside it, `o/<name>` each, by their short names.
 export const mapOf = (...names) => names.length === 0 ? "" :
   `repositoriesPath = "../.."\n\n[repositories]\n${names.map((name) => `${name} = "o/${name}"`).join("\n")}\n`;
@@ -34,6 +37,25 @@ export const waitsFor = async (path, act, what, { changes, meanwhile } = {}) => 
 
 // The end of a script that goes down with the shells above it, down to the one that holds its locks, as with the machine.
 export const CRASH = `up() { cut -d " " -f 4 "/proc/$1/stat"; }; limit=$(up "$PPID"); kill -9 "$(up "$limit")" "$limit" "$PPID"; exit`;
+
+// mise adds its own shells. Identify the workflow's timeout before interrupting this test's writers.
+export const MISE_CRASH = `up() { cut -d " " -f 4 "/proc/$1/stat"; }
+pid=$PPID
+parents=""
+while test "$pid" -gt 1; do
+  parents="$pid $parents"
+  if test "$(cat "/proc/$pid/comm")" = timeout; then
+    case "$(tr '\\0' ' ' < "/proc/$pid/cmdline")" in
+      "timeout --verbose --kill-after=10 "*)
+        writer=$(up "$pid")
+        test "$writer" -gt 1 && kill -9 "$writer" $parents
+        exit ;;
+    esac
+    break
+  fi
+  pid=$(up "$pid")
+done
+exit 1`;
 
 // The proof that `creator` made the worktree `path`, as src/runs/ownership.mjs reads it. A program makes its own as
 // `program/<id>`.
@@ -62,6 +84,7 @@ export const sandbox = (name) => {
   const repo = (name, { branch = "main", files = {}, origin = false } = {}) => {
     const path = join(dir, "o", name);
     mkdirSync(path, { recursive: true });
+    if ("tasks.toml" in files && !("mise.toml" in files)) writeFileSync(join(path, "mise.toml"), MISE);
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(dirname(join(path, file)), { recursive: true });
       writeFileSync(join(path, file), text);
@@ -89,11 +112,10 @@ export const submoduleGone = (path) => {
 };
 
 // A project with the task layout of Engineering Principles. Only the commit, not the test process, supplies the tasks.
-export const useMise = (path, tasks, config = "") => {
-  if (git(path, "ls-files", "t3.json")) git(path, "rm", "-q", "t3.json");
-  writeFileSync(join(path, "mise.toml"), '[task_config]\nincludes = ["tasks.toml"]\n' + config);
-  writeFileSync(join(path, "tasks.toml"), tasks);
+export const useMise = (path, source, config = "") => {
+  writeFileSync(join(path, "mise.toml"), MISE + config);
+  writeFileSync(join(path, "tasks.toml"), source);
   git(path, "add", "mise.toml", "tasks.toml");
-  git(path, "commit", "-qm", "test: configure the project checks");
+  git(path, "commit", "--allow-empty", "-qm", "test: configure the project checks");
   return git(path, "rev-parse", "HEAD");
 };

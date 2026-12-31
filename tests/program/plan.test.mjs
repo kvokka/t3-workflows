@@ -5,7 +5,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { GATE, sandbox, tasks } from "../support/repos.mjs";
 import { beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
@@ -29,7 +29,7 @@ const product = () => {
   records.clear();
   T3.tags = () => Effect.void;
   const name = `product${++scenarios}`;
-  const project = repo(name, { files: { "docs/goal.md": "# Export", "t3.json": GATE }, origin: true });
+  const project = repo(name, { files: { "docs/goal.md": "# Export", "tasks.toml": GATE }, origin: true });
   const issue = `https://github.com/o/${name}/issues/1`;
   fakeGitHub(`https://github.com/o/${name}`).issue(issue, { title: "Export" });
   const goal = join(project, "docs", "goal.md");
@@ -73,13 +73,12 @@ test("the architect plans on the commit selected at the start, with the goal by 
   await assert.rejects(p.run("next", { program: "custom", goal: "Sell from a cart" }), /planner reached again/);
 });
 
-test("the architect gets the contract of the stand's scripts only where the project has none", async () => {
+test("the architect gets the contract of the stand's tasks only where the project has none", async () => {
   const p = product();
   const briefs = [];
   T3.agent = fakeAgent((_, { brief }) => { briefs.push(brief); throw new Error("planned"); });
   await assert.rejects(p.run("bare"), /planned/);
-  const scripts = ["ci", "stack-up", "stack-down"].map((name) => ({ name, command: "true" }));
-  save(p.project, "t3.json", JSON.stringify({ scripts }));
+  save(p.project, "tasks.toml", tasks({ check: "true", "stand:up": "true", "stand:down": "true" }));
   await assert.rejects(p.run("standing"), /planned/);
   assert.deepEqual(briefs.map((brief) => /`STAND_STATE`/.test(brief)), [true, false]);
 });
@@ -141,16 +140,16 @@ test("planning may commit the plan and the shared documents, and no guide, scrip
   }
   // A document that can run, or that stands for another file, is none.
   const tool = (path) => writeFileSync(path, "#!/bin/sh\n", { mode: 0o755 });
-  for (const make of [tool, (path) => symlinkSync("../t3.json", path)]) {
+  for (const make of [tool, (path) => symlinkSync("../tasks.toml", path)]) {
     make(join(p.project, "engineering", "tool.md"));
     git(p.project, "add", ".");
     git(p.project, "commit", "-qm", "work");
     assert.match(await refused(), /Planning changed engineering\/tool\.md/);
     undo();
   }
-  git(p.project, "mv", "t3.json", "engineering/assumptions.md");
+  git(p.project, "mv", "tasks.toml", "engineering/assumptions.md");
   git(p.project, "commit", "-qm", "rename");
-  assert.match(await refused(), /Planning changed t3.json/);
+  assert.match(await refused(), /Planning changed tasks\.toml/);
   undo();
   save(member, "service.js");
   assert.match(await refused(), /Planning changed member from \w+ to \w+/);

@@ -40,8 +40,7 @@ const kept = (names) => Object.fromEntries(names.filter((name) => process.env[na
 const standOfBuild = ({ setup, run }, built, tag, head) =>
   Effect.gen(function* () {
     const scripts = yield* scriptsOf(setup.places[PLATFORM], head);
-    const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
-    if (command("stack-up") === null) return null;
+    if (!scripts["stand:up"]) return null;
     const id = built.replace(/^[^/]+\//, "");
     const env = {
       ...kept(STACK_ENV),
@@ -51,7 +50,7 @@ const standOfBuild = ({ setup, run }, built, tag, head) =>
       STAND_EVIDENCE: join(runFiles(run.id), `evidence-${id}`, tag),
       ...Object.fromEntries(Object.entries(setup.places).map(([name, path]) => [repoVariable(name), path])),
     };
-    return { head, cwd: setup.places[PLATFORM], env, up: command("stack-up"), down: command("stack-down"), build: command("stack-build") };
+    return { head, cwd: setup.places[PLATFORM], env, up: scripts["stand:up"], down: scripts["stand:down"], build: scripts["stand:build"] ?? null };
   });
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub. That is `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
@@ -93,9 +92,9 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
     const trees = yield* verify;
     // At the commit that the platform has by now: the loop that writes the tests may write the script that runs them. Without one nothing
     // touches the stand, and a later attempt may look for one again.
-    const script = (yield* whileThere(verify, scriptsOf(stand.cwd, headsOf(trees)[PLATFORM]))).find((s) => s.name === "stack-e2e");
+    const script = (yield* whileThere(verify, scriptsOf(stand.cwd, headsOf(trees)[PLATFORM])))["stand:e2e"];
     if (!script) return null;
-    const command = [script.command, ...names.map(quoted)].join(" ");
+    const command = [script, ...names.map(quoted)].join(" ");
     const input = JSON.stringify([Object.entries(headsOf(trees)).sort(), names]);
     const entry = standOf(`${runId}/${stand.env.STAND_ID}`);
     const unknown = `Unknown outcome of ${name}. Cancel ${runId} and replan the milestone on a fresh stand.`;

@@ -308,10 +308,10 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
   git(root, "worktree", "move", moved, lent);
   // Nor does the error give that command where a stash would lose something.
-  rmSync(join(lent, "t3.json"));
-  mkdirSync(join(lent, "t3.json"));
-  writeFileSync(join(lent, "t3.json/local"), "mine");
-  await assert.rejects(on("/t3 resume", { seed }), /No stash can keep t3\.json in \S+lent and bring it back/);
+  rmSync(join(lent, "tasks.toml"));
+  mkdirSync(join(lent, "tasks.toml"));
+  writeFileSync(join(lent, "tasks.toml/local"), "mine");
+  await assert.rejects(on("/t3 resume", { seed }), /No stash can keep tasks\.toml in \S+lent and bring it back/);
 });
 
 test("a resume of an ended epic asks once about a file that the index only meant to have and that had gone before", async () => {

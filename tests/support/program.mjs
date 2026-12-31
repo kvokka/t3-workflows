@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
-import { sandbox } from "./repos.mjs";
+import { sandbox, tasks } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 import { toolPath } from "../../src/engine/tools.mjs";
 
@@ -25,12 +25,12 @@ let scenarios = 0;
 
 // A program of one repository whose milestone is planned as `plan` says, built, merged and closed; the close leaves an
 // unreviewed commit on the local branch. `lost`: the reply to the start of the next run. `pair`: the build has a
-// comparison. `scripts`: more of the project's. `pushes` counts the workflow's own.
-export const product = ({ ci = "true", plan = {}, lost, pair, scripts = {} } = {}) => {
+// comparison. `scripts`: additional mise tasks. `pushes` counts the workflow's own.
+export const product = ({ plan = {}, lost, pair, scripts = {} } = {}) => {
   process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL;
   records.clear();
   const name = `shop${++scenarios}`;
-  const project = repo(name, { files: { "t3.json": JSON.stringify({ scripts: Object.entries({ ci, ...scripts }).map(([name, command]) => ({ name, command })) }) }, origin: true });
+  const project = repo(name, { files: { "tasks.toml": tasks({ check: "true", ...scripts }) }, origin: true });
   const hub = fakeGitHub(`https://github.com/o/${name}`);
   const issue = hub.issue(`${hub.url}/issues/1`, { title: "Export" }).url;
   const p = { project, origin: `${project}.git`, hub, issue, runs: [], pushes: 0, history: replay() };

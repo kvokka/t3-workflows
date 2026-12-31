@@ -263,10 +263,10 @@ test("an edit of a person after the hook of a checkout had cut a switch short wa
     const go = async () => (s.restart(), (await s.settle(at, end, () => choice)).choice);
     writeFileSync(hook, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
     await assert.rejects(go(), /git switch program\/p in \S+ exited 1/);
-    writeFileSync(hook, `#!/bin/sh\ngit show HEAD:t3.json >t3.json\n`, { mode: 0o755 });
-    writeFileSync(join(s.root, "t3.json"), "mine");
+    writeFileSync(hook, `#!/bin/sh\ngit show HEAD:tasks.toml >tasks.toml\n`, { mode: 0o755 });
+    writeFileSync(join(s.root, "tasks.toml"), "mine");
     await assert.rejects(go(), /Move your work away|Uncommitted changes/, choice);
-    assert.equal(readFileSync(join(s.root, "t3.json"), "utf8"), "mine");
+    assert.equal(readFileSync(join(s.root, "tasks.toml"), "utf8"), "mine");
   }
 });
 

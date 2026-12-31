@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, test } from "node:test";
-import { GATE, provenTo, sandbox } from "../support/repos.mjs";
+import { GATE, provenTo, sandbox, tasks } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { beginExecution, endExecution, watch } = await import("../../src/engine/executions.mjs");
@@ -24,23 +24,24 @@ afterEach(() => {
   endExecution("run");
 });
 
-test("a new worktree gets no script of its setup once somebody has closed the issue, and the rest of them after that is open", async () => {
+test("a new worktree waits to retry setup while its issue stays closed", async () => {
   const log = join(dir, "setup"), ready = join(dir, "ready");
-  const shop = repo("shop", { files: { "t3.json": JSON.stringify({ scripts: [{ name: "setup", command: `echo ran >>'${log}'; test -e '${ready}'`, runOnWorktreeCreate: true }] }) } });
+  const shop = repo("shop", { files: { "tasks.toml": tasks({ "worktree:setup": `echo ran >>'${log}'; test -e '${ready}'` }) } });
   const prepare = () => prepareWorktree(shop, "epic/run", git(shop, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
-  await assert.rejects(prepare(), /setup in \S+ exited 1/);
+  await assert.rejects(prepare(), /worktree:setup in \S+ exited 1/);
   closed = true;
   writeFileSync(ready, "");
   await assert.rejects(prepare(), /closed/);
   assert.equal(readFileSync(log, "utf8"), "ran\n");
   closed = false;
   assert.ok(existsSync(await prepare()));
+  assert.equal(readFileSync(log, "utf8"), "ran\nran\n");
 });
 
 test("no other repository gets a push once somebody closes the issue during the first one", async () => {
   const branch = "program/p", places = {};
   const repos = ["platform", "api", "web"].map((name) => {
-    const path = places[name] = repo(name, { files: { "t3.json": GATE }, origin: true });
+    const path = places[name] = repo(name, { files: { "tasks.toml": GATE }, origin: true });
     git(path, "switch", "-qc", branch);
     git(path, "commit", "--allow-empty", "-qm", "work");
     provenTo(path, branch);

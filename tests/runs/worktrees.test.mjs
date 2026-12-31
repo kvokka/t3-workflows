@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
-import { CRASH, provenTo, sandbox, waitsFor } from "../support/repos.mjs";
+import { MISE_CRASH, provenTo, sandbox, tasks, waitsFor } from "../support/repos.mjs";
 import { commands, git, NO_CONSENT, records, refused } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("worktrees");
@@ -27,11 +27,9 @@ beforeEach(() => {
 // names each script that ran. `epic` and `program` make the worktree of `epic/test` and of `program/test`; `kept` is
 // the folder of a branch.
 const scene = (name) => {
-  const project = repo(name, { origin: true, files: { ".gitignore": "attempts\nready\n", "t3.json": JSON.stringify({ scripts: [
-    { name: "ci", command: "true" },
-    { name: "first", command: "echo first >> attempts", runOnWorktreeCreate: true },
-    { name: "setup", command: "echo setup >> attempts && test -f ready", runOnWorktreeCreate: true },
-  ] }) } });
+  const project = repo(name, { origin: true, files: { ".gitignore": "attempts\nready\n", "tasks.toml": tasks({
+    check: "true", "worktree:setup": ["echo first >> attempts", "echo setup >> attempts && test -f ready"],
+  }) } });
   git(project, "config", "core.hooksPath", "/dev/null");
   const head = git(project, "rev-parse", "HEAD");
   const kept = (branch) => join(tmp, ".t3", "worktrees", name, branch.replace("/", "-"));
@@ -44,7 +42,7 @@ const scene = (name) => {
 const attempts = (path) => readFileSync(join(path, "attempts"), "utf8").trim().split("\n");
 // The worktree of `make` with its setup passed: the first attempt fails, for want of `ready`.
 const setUp = async (make, path) => {
-  await assert.rejects(make(), /setup in .* exited 1/);
+  await assert.rejects(make(), /worktree:setup in .* exited 1/);
   writeFileSync(join(path, "ready"), "");
   return make();
 };
@@ -53,13 +51,13 @@ for (const workflow of ["epic", "program"]) {
   test(`a worktree of the ${workflow} runs the committed setup again until it passes, and then never again`, async () => {
     const { project, head, kept, [workflow]: make } = scene(`setup-${workflow}`);
     const path = kept(`${workflow}/test`);
-    await assert.rejects(make(), /setup in .* exited 1/);
+    await assert.rejects(make(), /worktree:setup in .* exited 1/);
     // A local edit left while setup was paused cannot replace the committed commands, and no script overwrites it.
-    writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
+    writeFileSync(join(path, "tasks.toml"), tasks({ "worktree:setup": "echo wrong >> attempts" }));
     await assert.rejects(make(), /changed while its setup waited, and the scripts could overwrite that\. Move your work away/);
-    git(path, "restore", "t3.json");
+    git(path, "restore", "tasks.toml");
     git(project, "worktree", "unlock", path); // a person can take the lock away, which ends no setup
-    await assert.rejects(make(), /setup in .* exited 1/);
+    await assert.rejects(make(), /worktree:setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head, created: true, creator: "epic/test" }
@@ -77,17 +75,17 @@ for (const workflow of ["epic", "program"]) {
 // the worktree, or the start of a shell for a script. Where it holds, the server stops there.
 const waiting = (name, [first, second] = ["echo first >> ../ran; printf default > config; printf made > made",
   "echo second >> ../ran; test ! -f ../cut || { printf cut > config; . ../cut; }; printf default > config; test -f ../ready && rm made"], files = {}) => {
-  const project = repo(name, { files: { config: "default", ...files, "t3.json": JSON.stringify({ scripts: [
-    { name: "ci", command: "true" }, { name: "first", command: first, runOnWorktreeCreate: true }, { name: "second", command: second, runOnWorktreeCreate: true },
-  ] }) } });
+  const project = repo(name, { files: { config: "default", ...files, "tasks.toml": tasks({
+    check: "true", "worktree:setup": [first, second],
+  }) } });
   git(project, "config", "core.hooksPath", "/dev/null");
   const folder = join(tmp, ".t3", "worktrees", name);
   return {
     project, at: (file) => join(folder, "epic-test", file), beside: (file) => join(folder, file),
     make: async (stops = () => false) => {
       let moments = 0;
-      const scripts = [first, second];
-      commands.on = (file, args) => (file === "git" ? args.includes("--porcelain=v2") : scripts.some((script) => args.includes(script))) && stops(++moments) ? refused("the server stopped") : undefined;
+      commands.on = (file, args) => (file === "git" ? args.includes("--porcelain=v2") : args.some((arg) => arg.endsWith(" worktree:setup"))) &&
+        stops(++moments) ? refused("the server stopped") : undefined;
       return worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run().finally(() => { commands.on = null; });
     },
   };
@@ -95,9 +93,10 @@ const waiting = (name, [first, second] = ["echo first >> ../ran; printf default 
 const read = (path) => existsSync(path) ? readFileSync(path, "utf8") : "";
 
 test("wherever a setup stops, what a person changes in the worktree meanwhile stays, and no script begins before they have moved it away", async () => {
-  // One attempt that stops at its n-th moment, and what a person does then. Whether it stopped.
+  // An interruption during the last look after a failure keeps the error of the task.
   const interrupted = async ({ at, beside, make }, n, what) => {
-    const stopped = await make((look) => look === n).then(assert.fail, ({ message }) => /the server stopped/.test(message));
+    let stopped = false;
+    await assert.rejects(make((look) => stopped = look === n), n === 1 || n === 2 ? /the server stopped/ : /worktree:setup in .* exited 1/);
     const ran = read(beside("ran"));
     await setTimeout(20); // the clock of a file system ticks every few milliseconds
     writeFileSync(at("config"), "private");
@@ -108,13 +107,12 @@ test("wherever a setup stops, what a person changes in the worktree meanwhile st
     git(at("."), "restore", "config");
     return stopped;
   };
-  // Before the first look at a new worktree, before the first script and right after it.
+  // Before the first look and just before and after the setup task.
   for (const n of [1, 2, 3]) assert.ok(await interrupted(waiting(`fresh-${n}`), n, "new"));
   const scene = waiting("again");
-  await assert.rejects(scene.make(), /second in .* exited 1/);
-  // After the comparison with the state from before, after the first script, and before the second one. Without a stop both
-  // run, and the second one fails.
-  for (const n of [2, 3, 4, 0]) assert.equal(await interrupted(scene, n, "again"), n > 0);
+  await assert.rejects(scene.make(), /worktree:setup in .* exited 1/);
+  // The workflow starts one setup task. Mise runs its two commands in sequence.
+  for (const n of [1, 2, 3, 0]) assert.equal(await interrupted(scene, n, "again"), n > 0);
   writeFileSync(scene.beside("ready"), "");
   await scene.make();
 });
@@ -140,7 +138,7 @@ test("a folder that a person moved into a new worktree is a change of theirs, an
   const { project, at, make } = waiting("moved", ["git -c protocol.file.allow=always submodule update -q --init", "printf default > conf/app; printf default > part/config; test -f ../ready"], { "conf/app": "x" });
   git(project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part");
   git(project, "commit", "-qm", "feat: add a part");
-  await assert.rejects(make(() => existsSync(at("conf/app")) && read(at("conf/app")) === "default"), /second in .* exited 1/); // and no look at what it left
+  await assert.rejects(make(() => existsSync(at("conf/app")) && read(at("conf/app")) === "default"), /worktree:setup in .* exited 1/); // and no look at what it left
   await setTimeout(20);
   rmSync(at("conf"), { recursive: true });
   renameSync(theirs, at("conf"));
@@ -157,7 +155,7 @@ test("a folder that a person moved into a new worktree is a change of theirs, an
 
 test("a person can say that all in a new worktree belongs to its setup, and one without any change needs no word", async () => {
   const { at, beside, make } = waiting("accepted");
-  await assert.rejects(make(), /second in .* exited 1/);
+  await assert.rejects(make(), /worktree:setup in .* exited 1/);
   writeFileSync(at("notes"), "mine");
   writeFileSync(beside("ready"), "");
   const said = await make().then(assert.fail, ({ message }) => message);
@@ -183,7 +181,8 @@ const cutShort = async (name, how, lost) => {
   const scene = waiting(name);
   mkdirSync(scene.beside("."), { recursive: true });
   writeFileSync(scene.beside("cut"), how);
-  await assert.rejects(scene.make(() => lost && read(scene.beside("ran")).includes("second")), /second in \S+ exited 137: Command failed/);
+  const failure = how === MISE_CRASH ? /worktree:setup in \S+ exited 137: Command failed/ : /worktree:setup in \S+ exited 137: Killed/;
+  await assert.rejects(scene.make(() => lost && read(scene.beside("ran")).includes("second")), failure);
   assert.deepEqual([read(scene.at("config")), read(scene.at("made"))], ["cut", "made"]);
   rmSync(scene.beside("cut"));
   writeFileSync(scene.beside("ready"), "");
@@ -210,7 +209,7 @@ test("a setup goes on after a script that was cut short, with whatever that left
 
 test("where the end of a script went down with its shells, a person decides about each uncommitted path before the next script", async () => {
   for (const [n, theirs] of [false, true].entries()) {
-    const { at, beside, make } = await cutShort(`down-${n}`, CRASH, true);
+    const { at, beside, make } = await cutShort(`down-${n}`, MISE_CRASH, true);
     if (theirs) writeFileSync(at("config"), "private");
     const said = await make().then(assert.fail, ({ message }) => message);
     const [, key] = /A script of the setup in \S+ was cut short, so its 2 uncommitted paths can be of the script or of somebody else\..* first run t3 workflow store set '(accepted\/test\/\w+)' true$/.exec(said) ?? assert.fail(said);
@@ -223,18 +222,17 @@ test("where the end of a script went down with its shells, a person decides abou
 });
 
 test("whenever a person writes into a new worktree during a setup, no script overwrites it", async () => {
-  // The scripts have run once, and the second one fails until `ready` is there. In the next attempt a person writes at each
-  // moment, right before Git gives the state or the shell of a script starts.
+  // A retry checks the tree before setup, when its shell starts, when it ends and before lending the checkout.
   for (let moment = 1; ; moment++) {
     const { at, beside, make } = waiting(`during-${moment}`);
-    await assert.rejects(make(), /second in .* exited 1/);
+    await assert.rejects(make(), /worktree:setup in .* exited 1/);
     writeFileSync(beside("ready"), "");
     let written = false;
     const over = await make((n) => {
       if (n === moment) writeFileSync(at("config"), "private"), written = true;
       return false;
     }).then(() => "", ({ message }) => message);
-    if (!written) return assert.deepEqual([moment, over], [7, ""]);
+    if (!written) return assert.deepEqual([moment, over], [5, ""]);
     assert.equal(read(at("config")), "private", `moment ${moment}`);
     assert.match(over, /Move your work away|Expected a clean /, `moment ${moment}`);
   }
@@ -291,15 +289,15 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
   for (const work of [
     () => put("notes"),
     () => { git(nested, "config", "status.showUntrackedFiles", "no"); put("notes"); },
-    () => { git(nested, "update-index", "--assume-unchanged", "t3.json"); put("t3.json"); },
+    () => { git(nested, "update-index", "--assume-unchanged", "tasks.toml"); put("tasks.toml"); },
     // An edit of the same length and time, where a setting of the person has Git trust both.
     async () => {
-      const file = join(nested, "t3.json"), old = new Date(0), text = readFileSync(file, "utf8");
+      const file = join(nested, "tasks.toml"), old = new Date(0), text = readFileSync(file, "utf8");
       git(nested, "config", "core.trustctime", "false");
       utimesSync(file, old, old);
       git(nested, "update-index", "--refresh");
       await setTimeout(1010); // Git compares the time of a change by whole seconds
-      put("t3.json", text.replace(/./, "["));
+      put("tasks.toml", text.replace(/./, "!"));
       utimesSync(file, old, old);
       assert.equal(git(nested, "status", "--porcelain"), "");
     },
@@ -384,7 +382,7 @@ test("a worktree is made, borrowed and removed only once no other process has th
   const place = { path: project, worktree: kept("epic/held"), head };
   const branch = "epic/held";
   const made = () => worktreeOf(project, branch, head, undefined, { id: "held" }).run();
-  await assert.rejects(waitsFor(project, made, "the new worktree", { changes: true }), /setup in .* exited 1/);
+  await assert.rejects(waitsFor(project, made, "the new worktree", { changes: true }), /worktree:setup in .* exited 1/);
   writeFileSync(join(place.worktree, "ready"), "");
   await waitsFor(project, made, "the end of its setup");
   await waitsFor(project, () => worktreeOf(project, "epic/lent", head, place.worktree, { id: "held" }).run(), "the switch");
@@ -479,7 +477,7 @@ test("a worktree the owner made at the program's path is left as it is, and the 
 });
 
 test("the word of a person holds for the state that the error describes, so a change since then brings a new command", async () => {
-  const { at, make } = await cutShort("mixed", CRASH, true);
+  const { at, make } = await cutShort("mixed", MISE_CRASH, true);
   writeFileSync(at("extra"), "mine");
   const keyOf = async () => /store set '([^']+)' true/.exec(await make().then(assert.fail, ({ message }) => message))[1];
   const first = await keyOf();

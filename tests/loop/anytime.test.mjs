@@ -25,7 +25,7 @@ const lost = {
 const scene = () => {
   T3.step = step;
   records.clear();
-  const project = repo(`shop-${++scenes}`, { files: { "t3.json": GATE } });
+  const project = repo(`shop-${++scenes}`, { files: { "tasks.toml": GATE } });
   const id = `run-${scenes}`, history = replay();
   const s = { history, project, there: false };
   T3.agent = history.agent((name) => {

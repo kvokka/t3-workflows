@@ -30,7 +30,7 @@ test("the drop of a milestone goes on without a question after a stop at each st
 
 // The stop of the stand takes one file away again. A new start would need clean worktrees.
 test("the drop of a milestone goes on without a question after a stop at each step, with what its preview left", (t) => dropped(t, (s) => {
-  const at = s.milestone(1, {}, { "stack-up": 'echo up | tee "$STAND_REPO_API/up.log" >"$STAND_REPO_PLATFORM/up.log"', "stack-down": 'rm -f "$STAND_REPO_API/up.log"' });
+  const at = s.milestone(1, {}, { "stand:up": 'echo up | tee "$STAND_REPO_API/up.log" >"$STAND_REPO_PLATFORM/up.log"', "stand:down": 'rm -f "$STAND_REPO_API/up.log"' });
   at.c.input.autoMerge = false;
   return at;
 }, /^stand-up-1$/));

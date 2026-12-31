@@ -30,8 +30,8 @@ const stage = (t) => {
   const { dir, repo, cleanup } = sandbox("epic");
   t.after(cleanup);
   records.clear();
-  const platform = repo("platform", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
-  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
+  const platform = repo("platform", { files: { "tasks.toml": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  const api = repo("api", { files: { "tasks.toml": GATE }, origin: true });
   const hub = fakeGitHub("https://github.com/o/platform");
   hub.issue(issue, { title: "build" });
   const sessions = new Map();

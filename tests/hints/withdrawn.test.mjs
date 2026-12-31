@@ -73,7 +73,7 @@ test("a withdrawn hint takes an older copy of it along, also one from other rule
 });
 
 test("a withdrawal counts also at a commit whose CI command or connection nobody can read, where no hint holds", async () => {
-  for (const [file, text] of [["t3.json", '{"scripts":[]}'], [".engineering-principles.toml", "[platform"]]) {
+  for (const [file, text] of [["tasks.toml", ""], [".engineering-principles.toml", "[platform"]]) {
     stage();
     const id = await share(`broken-${file}`);
     const who = session(`who-${file}`);
@@ -118,7 +118,7 @@ test("a session offers no hint once the laws of its platform have changed since 
   await recall(next);
   assert.equal((await learn(next, [report], "reviewer-1")).accepted, 1);
   assert.match(await recall(session("same")), /next\/reviewer-1/);
-  write("t3.json", "{");
+  write("tasks.toml", "{");
   commit("break the scripts");
   const broken = session("broken");
   assert.equal(await recall(broken), "(none)");

@@ -16,10 +16,10 @@ const changeGate = (command) => () => {
 };
 
 test("the loop reads the gate its coder committed, unless the input gives the command, and a gate without a command ends it", async () => {
-  assert.match((await run({ "coder-1": changeGate("new gate"), "reviewer-1": pass })).outcome, /^passed/);
-  assert.match(briefs["coder-1"], /`check`/);
+  assert.match((await run({ "coder-1": changeGate("echo passed"), "reviewer-1": pass })).outcome, /^passed/);
+  assert.match(briefs["coder-1"], /mise run --continue-on-error check`/);
   assert.match((await run({ "coder-1": changeGate(""), "reviewer-1": pass }, {}, { ci: "one-off" })).outcome, /^passed/);
-  assert.match(await run({ "coder-1": changeGate("") }, {}, { ciCycles: 1 }), /t3\.json:.*nonblank command/);
+  assert.match(await run({ "coder-1": changeGate("") }, {}, { ciCycles: 1 }), /tasks\.toml:.*check needs a command/);
   assert.deepEqual(calls, ["coder-1", "summary"]);
 });
 
@@ -43,9 +43,10 @@ test("green feedback on the last allowed CI cycle still permits confirmation and
   assert.equal(result.reviews, 1);
 });
 
-test("a fresh gate takes precedence over green feedback, and a command the input gives stays", async () => {
-  const replaced = { ...confirm, "coder-2": changeGate("new gate") };
-  assert.equal((await run(replaced)).ciCycles, 2);
+test("an invalid check prevents confirmation of green feedback unless the input supplies the command", async () => {
+  const replaced = { ...confirm, "coder-2": changeGate("") };
+  assert.match(await run(replaced, {}, { ciCycles: 2 }), /check needs a command/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "summary"]);
   assert.equal((await run(replaced, {}, { ci: "one-off" })).ciCycles, 1);
 });
 
@@ -106,7 +107,7 @@ test("a new run never takes credit for a previous attempt, even if the SHA is un
   const failed = { ...red, stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
   await run({ "coder-1": feedback }, { "ci-1": failed }, { ciCycles: 1 });
   const brief = await resume();
-  assert.match(brief, /CI `check` exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush/s);
+  assert.match(brief, /CI `[^`]*mise run --continue-on-error check` exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush/s);
   assert.doesNotMatch(brief, /(?:long){1000}/);
   await assert.rejects(run({ "coder-1": { ...feedback, checks: [requestCheck] } },
     { "ci-1": red, "check-1-1": new Error("cancelled during checks") }), /cancelled during checks/);

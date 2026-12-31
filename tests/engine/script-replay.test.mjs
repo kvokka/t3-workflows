@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { wordKey } from "../support/records.mjs";
-import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
+import { CRASH, provenTo, sandbox, tasks } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { gitRegistering, tree } = await import("../../src/git/tree.mjs");
@@ -40,7 +40,7 @@ const headOf = (cwd) => git(cwd, "rev-parse", "HEAD");
 const afterCheckout = (script) => writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 const hold = 'echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; echo finish >> "$HOME/order"';
 const retry = 'echo retry >> "$HOME/order"';
-const withSetup = { "t3.json": JSON.stringify({ scripts: [{ name: "setup", command: retry, runOnWorktreeCreate: true }] }) };
+const withSetup = { "tasks.toml": tasks({ "worktree:setup": retry }) };
 
 const worker = `
   import { git } from "${new URL("../support/runtime.mjs", import.meta.url)}";

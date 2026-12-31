@@ -202,7 +202,7 @@ step has paused while another session of it still works. Days later a person can
 | --- | --- |
 | Session | The end of its step in T3's journal or the last word of its thread, whichever came first, and five seconds more. T3 also moves the last word on for a pin or a new title. It counts alone once a look had found the thread still at work (`busyAfter`), since background work goes on after the step |
 | Script | The time of the file `<trace>.ended`. The shell that holds the locks makes it right after the script, also when somebody killed the script or it reached its limit. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
-| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
+| Setup of a new worktree | The end of its setup task. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory. Before the task, the time of the file `t3-workflow` counts, which follows the hook of the project |
 
 A newer change belongs to somebody else. `changedAfter` in `runs/ownership.mjs` looks for one after a session, after a script, and
 after a loop that somebody cancelled. It asks these functions of `git/tree.mjs`:
@@ -284,10 +284,9 @@ stores none. A session can also wait between the search and its start, while a h
 `<session>/hints` right before the start repeats the checks. `attempt` puts the hints that pass them into the brief, and the report of a
 milestone counts these. The words of a person in a brief go the same way, as `<session>/words` (`leads` of `attempt`).
 
-The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
-them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
-it knows every uncommitted path as its own. It doesn't look at ignored files, since a person can have to add one that a
-script needs.
+Before the optional `worktree:setup` task, `ready` in `runs/worktrees.mjs` checks the state and passes it to the
+shell. The shell checks it again after waiting for the lock. A retry needs the committed task definitions even if the
+owner accepted changes from an interrupted attempt. The setup keeps ignored files that the task might need.
 
 ### Work that Git would delete
 

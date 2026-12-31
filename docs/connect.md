@@ -43,22 +43,18 @@ It sets `MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml` to keep local overrides out o
 `PATH`. The project check reads the task definitions at the selected commit and checks the options of mise.
 It never runs your tasks. Run the command yourself before you start a workflow.
 
-A project without that task can give the workflow a shell command in the `scripts` array of `t3.json` instead.
+### Move checks from T3 actions
 
-```json
-{
-  "scripts": [
-    { "name": "ci", "command": "bun run test" }
-  ]
-}
-```
+The workflows ignore `t3.json`. Keep any [actions you import into T3 Code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/t3-json.md#project-actions-scripts).
+Move the commands you need into the tasks below. When a task exists, check that it covers everything the action did.
 
-For [T3 Code actions](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/t3-json.md#project-actions-scripts),
-you can keep a `ci` action that calls `mise run check`. The workflow runs the task once. If the action names another
-command, the project check reports a conflict. Move any extra checks into the task before you remove the action.
-Keep the actions that [prepare a worktree](product.md) or [build and test a stand](stand.md).
+| Previous action | Task in `tasks.toml` |
+| --- | --- |
+| `ci` | `check` |
+| Actions with `runOnWorktreeCreate` | [`worktree:setup`](product.md) |
+| `stack-build`, `stack-up`, `stack-e2e`, `stack-down` | [`stand:build`, `stand:up`, `stand:e2e`, `stand:down`](stand.md) |
 
-The command runs every check of the project and has to pass within 300 seconds, or you
+The `check` task runs every check of the project and has to pass within 300 seconds, or you
 [raise the limit](#change-the-time-limits). A run counts CI as failed when the command changes files that Git tracks or
 leaves new ones, so add its output to `.gitignore`.
 

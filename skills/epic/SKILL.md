@@ -41,8 +41,8 @@ Read a guide before you answer a question about a workflow.
 
    If the file doesn't exist, ask the user where the workflows lie. Fix each `fail`, or tell the user what it needs. Agree on the names and paths of the repositories with the user before you write a map.
 3. Tell the user from which commits the run starts and that uncommitted edits stay out of it.
-4. Each repository needs a committed mise task `check` or a `ci` action. A program can use the mise tasks
-   `stand:up` and `stand:down` or the actions `stack-up` and `stack-down`. Without a pair, tell the user that a
+4. Each repository needs a committed mise task `check`. A program can use the mise tasks
+   `stand:up` and `stand:down`. Without a pair, tell the user that a
    milestone with QA or end-to-end tests will count as not checked.
    Wait for a request before you add such scripts.
 5. Write down the work so that an architect without this conversation understands it.

@@ -13,7 +13,7 @@ import { beforeStep, commands, git, records, refused, replay } from "../support/
 const { dir: tmp, repo, cleanup } = sandbox("loop-settings");
 after(cleanup);
 process.env.TMPDIR = tmp;
-const project = repo("shop", { files: { "t3.json": GATE } });
+const project = repo("shop", { files: { "tasks.toml": GATE } });
 const file = join(tmp, ".config/t3-workflows/settings.toml");
 mkdirSync(dirname(file), { recursive: true });
 const settings = (text) => writeFileSync(file, text);
@@ -183,7 +183,7 @@ test("a loop that ends without a pass says how it left the worktree, for the one
   ]) {
     git(project, "clean", "-qf");
     const { gate, ...options } = input;
-    if (gate === false) git(project, "rm", "-q", "t3.json"), git(project, "commit", "-qm", "test: no gate");
+    if (gate === false) git(project, "rm", "-q", "tasks.toml"), git(project, "commit", "-qm", "test: no gate");
     const run = started(id, options);
     await assert.rejects(run.pass((name) => name.startsWith("coder") ? coder?.() : undefined));
     const { disposition, left } = records.get(`run-results/${id}`);
@@ -296,7 +296,7 @@ test("a loop that ends at its gate hands on the file that a person had accepted"
   without(t);
   const { pass } = started("edited", { ciCycles: 1 });
   const { step } = T3;
-  const file = join(project, "t3.json");
+  const file = join(project, "tasks.toml");
   beforeStep("gate-1", () => {
     T3.step = step;
     writeFileSync(file, `${GATE}\n\n`);

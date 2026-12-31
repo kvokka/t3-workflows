@@ -25,7 +25,7 @@ const scene = ({ acts = {}, ci = "true", checks, input = {} } = {}) => {
   T3.step = step;
   records.clear();
   const id = `hand${++scenes}`, history = replay();
-  const project = repo(`shop-${scenes}`, { files: { "t3.json": GATE } });
+  const project = repo(`shop-${scenes}`, { files: { "tasks.toml": GATE } });
   const s = { id, history, project, at: (name) => join(project, name), sessions: [] };
   T3.agent = history.agent((name) => {
     s.sessions.push(name);

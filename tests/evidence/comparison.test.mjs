@@ -10,7 +10,7 @@ import { commands, fakeAgent, git, records, validate } from "../support/runtime.
 const { dir: tmp, repo, cleanup } = sandbox("comparison");
 after(cleanup);
 process.env.TMPDIR = tmp;
-const project = repo("export", { branch: "milestone/abc-m1", files: { "t3.json": GATE } });
+const project = repo("export", { branch: "milestone/abc-m1", files: { "tasks.toml": GATE } });
 commands.on = (_file, args) => { assert.notEqual(args[0], "push"); };
 T3.subject = () => Effect.void;
 T3.stop = (reason) => Effect.fail(new Error(reason));
