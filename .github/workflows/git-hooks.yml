@@ -1,13 +1,14 @@
 name: Git hooks
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, ready_for_review]
 
+permissions:
+  contents: read
+
 jobs:
   hooks:
-    uses: kvokka/gh-workflows/.github/workflows/git-hooks.yml@v0.0.1
+    uses: kvokka/gh-workflows/.github/workflows/git-hooks.yml@v0.1.0
     with:
       prepare: mise run setup

@@ -75,7 +75,7 @@ def isolate():
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
     (bin_dir / "python3").symlink_to(sys.executable)
     for tool in (source / "tests/trial/bin").iterdir():
-        shutil.copy(tool, bin_dir)
+        shutil.copy(tool, bin_dir / tool.stem)
     os.environ.update(
         T3CODE_HOME=str(base),
         PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",

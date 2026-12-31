@@ -9,7 +9,6 @@ module.exports = [
     languageOptions: { globals: { ...globals.node, T3: "readonly", Effect: "readonly", Schema: "readonly", Option: "readonly" } },
     linterOptions: { reportUnusedDisableDirectives: "error", noInlineConfig: true },
     rules: {
-      "max-lines": ["error", 500],
       "no-unused-vars": ["error", { argsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_", ignoreRestSiblings: true }],
     },
   },

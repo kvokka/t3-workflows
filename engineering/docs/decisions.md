@@ -96,10 +96,10 @@ Without it, checks such as Gitleaks first run on the pull request.
 nothing outside the repository they run in, and they also run on your machine.
 
 A copy in each project would drift apart from the others. 🧩 `mise run check` stays the one full command, so it checks the
-documentation too. A pull request then gets this check in two jobs.
+documentation too. On a pull request, the shared jobs check the hooks and documentation. The project job runs the tests and scheduler trial.
 
 - **Rejected:** a check of the documentation written for this repository.
-- **Place:** `docs` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
+- **Place:** `docs:check` in [tasks.toml](../../tasks.toml), the commands in [mise.toml](../../mise.toml), and
   [laws-and-docs.yml](../../.github/workflows/laws-and-docs.yml).
 
 ### Known vulnerabilities
@@ -355,9 +355,3 @@ Cite it and update the entry.
 | The codecs of T3 alone miss invalid replies | They drop unknown fields, so a premature reply or an extra field passed unseen. The [test runtime](../../tests/support/runtime.mjs) and the [trial](../../tests/trial/fakes.mjs) refuse such a reply before the journal gets it. The store of the test runtime does the same | T3 refuses unknown fields itself |
 | The time of a CI run includes the wait for locks | A queued command can pass after a longer time than its budget. The report shows the total, and the signal of `timeout` decides whether the command [reached its limit](../../tests/loop/ci.test.mjs) | A decision needs the time in the queue, or the runner reports it |
 | The preview for the owner has three states of a stand | No stand yet, so the preview may start one. None to start, after the checks stopped it or found no `stack-up`. The running stand. With the first two as one, a preview could restart a stand that the checks [stopped on purpose](../../tests/program/stand-owner.test.mjs) | The preview no longer starts a stand itself |
-
-### Checks of this repository
-
-| Finding | Reason | Reopen when |
-| --- | --- | --- |
-| `tests/lines.mjs` counts the lines of the Python and shell files, and the shared `check-file-lines` doesn't | The shared check knows a source file by its extension. The programs in `tests/trial/bin/` have none, so it would skip them | The shared check finds a script without an extension |

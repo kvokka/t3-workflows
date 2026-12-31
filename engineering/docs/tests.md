@@ -31,7 +31,7 @@ Then [hk](https://hk.jdx.dev) runs those of [hk.pkl](../../hk.pkl) on each commi
 [global hooks](https://github.com/kvokka/dotfiles#git-hooks) adds them. GitHub Actions runs both sets on a pull request.
 
 To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, [600 seconds](decisions.md#time-for-the-checks) unless your
-environment sets another value. It reports all failures together. GitHub Actions runs the same command. For the task behind each check,
+environment sets another value. It reports all failures together. On a pull request, GitHub Actions splits the checks between the hooks, documentation, and `suite` jobs. For the task behind each check,
 see [tasks.toml](../../tasks.toml).
 
 To see what your branch changes in the decisions of the owner and in the documents, run
