@@ -32,7 +32,7 @@ git add shop.test.js && git commit -m "test: check an empty order"
    printf '[check]\nrun = "bun test"\n' > tasks.toml
    ```
 
-2. Run the checks once. It has to pass within 300 seconds, or you [raise the limit](connect.md#change-the-time-limits).
+2. Run the checks once. They have to pass within 300 seconds, or you [raise the limit](connect.md#change-the-time-limits).
    A run counts CI as failed when the command changes files that Git tracks or leaves new ones.
    Add its output to `.gitignore`. The status then shows your own edits alone.
 
