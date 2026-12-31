@@ -1,10 +1,10 @@
 // The guides against the code: their reference tables name what the code takes, and their examples go through the code
 // that reads such a file or input.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { sandbox } from "../support/repos.mjs";
 import { git, validate } from "../support/runtime.mjs";
 
 const { commandOf } = await import("../../src/commands/commands.mjs");
@@ -65,10 +65,14 @@ test("the examples of a project's files are read as the guide says", async (t) =
   const { repo, cleanup } = sandbox("guides");
   t.after(cleanup);
   const text = guide("connect");
-  const [budgets, connection, trusted] = examples(text, "toml");
+  const [includes, checks, budgets, connection, trusted] = examples(text, "toml");
   const [map] = examples(guide("product"), "toml");
-  const shop = repo("shop", { files: { "engineering/platform.toml": map, "mise.toml": budgets } });
-  const api = repo("shop-api", { files: { ".engineering-principles.toml": connection, "t3.json": GATE } });
+  const [stand] = examples(guide("stand"), "toml");
+  const [actions] = examples(guide("stand"), "json");
+  const [ci] = examples(text, "json");
+  const shop = repo("shop", { files: { "engineering/platform.toml": map, "mise.toml": includes + budgets,
+    "tasks.toml": 'lint = "true"\ntest = "true"\n' + checks + stand, "t3.json": actions } });
+  const api = repo("shop-api", { files: { ".engineering-principles.toml": connection, "t3.json": ci } });
   for (const [path, name] of [[shop, "shop"], [api, "shop-api"]]) git(path, "remote", "set-url", "origin", `https://github.com/octocat/${name}.git`);
   const head = git(api, "rev-parse", "HEAD");
   assert.deepEqual((await membersAt(shop, "HEAD", { required: true })).members, { api: { path: api, repository: "octocat/shop-api" } });
@@ -77,13 +81,11 @@ test("the examples of a project's files are read as the guide says", async (t) =
   assert.deepEqual(await budgetsIn(api, "HEAD"), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
     [name === "CI_BUDGET_SECONDS" ? "ci" : "test", Number(value)])));
   assert.deepEqual(namesIn(trusted, "example"), ["octocat"]);
-  const scripts = ["connect", "product", "first-run", "stand"].flatMap((name) => examples(guide(name), "json"));
-  assert.equal(scripts.length, 4);
-  for (const source of scripts) {
-    mkdirSync(dirname(join(shop, "t3.json")), { recursive: true });
-    writeFileSync(join(shop, "t3.json"), source);
-    assert.ok((await scriptsIn(shop)).some(({ name }) => name === "ci"));
-  }
+  assert.equal((await scriptsIn(api, head))[0].command, "bun run test");
+  const [setup] = examples(guide("product"), "json");
+  const prepared = repo("prepared", { files: { "mise.toml": includes, "tasks.toml": checks, "t3.json": setup } });
+  assert.deepEqual((await scriptsIn(prepared)).filter((s) => s.runOnWorktreeCreate).map((s) => s.command), ["mise run setup"]);
+  assert.equal((await scriptsIn(shop, "HEAD")).find((s) => s.name === "ci").task, "check");
   assert.deepEqual(table(guide("stand"), "Script", "Task").map(([name]) => name).sort(), (await scriptsIn(shop)).map(({ name }) => name).filter((name) => name !== "ci").sort());
 });
 
@@ -113,4 +115,15 @@ test("the reference of the commands names what a comment can ask for, and what i
   const fields = Object.fromEntries(table(text, "Workflow", "Fields you can change").map(([workflow, names]) => [workflow, names.split(", ")]));
   for (const [workflow, input] of [["epic", EpicInput], ["program", ProgramInput]])
     assert.deepEqual([...fields[workflow], ...fields.Both].sort(), Object.keys(input.fields).sort(), workflow);
+});
+
+test("the first review loop example runs the shop test through the committed mise task", async (t) => {
+  const { dir, cleanup } = sandbox("first");
+  t.after(cleanup);
+  const [create, configure, check, commit] = examples(guide("first-run"), "sh");
+  const env = { HOME: dir, PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  execFileSync("sh", ["-ec", [create, configure, check, commit].join("\n")], { cwd: dir, env, timeout: 10000, stdio: "pipe" });
+  const [gate] = await scriptsIn(`${dir}/shop`, "HEAD", true);
+  assert.equal(gate.task, "check");
+  assert.equal(git(`${dir}/shop`, "status", "--porcelain"), "");
 });

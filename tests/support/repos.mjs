@@ -87,3 +87,13 @@ export const submoduleGone = (path) => {
   writeFileSync(join(path, "part/local"), "mine");
   return next;
 };
+
+// A project with the task layout of Engineering Principles. Only the commit, not the test process, supplies the tasks.
+export const useMise = (path, tasks, config = "") => {
+  if (git(path, "ls-files", "t3.json")) git(path, "rm", "-q", "t3.json");
+  writeFileSync(join(path, "mise.toml"), '[task_config]\nincludes = ["tasks.toml"]\n' + config);
+  writeFileSync(join(path, "tasks.toml"), tasks);
+  git(path, "add", "mise.toml", "tasks.toml");
+  git(path, "commit", "-qm", "test: configure the project checks");
+  return git(path, "rev-parse", "HEAD");
+};

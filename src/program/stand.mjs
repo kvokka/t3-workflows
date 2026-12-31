@@ -191,7 +191,7 @@ const started = (c, r) =>
     // Writing tests alone needs no stand.
     if (!r.looked) return over(r, null);
     if (r.stand === null) {
-      yield* told(c, r, "Stand", "⛔ there is none", "The project's t3.json has no script named stack-up. The requested stand checks could not run.");
+      yield* told(c, r, "Stand", "⛔ there is none", "The project has neither a stand:up task nor a stack-up action. The requested stand checks could not run.");
       return over(r, NONE, "the project has no script `stack-up` to bring its stand up");
     }
     let { stand } = r;

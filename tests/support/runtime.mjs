@@ -141,7 +141,7 @@ const lookedAt = (file, args) => {
   return args.at(-1) === "--help" ? HELP[file] : undefined;
 };
 // The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
-const TRIED = ["git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true", "bun --config=/dev/null --no-env-file --print 1"];
+const TRIED = ["mise run --help", "git merge-tree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true", "bun --config=/dev/null --no-env-file --print 1"];
 const tried = new Map();
 // The product asks Git for the origin of a checkout with nearly each call of GitHub. The answer comes from the settings of
 // the repository and of the person, as the tests write them, so the same settings give it once.

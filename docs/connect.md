@@ -12,7 +12,7 @@ A run needs a committed command for the full checks of your project. An `epic` a
 
 | Project setup | `review-loop` | `epic` | `program` |
 | --- | --- | --- | --- |
-| Repository registered in T3, with a `ci` script in `t3.json` | Yes | In every repository | In every repository |
+| Repository registered in T3, with [full checks](#give-a-project-its-checks) | Yes | In every repository | In every repository |
 | Clean checkout on a branch | Yes | Uncommitted edits stay out of the run | Uncommitted edits stay out of the run |
 | [Map of the repositories](product.md) | No | Yes | For a product with more than one repository |
 | GitHub `origin` and a `gh` account that may write to it | No | With an issue | Yes |
@@ -21,8 +21,29 @@ A run needs a committed command for the full checks of your project. An `epic` a
 
 ## Give a project its checks
 
-Write `t3.json` in the root of each repository, commit it, and register the main checkout with `t3 project add`.
-[A first review loop](first-run.md) shows each step in an example project.
+Commit the mise task `check` in each repository. With the task layout of Engineering Principles, all three
+workflows use it without a `t3.json`. Register the main checkout with `t3 project add`.
+
+In `mise.toml`, include the file that lists your tasks.
+
+```toml
+[task_config]
+includes = ["tasks.toml"]
+```
+
+In `tasks.toml`, give `check` a command or dependencies. A project with `lint` and `test` tasks can use both.
+
+```toml
+[check]
+depends = ["lint", "test"]
+```
+
+The workflow runs `mise run --continue-on-error check` so independent tasks finish after a failure.
+It sets `MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml` to keep local overrides out of the run. Put mise on the server's
+`PATH`. The project check reads the task definitions at the selected commit and checks the options of mise.
+It never runs your tasks. Run the command yourself before you start a workflow.
+
+A project without that task can give the workflow a shell command in the `scripts` array of `t3.json` instead.
 
 ```json
 {
@@ -31,6 +52,11 @@ Write `t3.json` in the root of each repository, commit it, and register the main
   ]
 }
 ```
+
+For [T3 Code actions](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/t3-json.md#project-actions-scripts),
+you can keep a `ci` action that calls `mise run check`. The workflow runs the task once. If the action names another
+command, the project check reports a conflict. Move any extra checks into the task before you remove the action.
+Keep the actions that [prepare a worktree](product.md) or [build and test a stand](stand.md).
 
 The command runs every check of the project and has to pass within 300 seconds, or you
 [raise the limit](#change-the-time-limits). A run counts CI as failed when the command changes files that Git tracks or
@@ -84,7 +110,7 @@ a hook on the server refuses the commits. You learn this at the first push of th
 
 A run stops the CI at its limit and counts it as failed. Agents learn both limits and never raise them.
 Write yours into `mise.toml` in the root of the repository and commit the file. A run reads the values from the commit it starts at,
-so your project doesn't need mise.
+so you can set limits even without mise.
 
 ```toml
 [env]
@@ -94,14 +120,14 @@ TEST_BUDGET_SECONDS = 30
 
 | Variable | Limit | Default |
 | --- | --- | --- |
-| `CI_BUDGET_SECONDS` | Seconds for the `ci` command, including a cold build | `300` |
+| `CI_BUDGET_SECONDS` | Seconds for the full check command, including a cold build | `300` |
 | `TEST_BUDGET_SECONDS` | Seconds for one test. Agents treat a slower test as a defect. Your test runner has to enforce it. | `20` |
 
 Both need a positive whole number. A run takes a value from the environment of the T3 server when `mise.toml` has none.
 
 ## Load secrets in a script
 
-The scripts of `t3.json` start with the environment of the T3 server, without its credentials. A run finds these by
+Project commands start with the environment of the T3 server, without its credentials. A run finds these by
 their names:
 
 | Part of the name | Examples |

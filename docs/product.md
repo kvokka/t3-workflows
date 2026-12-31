@@ -28,17 +28,19 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
    api = "octocat/shop-api"
    ```
 
-3. Give every repository a `ci` script, as [for every workflow](connect.md#give-a-project-its-checks). An epic works in new
-   worktrees. If your checks need installed packages, add a script that installs them there.
+3. Give every repository its [full checks](connect.md#give-a-project-its-checks). If new worktrees need packages,
+   mark the setup action in `t3.json`. This project has a mise task called `setup`.
 
    ```json
    {
      "scripts": [
-       { "name": "setup", "command": "bun install --frozen-lockfile", "runOnWorktreeCreate": true },
-       { "name": "ci", "command": "bun run test" }
+       { "name": "setup", "command": "mise run setup", "runOnWorktreeCreate": true }
      ]
    }
    ```
+
+   When an epic or program creates a worktree, it runs each marked action in order and waits for it.
+   The task name alone never triggers a command. T3 Code has its own settings for actions you import.
 
 4. Describe the system for the sessions that plan: what each repository does and how they work together. Write one or more
    Markdown pages in `engineering/docs/platform/` of `shop`.

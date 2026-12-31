@@ -19,35 +19,33 @@ of `t3-workflows`.
 
 ```sh
 mkdir shop && cd shop && git init -b main
-echo '{ "name": "shop", "type": "module", "scripts": { "test": "bun test --pass-with-no-tests" } }' > package.json
-git add package.json && git commit -m "chore: create the shop"
+echo 'import { test, expect } from "bun:test"' > shop.test.js
+echo 'test("empty order", () => expect([].length).toBe(0))' >> shop.test.js
+git add shop.test.js && git commit -m "test: check an empty order"
 ```
 
-1. Write `t3.json` in the root of the repository. Replace `bun run test` with the command that runs every check
-   of your project. If the file exists, add the entry to its `scripts`.
+1. Use the [full checks](connect.md#give-a-project-its-checks) of your project. If the project has a mise task
+   called `check`, go to step 2. For the new shop, create these two files with mise on your path.
 
-   ```json
-   {
-     "scripts": [
-       { "name": "ci", "command": "bun run test" }
-     ]
-   }
+   ```sh
+   printf '[task_config]\nincludes = ["tasks.toml"]\n' > mise.toml
+   printf '[check]\nrun = "bun test"\n' > tasks.toml
    ```
 
-2. Run that command once. It has to pass within 300 seconds, or you [raise the limit](connect.md#change-the-time-limits).
+2. Run the checks once. It has to pass within 300 seconds, or you [raise the limit](connect.md#change-the-time-limits).
    A run counts CI as failed when the command changes files that Git tracks or leaves new ones.
    Add its output to `.gitignore`. The status then shows your own edits alone.
 
    ```sh
-   bun run test
+   mise run --continue-on-error check
    git status --short
    ```
 
-3. Commit the file, and `.gitignore` if you changed it.
+3. Commit any new files, including `.gitignore` if you changed it. With a clean checkout, go to step 4.
 
    ```sh
-   git add t3.json
-   git commit -m "chore: name the CI command for T3"
+   git add mise.toml tasks.toml
+   git commit -m "build: run the shop checks with mise"
    ```
 
 4. Register the checkout in T3. The output starts with `Added project`.

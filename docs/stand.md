@@ -11,16 +11,29 @@ A stand runs the whole system from the worktrees of one milestone. When the plan
 actions or end-to-end tests, the [program](program.md) starts a stand after the build passes. It also starts one
 to show you a milestone before you decide about it. `review-loop` and `epic` never start a stand.
 
-Define the scripts in `t3.json` of the platform repository. In a product with one repository, use its own `t3.json`.
+In the platform repository, add the following pair to the [mise tasks](connect.md#give-a-project-its-checks).
+For a product with one repository, use that repository. Replace the paths with your scripts.
+
+```toml
+["stand:up"]
+run = "./scripts/start.sh"
+
+["stand:down"]
+run = "./scripts/stop.sh"
+```
+
+In reports and file names, `stack-up` means `stand:up` and `stack-down` means `stand:down`.
+Without mise, define both as actions in `t3.json` instead. If you keep actions for import into T3 Code, point
+them to `mise run stand:up` and `mise run stand:down`. A partial pair or conflicting commands stop the run.
+
+Use `t3.json` for a separate build request or a runner that accepts a selection of end-to-end tests.
+Add the actions you need to `scripts`.
 
 ```json
 {
   "scripts": [
-    { "name": "ci", "command": "bun run ci" },
     { "name": "stack-build", "command": "./scripts/stack-build.sh" },
-    { "name": "stack-up", "command": "./scripts/stack-up.sh" },
-    { "name": "stack-e2e", "command": "bun run test:e2e" },
-    { "name": "stack-down", "command": "./scripts/stack-down.sh" }
+    { "name": "stack-e2e", "command": "bun run test:e2e" }
   ]
 }
 ```

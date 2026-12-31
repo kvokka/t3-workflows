@@ -117,7 +117,7 @@ export const ciOfProject = (project, head, begun = false) => tryPromise(async ()
   try {
     return await gateIn(project, head, !begun);
   } catch (cause) {
-    throw new Error(`No CI command for ${project} (${cause.message}). ${cause.differs ? "Restore that file" : 'Define one ci script in t3.json or pass "ci" for a standalone run'}.`, { cause });
+    throw new Error(`No CI command for ${project} (${cause.message}). ${cause.differs ? "Restore that file" : 'Define the mise check task, set ci in t3.json or pass "ci" for a standalone run'}.`, { cause });
   }
 });
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, useMise } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { standUp, ran, stopStands, addresses } = await import("../../src/program/stack.mjs");
@@ -23,7 +23,7 @@ const product = (t, scripts) => {
     const c = { setup: { places: { platform: worktree }, repos: {} }, run: { id }, heads: [], shows: [] };
     return standUp(c, { branch, repos: [{ repo: "platform", path: root, head: git(root, "rev-parse", branch) }] }, "1").run();
   };
-  return { dir, start };
+  return { dir, start, root };
 };
 const printedBy = (dir, id, file) => join(dir, ".t3/workflow-files", id, `stand-${id}/1`, file);
 
@@ -141,4 +141,22 @@ test("a line without a newline stays whole in the private file and bounded in th
   const unsaved = await tested(stand);
   assert.equal(unsaved.code, 0);
   assert.equal(readFileSync(/Could not save .*stack-e2e.log.*Inspect (.*)\./.exec(unsaved.tail)[1], "utf8"), "end");
+});
+
+test("mise starts a private stand and stops it from its original commit, including a partial start", async (t) => {
+  const { dir, start, root } = product(t, {});
+  useMise(root, `["stand:up"]
+run = 'echo trial-login; test "$STAND_ID" = ready || exit 75'
+["stand:down"]
+run = 'echo "$STAND_ID" >> "$HOME/stopped"'`);
+  for (const id of ["ready", "partial"]) {
+    const { up, stand } = await start(id);
+    assert.equal(up.code, id === "ready" ? 0 : 75);
+    assert.doesNotMatch(JSON.stringify(up), /trial-login/);
+    assert.equal(readFileSync(addresses(stand), "utf8"), "trial-login\n");
+    writeFileSync(join(stand.cwd, "tasks.toml"), 'down = "false"');
+    git(stand.cwd, "commit", "-qam", "test: change the stand");
+    await stopStands(id).run();
+  }
+  assert.equal(readFileSync(join(dir, "stopped"), "utf8"), "ready\npartial\n");
 });

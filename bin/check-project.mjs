@@ -225,8 +225,12 @@ if (workflow === "program" && known) {
     if (!found?.text?.trim()) throw new Error(`${goal} is no file with text at ${commit}. Commit the goal first`);
     return `the goal is ${found.file}`;
   });
-  await check("stand", async () => (await scriptsIn(project, await commitOf(project, projects[PLATFORM].base))).some(({ name }) => name === "stack-up")
-    ? "stack-up and stack-down" : "note stand: t3.json has no stack-up, so a milestone that asks for QA or end-to-end tests counts as not checked until one adds it");
+  await check("stand", async () => {
+    const scripts = await scriptsIn(project, await commitOf(project, projects[PLATFORM].base));
+    const up = scripts.find(({ name }) => name === "stack-up");
+    if (!up) return "note stand: no stack-up action or stand:up task. Milestones that need QA or end-to-end tests count as not checked";
+    return up.task ? "stand:up and stand:down" : "stack-up and stack-down";
+  });
 }
 if (!alone) {
   // A run works with the repository of its origin on GitHub, whichever `gh` would choose in this folder.
