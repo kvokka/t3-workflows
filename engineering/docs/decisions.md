@@ -73,6 +73,9 @@ GitHub can deliver one comment twice, and a command must take effect once.
 👑 Engineering Principles contains the rules of development and the setup of projects. This repository contains what
 belongs to the T3 workflows and leaves general rules out.
 
+👑 Engineering Principles defines the shared project tasks in `standards/tasks.toml`. The workflows call them through
+mise. Keep project commands in the project's task file alone.
+
 A copied rule and its original drift apart. Leave a rule that the plugin gives a session out of the prompts, and link to
 the plugin where a reader needs it.
 

@@ -21,8 +21,8 @@ A run needs a committed command for the full checks of your project. An `epic` a
 
 ## Give a project its checks
 
-Commit the mise task `check` in each repository. With the task layout of Engineering Principles, all three
-workflows use it without a `t3.json`. Register the main checkout with `t3 project add`.
+Commit the mise task `check` in each repository and register the main checkout with `t3 project add`.
+The workflows use the mise task names from Engineering Principles.
 
 In `mise.toml`, include the file that lists your tasks.
 
@@ -42,17 +42,6 @@ The workflow runs `mise run --continue-on-error check` so independent tasks fini
 It sets `MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml` to keep local overrides out of the run. Put mise on the server's
 `PATH`. The project check reads the task definitions at the selected commit and checks the options of mise.
 It never runs your tasks. Run the command yourself before you start a workflow.
-
-### Move checks from T3 actions
-
-The workflows ignore `t3.json`. Keep any [actions you import into T3 Code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/t3-json.md#project-actions-scripts).
-Move the commands you need into the tasks below. When a task exists, check that it covers everything the action did.
-
-| Previous action | Task in `tasks.toml` |
-| --- | --- |
-| `ci` | `check` |
-| Actions with `runOnWorktreeCreate` | [`worktree:setup`](product.md) |
-| `stack-build`, `stack-up`, `stack-e2e`, `stack-down` | [`stand:build`, `stand:up`, `stand:e2e`, `stand:down`](stand.md) |
 
 The `check` task runs every check of the project and has to pass within 300 seconds, or you
 [raise the limit](#change-the-time-limits). A run counts CI as failed when the command changes files that Git tracks or

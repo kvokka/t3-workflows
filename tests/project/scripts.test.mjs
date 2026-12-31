@@ -195,7 +195,9 @@ test("missing includes and duplicate definitions cannot select a different check
 });
 
 test("this repository opts into worktree setup and exposes its full check", async () => {
-  const scripts = await scriptsIn(join(import.meta.dirname, "../.."));
+  const root = join(import.meta.dirname, "../..");
+  assert.equal(git(root, "ls-files", "--", "t3.json"), "");
+  const scripts = await scriptsIn(root);
   assert.match(scripts["worktree:setup"], /mise run --quiet worktree:setup$/);
   assert.equal(scripts.check, CI);
 });
