@@ -71,7 +71,7 @@ def isolate():
     os.close(rules)
     os.chdir(home)
     bin_dir.mkdir()
-    for name in ["bun", "jq", "t3", "age"]:
+    for name in ["bun", "jq", "t3", "age", "mise"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
     (bin_dir / "python3").symlink_to(sys.executable)
     for tool in (source / "tests/trial/bin").iterdir():
@@ -140,19 +140,26 @@ def projects():
     configure()
     run("git", "config", "--global", "user.name", "Trial")
     run("git", "config", "--global", "user.email", "trial@example.org")
-    scripts = {
-        "ci": 'test -s orders && git rev-parse HEAD >> "$HOME/ci"',
-        "stack-build": 'echo "built with $GITHUB_TOKEN"',
-        "stack-up": 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }',
-        "stack-down": 'echo down >> "$HOME/stand"',
-        "stack-e2e": 'test -s orders && echo e2e >> "$HOME/stand"',
-    }
+    tasks = """[check]
+run = 'test -s orders && git rev-parse HEAD >> "$HOME/ci"'
+["stand:up"]
+run = 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }'
+["stand:down"]
+run = 'echo down >> "$HOME/stand"'
+"""
+    scripts = [
+        {"name": "stack-build", "command": 'echo "built with $GITHUB_TOKEN"'},
+        {"name": "stack-e2e", "command": 'test -s orders && echo e2e >> "$HOME/stand"'},
+    ]
     trusted = {"trusted-users.toml": 'github = ["owner"]\n'}
     platform = {"platform.toml": 'repositoriesPath = "../.."\n\n[repositories]\napi = "o/api"\n'}
     for repo, documents in [(shop, {**trusted, **platform}), (api, trusted)]:
         (repo / "engineering").mkdir(parents=True)
         run("git", "init", "-qb", "main", cwd=repo)
-        (repo / "t3.json").write_text(json.dumps({"scripts": [{"name": k, "command": v} for k, v in scripts.items()]}))
+        (repo / "mise.toml").write_text('[task_config]\nincludes = ["tasks.toml"]\n')
+        (repo / "tasks.toml").write_text(tasks)
+        if repo == shop:
+            (repo / "t3.json").write_text(json.dumps({"scripts": scripts}))
         for name, text in documents.items():
             (repo / "engineering" / name).write_text(text)
         run("git", "add", ".", cwd=repo)
