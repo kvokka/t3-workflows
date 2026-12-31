@@ -12,7 +12,7 @@ actionlint = "1.7.12"
 # Runs hk.pkl.
 hk = "2.19.0"
 vale = "3.33.2"
-lychee = "0.24.2"
+lychee = "0.25.0"
 yq = "4.55.1"
 # check-docs and report-laws. The workflows of .github pin the same release.
 "github:kvokka/gh-workflows" = "v0.1.0"
