@@ -26,6 +26,12 @@ test("the CI actions and workflows use the release of the shared checks that mis
           uses.push(path.slice(shared.length + 1));
         }
   }
-  assert.deepEqual(uses.sort(), [".github/actions/checks", ".github/actions/setup-checks",
+  assert.deepEqual(uses.sort(), [".github/actions/checks",
     ".github/workflows/git-hooks.yml", ".github/workflows/laws-and-docs.yml"]);
+});
+
+test("the scheduler gets real programs to link into each isolated home", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(import.meta.dirname, "../../.github/workflows/checks.yml"), "utf8"));
+  const setup = workflow.jobs.checks.steps.find((step) => step.uses?.startsWith("jdx/mise-action@"));
+  assert.equal(setup?.with.add_shims_to_path, false);
 });

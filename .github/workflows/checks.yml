@@ -21,7 +21,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: kvokka/gh-workflows/.github/actions/setup-checks@v0.1.0
+      - uses: jdx/mise-action@v5.9.0
+        with:
+          # The trial links the programs themselves, and a shim resolves to mise.
+          add_shims_to_path: false
       - run: mise run setup
       - uses: kvokka/gh-workflows/.github/actions/checks@v0.1.0
         with:
