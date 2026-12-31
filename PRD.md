@@ -10,7 +10,7 @@ The T3 Code workflows `program`, `epic`, `review-loop` and `github-comment` live
 
 1. they live in this repository and work without the dotfiles,
 2. their code, prompts, tests, documents and checks follow
-   [Engineering Principles](https://github.com/kvokka-agent/engineering-principles), and
+   [Engineering Principles](docs/clients.md#add-project-laws-to-each-session), and
 3. started from this repository on a real T3 server, they carry real tasks in test repositories to the end.
 
 **This is a greenfield built on experience.** The old workflows proved two things: the approach works, and it cannot be
@@ -44,7 +44,7 @@ A tidy copy with green tests fails the goal. So does a clean rewrite that loses 
     This repository owns what concerns T3 workflows alone. The workflows and the `project-bootstrap` skill in the
     dotfiles will be deleted later, replaced by these two.
 
-The [review record](https://github.com/kvokka/dotfiles/blob/master/homedir/dot_t3/workflows/reviews.md) of the
+The [review record](https://github.com/kvokka/dotfiles/blob/8b19e6a40530d5e8409b8531fc3e49431625af1d/homedir/dot_t3/workflows/reviews.md) of the
 workflows holds earlier decisions of the owner, such as a new coder session after each CI cycle, the review score and
 the temporary hints. Keep each decision and its reason. How it is built may change. Where a principle seems to
 contradict the decision itself, keep the decision and put the question into the final report.
@@ -111,7 +111,7 @@ on 9 cores, 550 passed and 4 were skipped for missing options.
 ## What the principles change
 
 The installed plugin holds the laws. Read the required ones and, before each kind of work, the conditional ones that
-its index names. For these sessions also read `standards/t3-workflows.md`. This table lists known gaps. It is a start,
+its index names. For these sessions also read the [session guide](engineering/docs/changing.md#sessions). This table lists known gaps. It is a start,
 not the full list: go through every law and every module.
 
 | Subject | Now | Required |

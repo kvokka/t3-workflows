@@ -52,8 +52,7 @@ Start a new session. Claude Code then offers
 
 ## Add project laws to each session
 
-The workflows run without the Claude Code and Codex plugin
-[Engineering Principles](https://github.com/kvokka-agent/engineering-principles). With it, each session gets the laws of your project.
+The workflows can run without Engineering Principles. With the plugin, each session gets the laws of your project.
 
 | Sessions | Preset | Effect |
 | --- | --- | --- |
@@ -70,8 +69,8 @@ broke the page gets the message of the plugin. It corrects the page and gives a 
 when the correction fails or the session gives none. It also asks when it can't read the answer of the plugin to the
 last check.
 
-1. Install the [programs the plugin requires](https://github.com/kvokka-agent/engineering-principles#requirements). Your GitHub
-   account needs read access to that repository.
+1. Check that your GitHub account can read the plugin repository. Install the programs under **Requirements**
+   in its README on each machine that runs a [provider instance](settings.md#roles).
 2. Install the plugin in Claude Code.
 
    ```sh
@@ -89,9 +88,15 @@ last check.
 4. [Check a project](connect.md#check-the-project). The line `platform laws` says
    `Engineering Principles accepts coder and utility`.
 
-After each update of the plugin, Codex leaves its hooks out until you trust them again. Its sessions would then work
-without laws, so the project check fails and each run stops with the name of the instance. The same happens when Codex has
-no hook of the plugin for an event that the plugin needs. The message lists these events.
+### Check the active profile
+
+After installation or an update, open `/hooks` in the profile of each instance. Check that the plugin has active
+hooks for `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PreToolUse`, `PostToolUse`, and `Stop`.
+Claude Code also lists `PostToolUseFailure`. Review changed hooks before you trust them again.
+
+The project check calls `hooks/list` on the Codex app server. If a hook lacks trust or an event lacks a hook,
+the run stops and reports the instance. For Claude Code, check the hooks yourself. A successful preset check
+alone tells you nothing about which hooks the client loads.
 
 A run looks for the plugin in the profile of each provider instance that its roles use. It starts `claude plugin list` or
 `codex plugin list` with the program, the home directory, and the variables from the settings of the instance in T3. For Claude Code it
@@ -102,3 +107,12 @@ adds `--settings` and `--plugin-dir` from the launch arguments.
 | All in use | The run checks each role with the plugin of its own profile |
 | Some | The project check prints a `note` with the instances that lack it. Their sessions work without laws. Install the plugin in these profiles too |
 | None | The project check prints a `note`. The run works without project laws |
+
+### Require a preset
+
+For an instance that runs unattended, set `EP_PRESET_REQUIRED=true` in its provider settings once each caller
+sends a preset header. Include delegates and prediction requests in that check. A missing header then blocks
+a new session. Keep a separate instance for manual work if you need the `interactive` default.
+
+The setting applies to every session on the instance. The `environment` of a T3 agent step selects a machine.
+The workflow sends the preset and any revisions for the task in the first message.
