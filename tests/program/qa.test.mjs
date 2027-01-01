@@ -55,6 +55,7 @@ test("a pending QA command pauses publication until the session closes its shell
     return true;
   });
   assert.match(s.briefs["qa-1-1"], /exit.*interactive shell.*before.*submit.*stand running/is);
+  assert.match(s.briefs["qa-1-1"], /requires the workflow to stop the stand.*`blocked`.*evidence.*observed failure/s);
   assert.match(s.briefs["qa-1-1"], /^\[EP: utility\]\n/);
   assert.ok(s.journal.has("qa-1-1"));
   for (const step of ["qa-end-1-1", "shots-1-1"]) assert.ok(!s.journal.has(step));

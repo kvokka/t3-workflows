@@ -81,6 +81,10 @@ QA must stay within those entry points. Include any missing commands and prerequ
 If a check requires a fresh installation, the stand must give QA a way to start fresh on a repeat too.
 Keep setup separate from the actions whose results QA must observe.
 
+QA leaves the stand running. For a shutdown check, use a separate disposable instance that the product lets a
+user stop, or require an acceptance test in the build task. If the goal requires evidence from this stand after
+shutdown, keep that check open. State what QA can save now and who will check it after shutdown.
+
 Ask the owner about what you can't detail this milestone without. Also ask about what the goal leaves open and no later
 milestone could correct. Put one question in `question`, and ask about nothing else. Never ask them to look at work
 midway or to confirm that you may go on. A decision that a later milestone needs goes into the roadmap as open, for the
