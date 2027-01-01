@@ -81,6 +81,9 @@ test("the architect gets the contract of the stand's tasks only where the projec
   save(p.project, "tasks.toml", tasks({ check: "true", "stand:up": "true", "stand:down": "true" }));
   await assert.rejects(p.run("standing"), /planned/);
   assert.deepEqual(briefs.map((brief) => /`STAND_STATE`/.test(brief)), [true, false]);
+  for (const brief of briefs) {
+    assert.match(brief, /each QA action.*stand:up.*prerequisites.*fresh/s);
+  }
 });
 
 test("code a planner committed before an interruption does not become the next build's review base", async () => {

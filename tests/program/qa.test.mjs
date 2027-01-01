@@ -80,6 +80,9 @@ test("an evidence file that is missing is captured again by a new session in a n
   assertPublished(qa);
   assert.match(s.journal.get("shots-1-1").reason, /ENOENT.*export\.txt/);
   assert.match(s.briefs["qa-1-1-recapture"], /ENOENT.*export\.txt/);
+  for (const name of ["qa-1-1", "qa-1-1-recapture"]) {
+    assert.match(s.briefs[name], /shell prompts.*trailing spaces.*final newline.*wc -c/s);
+  }
   assert.doesNotMatch(report(), /ENOENT/);
   const [first, second] = [folder("qa-1-1"), folder("qa-1-1-recapture")];
   assert.notEqual(first, second);
