@@ -10,7 +10,7 @@ The T3 Code workflows `program`, `epic`, `review-loop` and `github-comment` live
 
 1. they live in this repository and work without the dotfiles,
 2. their code, prompts, tests, documents and checks follow
-   [Engineering Principles](https://github.com/kvokka-agent/engineering-principles), and
+   [Engineering Principles](docs/clients.md#add-project-laws-to-each-session), and
 3. started from this repository on a real T3 server, they carry real tasks in test repositories to the end.
 
 **This is a greenfield built on experience.** The old workflows proved two things: the approach works, and it cannot be
@@ -44,7 +44,7 @@ A tidy copy with green tests fails the goal. So does a clean rewrite that loses 
     This repository owns what concerns T3 workflows alone. The workflows and the `project-bootstrap` skill in the
     dotfiles will be deleted later, replaced by these two.
 
-The [review record](https://github.com/kvokka/dotfiles/blob/master/homedir/dot_t3/workflows/reviews.md) of the
+The [review record](https://github.com/kvokka/dotfiles/blob/8b19e6a40530d5e8409b8531fc3e49431625af1d/homedir/dot_t3/workflows/reviews.md) of the
 workflows holds earlier decisions of the owner, such as a new coder session after each CI cycle, the review score and
 the temporary hints. Keep each decision and its reason. How it is built may change. Where a principle seems to
 contradict the decision itself, keep the decision and put the question into the final report.
@@ -92,7 +92,7 @@ already gives every project and add only what the workflows cannot do without.
 | Branches of other repositories explained in a brief | The task's revision file, `[EP refs: <path>]` |
 | `engineering/decisions.md`, `assumptions.md`, `rules-*.md`, `development.md` | The paths and markers of the plugin for laws, decisions and guides |
 | The script `ci-fix` | Git hooks. The plugin's recipe for T3 has no such script |
-| `ci` and the `stack-` scripts in `t3.json` | They stay as that recipe defines them |
+| Project commands | The [mise tasks of Engineering Principles](engineering/docs/decisions.md#one-home-for-each-subject) |
 
 Never send a session a rule that the plugin already gives it. A repository without the plugin must still work with
 `review-loop`. Say in the documents what `epic` and `program` need beyond that.
@@ -111,7 +111,7 @@ on 9 cores, 550 passed and 4 were skipped for missing options.
 ## What the principles change
 
 The installed plugin holds the laws. Read the required ones and, before each kind of work, the conditional ones that
-its index names. For these sessions also read `standards/t3-workflows.md`. This table lists known gaps. It is a start,
+its index names. For these sessions also read the [session guide](engineering/docs/changing.md#sessions). This table lists known gaps. It is a start,
 not the full list: go through every law and every module.
 
 | Subject | Now | Required |
@@ -123,7 +123,7 @@ not the full list: go through every law and every module.
 | Prompts | They repeat general rules on code, tests and documents | The task, allowed actions, evidence and result format. Remove what a law already says |
 | Structure | About 150 files in one `lib/` folder, tests and test doubles among them | Modules by responsibility, with allowed directions of dependency that a check enforces. The folder T3 loads holds no tests |
 | Personal data | A repository, a login and local paths of the owner in code and documents | None. Examples use invented names |
-| Setup | None | `mise.toml` with `tasks.toml`, hooks, Renovate, `t3.json`, `.engineering-principles.toml`, `engineering/trusted-users.toml`, `AGENTS.md` imported by `CLAUDE.md` |
+| Setup | None | `mise.toml` with `tasks.toml`, hooks, Renovate, `.engineering-principles.toml`, `engineering/trusted-users.toml`, `AGENTS.md` imported by `CLAUDE.md` |
 | Checks | Tests and navigation in CI | One command for everything: lint, unused code, dependency directions, tests, scheduler trial, prose and links |
 | CI | Jobs without a timeout | Timeouts, least permissions, pinned actions, triggers by the CI law |
 | Tests | Some skip without options, the order is fixed | No silent skips, random order with a printed seed, the time budgets of the principles |

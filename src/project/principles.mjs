@@ -62,8 +62,7 @@ export const sessionsIn = ({ roles, instances }, presetOf, { workflow, member, a
   }));
 };
 
-// The events at which the plugin gives a session its laws and checks its edits, by its guide for workflows
-// (standards/t3-workflows.md there), as Codex names them. A session that lacks one goes on without that part of it.
+// Codex names for the events in the plugin's hooks/hooks.json. Missing hooks leave a session with partial checks.
 const EVENTS = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"];
 // Codex leaves hooks out until the person trusts them, and again after each update of the plugin.
 const checkHooks = async (instance, worktree, instances, plugin) => {

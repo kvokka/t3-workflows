@@ -37,8 +37,8 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
    ```
 
    An epic or program runs this task when it creates a worktree and waits for success. A retry after an interruption
-   can run it again. Keep it safe to repeat. Put ordered steps in the task's `run` list. A plain `setup` task or
-   an action in T3 Code doesn't trigger worktree preparation in a workflow.
+   can run it again. Keep it safe to repeat. Put ordered steps in the task's `run` list. A plain `setup` task
+   doesn't trigger worktree preparation.
 
 4. Describe the system for the sessions that plan: what each repository does and how they work together. Write one or more
    Markdown pages in `engineering/docs/platform/` of `shop`.

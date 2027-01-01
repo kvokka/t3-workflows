@@ -288,6 +288,15 @@ The sessions use the provider instances of this server. It starts with `claudeAg
 existing sign-in. To test another instance, copy its entry under `providerInstances` from the settings of your T3 server
 and leave its secrets out. If the instance runs commands in a sandbox, check that it can open the test checkout.
 
+### Check agent sessions
+
+After a change to session startup, test each client on this separate server. Use the same disposable checkout
+for a coder and a utility session. Check the files and the [submitted results](changing.md#check-the-result).
+Continue each thread with the other preset's header. Its original permissions must hold.
+
+On an [instance that requires a preset](../../docs/clients.md#require-a-preset), try a missing header and an
+unknown preset. Check that the refusal blocks dependent steps, even if the client returns text.
+
 ### Test a restart
 
 1. Stop the server in the middle of a run.

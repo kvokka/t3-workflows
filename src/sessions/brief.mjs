@@ -15,9 +15,7 @@ const LIMIT = 120_000; // the characters T3 takes in a message, the header among
 // A later attempt can have another text, so the step is of this one.
 const save = (runId, name, text) => step(`brief-${name}/${createHash("sha256").update(text).digest("hex").slice(0, 8)}`, { returns: Schema.String }, inputFile(runId, text));
 
-// The first lines of a new session select its laws in Engineering Principles (standards/t3-workflows.md there) and the
-// revisions of the other repositories. Without the plugin they are two lines nobody reads. A thread that goes on keeps
-// what it started with.
+// Only a new thread selects a preset and revisions. Keep the header ahead of any caller text or file reference.
 const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ? `[EP refs: ${refs}]\n` : ""}`;
 
 // Where Engineering Principles cannot read the laws or the pages of a repository, it refuses the first message of every

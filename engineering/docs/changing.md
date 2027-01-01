@@ -90,8 +90,41 @@ A step can run twice when T3 stops between the effect and the record of its resu
   and a row in the [settings reference](../../docs/settings.md).
 - Pass `next` for a session that commits, with the sessions that can start on its commit. The plugin then checks the
   commit for them.
-- Pass `returns` with a schema. T3 asks the same thread to correct a result that doesn't fit.
 - Start a new session after a long wait. The [decision on sessions](decisions.md#sessions) gives the reason.
+
+### Start a thread
+
+Let [`attempt`](../../src/sessions/brief.mjs) put the role's preset first, before any task text. The message limit includes the header
+and the optional revision line even when the brief goes into a file.
+For a task across repositories, pass the revision file from [`writeRefs`](../../src/project/refs.mjs) as `refs`.
+Keep it with the run's private files until the sessions finish.
+
+Before launch, the workflow checks the preset in the target checkout with the selected profile's plugin.
+It passes the same file with `--refs`. The `laws` step lists laws that arrive in parts. A refusal stops the launch.
+Check the [instance and hooks](../../docs/clients.md#check-the-active-profile) before retrying.
+Report the failure and get the owner's approval before switching instances.
+A preset controls reading. For a reviewer, also [restrict tools](architecture.md#sessions-without-write-access).
+
+Pass `thread` alone in place of `preset` and `refs` for a correction or continuation. The original selection stays
+with the thread. To change it or recover from a refused first prompt, start a new thread.
+
+### Check the result
+
+Give the agent a `returns` schema and include `{{submission}}` in the prompt. It tells the agent to call
+`t3_submit_output` once the work finishes. T3 asks the same thread to correct a result that doesn't fit.
+Without a schema, [T3 can return a placeholder](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/workflows.md#wait-for-delegated-work)
+when the agent doesn't answer. A text step can report `done` even when a hook blocked the prompt before
+the model saw it.
+
+Check `result.outcome` before using `result.value`. A completed run can return a failed step.
+If the agent uses `delegate_task`, inspect the answer even when the task reports `completed`.
+The client can supply a status summary in place of the requested answer.
+Check the requested content and any files before saving the result or starting dependent work.
+The [summary schema](../../src/loop/schemas.mjs) rejects blank text. The [loop](../../src/loop/end.mjs) saves
+a summary for reuse when the outcome equals `done` and reports a failed attempt without saving it.
+
+The [session tests](../../tests/sessions/brief.test.mjs) cover refusals and corrections.
+[Check the clients](tests.md#check-agent-sessions) before you roll out a change to session startup.
 
 ## Comments and issues
 
