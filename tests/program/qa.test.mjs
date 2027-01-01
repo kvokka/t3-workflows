@@ -40,13 +40,21 @@ const assertPublished = ({ s, origin, report }, file = "export.txt") => {
 const unreachable = (s) => s.git("remote", "set-url", "origin", join(s.dir, "o", "missing.git"));
 const reachable = (s) => s.git("remote", "set-url", "origin", `${s.root}.git`);
 
-test("a result that arrives before its evidence is saved waits for that session, and only then is the evidence pushed and linked", async (t) => {
+test("a pending QA command pauses publication until the session closes its shell", async (t) => {
   const qa = looked(t);
   const { s, at, events, sent } = qa;
   let statuses = 0;
   commands.on = (file, args, { cwd }) => { if (file === "git" && cwd === s.root && args.includes("status")) statuses++; };
-  commands.threads["qa-1-1"] = { threadId: "qa-1-1", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] };
-  await assert.rejects(s.check(at), /Agent stop unconfirmed.*qa-1-1/);
+  commands.threads["qa-1-1"] = {
+    threadId: "qa-1-1", status: "completed", activeRunId: null,
+    pendingBackgroundTasks: [{ kind: "command", taskId: "shell", description: "private arguments" }],
+  };
+  await assert.rejects(s.check(at), (error) => {
+    assert.match(error.message, /Agent stop unconfirmed.*qa-1-1.*pendingBackgroundTasks.*shell/);
+    assert.doesNotMatch(error.message, /private arguments/);
+    return true;
+  });
+  assert.match(s.briefs["qa-1-1"], /exit.*interactive shell.*before.*submit.*stand running/is);
   assert.match(s.briefs["qa-1-1"], /^\[EP: utility\]\n/);
   assert.ok(s.journal.has("qa-1-1"));
   for (const step of ["qa-end-1-1", "shots-1-1"]) assert.ok(!s.journal.has(step));

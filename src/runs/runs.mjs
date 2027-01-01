@@ -197,7 +197,11 @@ export const lastWordOf = (id, busy = Effect.void) => Effect.gen(function* () {
   const thread = shown.code === 0 ? parsed("t3 thread show", shown.stdout).thread : null;
   if (idle(thread, id)) return thread.updatedAt;
   if (thread) yield* busy;
-  return yield* Effect.fail(Object.assign(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`), { unread: !thread }));
+  const hint = thread?.pendingBackgroundTasks?.some((task) => task?.kind === "command")
+    ? " Check pendingBackgroundTasks for a running command. If the agent left a shell open, ask it to exit that shell."
+    : "";
+  const message = `Agent stop unconfirmed. Check t3 thread show ${id} --json --messages 0 before resuming.${hint}`;
+  return yield* Effect.fail(Object.assign(new Error(message), { unread: !thread }));
 });
 export const confirmStop = (id) => Effect.asVoid(lastWordOf(id));
 // The end of the session `name` of the run `id`. T3 has the end of its step, and `over`, the last word of its thread, which
