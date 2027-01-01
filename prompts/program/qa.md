@@ -45,7 +45,8 @@ Check every planned scenario once, by the shortest route. Keep its id.
   directories. Keep original output intact. If no suitable file fits, report the blocker.
 - Never print your own environment, the environment of a process, or a file of secrets. Use the credentials that the
   start of the stand printed. Never use those of your environment or of a tool on this machine.
-- Leave the system running: the workflow stops it.
+- Exit each interactive shell you opened and confirm it has stopped before you submit, even for a `blocked` check.
+  Leave the stand running. The workflow stops it after your commands finish.
 
 ## When you can't look
 
