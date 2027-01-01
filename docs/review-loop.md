@@ -128,6 +128,9 @@ Add `task` to give a follow-up, such as `Also export the totals`.
 
 ## Before and after
 
+When the project can check individual pages, the coder checks the pages it changed before recording the comparison.
+A later commit would invalidate the capture. Findings that arrive after submission go to the next round.
+
 For a change that users can see, the coder saves the same scenario twice: at the base and at its commit. The pair
 consists of `before.png` and `after.png`, or `.txt` files for plain output, each up to 500 KiB. The reviewer checks
 that both show the stated commits and contain no private data. Without this approval the work goes back to a coder.
