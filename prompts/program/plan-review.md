@@ -35,6 +35,10 @@ code wherever the task depends on it: after you, nobody reads the task before th
   product, and in no other case. Each action has its own id and a testable outcome. The plan has `e2e` where the owner
   asked for end-to-end tests, and nowhere else. It gives the mode `all` for the whole suite, and for a subset the fewest
   names that cover the request.
+- **Access for QA**. Trace each QA action to an address, command or script that `stand:up` prints. Read the setup
+  without running it. If the stand lacks an entry point or prerequisite, check that the build task requires it.
+  Report a blocking finding with the action id when neither the stand nor the task provides a way to perform it.
+  The builders receive the task without the QA list. A repository test alone gives QA no access to the running system.
 - **Scope**. Everything in the task follows from the goal, the owner, or a law of the project. The task protects every
   existing consumer, all data, and each published interface.
 
