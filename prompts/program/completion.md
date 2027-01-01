@@ -14,6 +14,11 @@ Check each criterion in the code, and check what the cited tests or documentatio
 obligations, unresolved failures, and missing checks in the milestone reports, including earlier milestones. Don't add
 requirements.
 
+After this review passes, the program pushes the final commits and marks the pull requests ready for review.
+A draft can still point to an earlier commit. For checks that start on readiness, verify that the handoff
+identifies the pending checks and who will confirm them on the published commits. Their start depends on approval.
+Report missing evidence for checks due before delivery and any known failures. Never count a pending check as passed.
+
 Return `gaps`, in English, with concrete unfinished work, evidence, and locations. Return an empty array when the work
 meets the goal and its obligations and the evidence verifies the relevant results. In every other case, list what
 remains.

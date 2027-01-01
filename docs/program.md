@@ -119,7 +119,11 @@ program takes these steps:
 1. Find each piece of evidence on `program/<id>`.
 2. Run full CI in the platform and in each changed repository.
 3. Start another session that compares the goal with the code and the evidence.
-4. Mark the pull requests ready and comment the result on the issue.
+4. Push the final commits, mark the pull requests ready and comment the result on the issue.
+
+A draft can still show an earlier commit during step 3. If required checks start when the pull requests leave
+draft, the architect lists those checks and who will verify them. Check their results on the published commits
+before merging.
 
 Gaps go back to the architect, who plans another milestone. A new comment of yours also reaches the architect
 and turns the pull requests back into drafts. It reads the comments a last time right before it tells the end on the issue.

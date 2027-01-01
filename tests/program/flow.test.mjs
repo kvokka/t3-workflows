@@ -176,12 +176,16 @@ test("a project without a stand has its milestone merged with the checks not mad
   history.journal.clear();
   let reviewed;
   T3.agent = history.agent((name, { brief }) => {
+    if (name === "milestone-1") assert.match(brief, /After approval.*hosted checks.*pending/s);
     if (name === "milestone-2") assert.match(brief, /Missing CSV check/);
     else assert.ok(brief.includes(JSON.stringify(deferred)), name);
     if (name === "milestone-1") return { outcome: "done", value: {
       done: true, note: "Export", coverage: [{ criterion: "Export", repo: "platform", file: "tasks.toml", line: 1 }],
     } };
     if (name === "completion-1") {
+      assert.equal(s.hub.pulls[0].isDraft, true);
+      assert.match(brief, /After this review.*final commits.*ready for review/s);
+      assert.match(brief, /checks that start on readiness.*Report missing evidence.*known failures/s);
       reviewed = readFileSync(/The file `(.+?)` contains what the workflow wrote/.exec(brief)[1], "utf8");
       return { outcome: "done", value: { gaps: ["Missing CSV check"] } };
     }
