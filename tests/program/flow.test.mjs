@@ -66,6 +66,7 @@ const scenario = (status, bare = false) => {
         if (bare) {
           assert.match(brief, /each QA action.*stand:up.*build task.*blocking finding/s);
           assert.match(brief, /QA scenarios.*download.*Verify UTF-8 download/s);
+          assert.match(brief, /Reject QA actions that require stopping the stand/);
         }
         if (!bare) assert.match(brief, /to run: `export`, `owner's orders`/);
         return { outcome: "done", value: { findings: [] } };

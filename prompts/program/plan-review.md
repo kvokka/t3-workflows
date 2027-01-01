@@ -39,6 +39,8 @@ code wherever the task depends on it: after you, nobody reads the task before th
   without running it. If the stand lacks an entry point or prerequisite, check that the build task requires it.
   Report a blocking finding with the action id when neither the stand nor the task provides a way to perform it.
   The builders receive the task without the QA list. A repository test alone gives QA no access to the running system.
+  Reject QA actions that require stopping the stand. Check how the plan verifies shutdown
+  without taking the stand away from the workflow.
 - **Scope**. Everything in the task follows from the goal, the owner, or a law of the project. The task protects every
   existing consumer, all data, and each published interface.
 

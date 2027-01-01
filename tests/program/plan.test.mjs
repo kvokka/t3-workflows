@@ -83,6 +83,7 @@ test("the architect gets the contract of the stand's tasks only where the projec
   assert.deepEqual(briefs.map((brief) => /`STAND_STATE`/.test(brief)), [true, false]);
   for (const brief of briefs) {
     assert.match(brief, /each QA action.*stand:up.*prerequisites.*fresh/s);
+    assert.match(brief, /QA leaves the stand running.*disposable instance.*after shutdown/s);
   }
 });
 

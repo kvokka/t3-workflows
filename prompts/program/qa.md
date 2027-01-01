@@ -53,6 +53,10 @@ Check every planned scenario once, by the shortest route. Keep its id.
 
 ## When you can't look
 
+If the last observation requires the workflow to stop the stand, leave it running and report that check as
+`blocked`. Save the evidence so far and say what remains to verify after shutdown. Report an observed failure
+as `fail` even if a later step needs shutdown.
+
 A check becomes `blocked` when you couldn't look at all, for a reason outside the system. Your browser may not start, or
 the file of the stand's start may not exist. A door may also require credentials that the start didn't print. In `seen`,
 quote what stopped you (the error, the page). Don't repair anything, and don't look for a way around. When your browser

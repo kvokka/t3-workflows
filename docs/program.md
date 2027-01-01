@@ -68,6 +68,10 @@ For a product in one repository, the plan reviewer checks how QA can perform eac
 If the stand lacks a required command or address, the build task must include it.
 The milestone's issue shows the results with links to them.
 
+QA leaves the stand running for the workflow. To check shutdown, use a disposable instance within the stand
+or an acceptance test. If the check needs the stand itself to stop, QA saves what it observed and reports
+what remains to verify. The next milestone inherits the blocked check.
+
 For end-to-end tests, ask in the goal or in a comment on the issue. A review loop then
 writes missing tests before the stand starts. If a test fails because of a mistake in the test, a loop repairs it and
 the tests run once more.
