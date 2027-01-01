@@ -100,6 +100,11 @@ echo "Sign in as octocat with the password demo"
   `STAND_STATE`. Reuse what the first start created.
 - **Leave the worktrees clean.** Write to `STAND_STATE`, to `STAND_EVIDENCE` or to a path Git ignores.
 
+Check that `stand:up` prints an entry point for each planned QA action. Include the commands that establish its
+starting conditions. If a check needs a clean installation, explain how to get one on a second attempt.
+QA can repeat a check if Git changes the evidence during a commit. A profile from the first attempt
+can no longer prove a clean installation.
+
 QA opens a web page in the browser of T3 on the server. When QA reports a browser that fails to start, set that browser up as
 T3's guide on [remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) says. A container
 often needs `T3CODE_SERVER_BROWSER_SANDBOX=0` in the environment of the server.

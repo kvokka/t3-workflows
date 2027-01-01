@@ -73,6 +73,11 @@ can do after it and whom it affects. Say what already exists, what lies out of s
 change. How to build and document the parts remains a choice of the repositories. Don't ask for a demo script, a walk by
 hand, or a test on a stand. End-to-end tests the owner requested go in `e2e`.
 
+For each QA action, check what `stand:up` prints, even when the project already has a stand.
+QA must stay within those entry points. Include any missing commands and prerequisites in the build task.
+If a check requires a fresh installation, the stand must give QA a way to start fresh on a repeat too.
+Keep setup separate from the actions whose results QA must observe.
+
 Ask the owner about what you can't detail this milestone without. Also ask about what the goal leaves open and no later
 milestone could correct. Put one question in `question`, and ask about nothing else. Never ask them to look at work
 midway or to confirm that you may go on. A decision that a later milestone needs goes into the roadmap as open, for the
