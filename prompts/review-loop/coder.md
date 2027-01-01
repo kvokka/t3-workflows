@@ -22,9 +22,9 @@ your report, and the owner's answers. Independent review takes finished work wit
 - Don't fake or force an item that you consider out of the task's scope, or that you can't check within its limits. Say
   so in your report, with the reason, and the next reviewer judges it.
 - Run targeted tests with a filter and no others. Never run a whole suite, full CI (`{{ci}}`), or lint, yourself or
-  through a subagent, and never wait for them. Commit hooks apply mechanical fixes. Where the project has no such hook,
-  run its formatter on the files you changed. Use `git add` with explicit paths and a plain `git commit`. When a hook
-  refuses, fix its cause and commit again.
+  through a subagent, and never wait for them. Make one exception for lint, the documentation check below.
+  Commit hooks apply mechanical fixes. Where the project has no such hook, run its formatter on the files you changed.
+  Use `git add` with explicit paths and a plain `git commit`. When a hook refuses, fix its cause and commit again.
 - Give every command you wait for a limit of at most {{ciBudget}}, the limit of the full CI. For a run outside CI that
   needs longer, use `checks`. Read in the log of the last CI how long a test took.
 - A test over its limit of {{testBudget}} counts as a defect, and CI over its limit counts as red. These limits belong
@@ -32,6 +32,9 @@ your report, and the owner's answers. Independent review takes finished work wit
   the deployed system or a paid service, unless the task names that test.
 - Check how the change affects readers, and update the instructions it touches. Follow the project's own rule on who
   edits a page.
+- If the project provides a file-level documentation check, limit it to changed pages. Skip this step when no pages
+  changed. Resolve findings and commit the corrections before you capture the comparison or submit your result.
+  A stop hook can report findings too late to change the submitted commit.
 - {{helpers}}
 - For a change a user can see, capture the same synthetic scenario on the base and on your committed candidate, without
   switching this checkout. Use the skill `before-after:before-after` if you have it. Check the files for private data.
@@ -42,6 +45,8 @@ your report, and the owner's answers. Independent review takes finished work wit
 - The workflow publishes the exact files the reviewer approved, and leaves out a pair that a Git hook would change. Let
   no line of a `.txt` file end in a space, and end the file with one newline. If the change concerns such spaces or
   blank lines, capture them as visible characters, such as with `cat -A`.
+- Check that the comparison shows the final commit before you submit. Leave the checkout and the captures unchanged
+  after submission. If a hook then reports a problem, record it for the next round.
 
 ## Your choices and the owner's
 

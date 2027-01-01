@@ -29,6 +29,8 @@ test("the owner's answer and a question left unanswered reach the next coder, an
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
   assert.match(briefs["coder-1"], /create_goal.*Run targeted tests with a filter/s);
   assert.doesNotMatch(briefs["coder-1"], /Never run tests/);
+  assert.match(briefs["coder-1"], /file-level documentation check, limit it to changed pages.*before you capture/s);
+  assert.match(briefs["coder-3"], /final commit.*after submission.*next round/s);
   assert.match(briefs["coder-3"], /paint it blue.*the owner left it unanswered: decide it yourself/s);
   assert.match(ended, /review limit reached.*blocking findings/);
 });
