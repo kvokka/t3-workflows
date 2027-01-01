@@ -63,6 +63,10 @@ const scenario = (status, bare = false) => {
       if (name === "milestone-1-review-1") {
         assertReviewBrief(brief);
         assert.match(brief, /Export orders/);
+        if (bare) {
+          assert.match(brief, /each QA action.*stand:up.*build task.*blocking finding/s);
+          assert.match(brief, /QA scenarios.*download.*Verify UTF-8 download/s);
+        }
         if (!bare) assert.match(brief, /to run: `export`, `owner's orders`/);
         return { outcome: "done", value: { findings: [] } };
       }
