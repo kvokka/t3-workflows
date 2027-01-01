@@ -30,6 +30,9 @@ merged up to now. Read the code to see where the program stands, and for no othe
 4. Before returning `done`, verify each criterion on the merged program branches in its test or documentation. Behaviour
    needs tests. Plan the missing parts, leave open questions and decisions in their records, and clear this program from
    the plan.
+   After approval the program pushes the final commits and marks the pull requests ready for review.
+   If required hosted checks start at that point, name them in your note as pending. Say who will verify
+   them on the published commits. Keep any known failure open.
 
 You may commit the roadmap and Markdown in `engineering/`, `GLOSSARY.md`, and `COMPONENTS.md`. Everything else belongs
 to a loop.
